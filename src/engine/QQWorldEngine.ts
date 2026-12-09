@@ -1,0 +1,9479 @@
+import * as THREE from 'three';
+import { syncQQAtmosphereUniforms } from './qqShaders';
+import {
+  FIELD_SHRINE_META,
+  RARITY_META,
+  type ActivePeekCottageHud,
+  type ActivePrompt,
+  type DivineForagerState,
+  type DivineForagerStatus,
+  type FieldShrineKind,
+  type GamePhase,
+  type HudSnapshot,
+  type MinimapBlip,
+  type NarrativeChoice,
+  type NarrativeEvent,
+  type ProximitySignal,
+  type QQCreature,
+  type ResourceKind,
+  type ThiefStatus,
+  type TimeOfDay,
+  type WorldLayout,
+} from '../game/types';
+import { SeededRNG } from '../game/rng';
+import {
+  CREEK_ARC_MAX,
+  CREEK_ARC_MIN,
+  CREEK_BRIDGE,
+  constrainToBridgeRails,
+  creekCenterRadius,
+  distanceToTrail,
+  FROSTGLEN_COORDS,
+  FROSTGLEN_KIOSK_COORDS,
+  FROSTGLEN_POND_COORDS,
+  FROSTGLEN_POND_RADIUS,
+  frostglenSnowWeightAt,
+  getSpawnPoint,
+  getZoneAt,
+  GIANT_MUSHROOM_GROVE_COORDS,
+  groundHeightAt,
+  isInsideSafeHaven,
+  isOnCreekBridge,
+  MOONLIT_SHRINE_COORDS,
+  PLAYABLE_RADIUS,
+  RAINBOW_WATERFALL_COVE_COORDS,
+  SAFE_HAVEN_RADIUS,
+  terrainNormalAt,
+  walkableHeightAt,
+  WATER_LEVEL,
+  WORLD_RADIUS,
+  worldToBridgeLocal,
+} from '../game/terrain';
+import { selectMusicMood } from '../game/qqMusicScore';
+import {
+  getLocalizedArtDecoName,
+  getLocalizedCottageCopy,
+  getLocalizedDanceLabel,
+  getLocalizedDivinePassive,
+  getLocalizedFieldShrine,
+  getLocalizedFieldShrineBanner,
+  getLocalizedIceCreamFlavor,
+  getLocalizedNarrativeRewardBanner,
+  getLocalizedPropLabel,
+  getLocalizedPropPromptName,
+  getLocalizedQQAbility,
+  getLocalizedRarityLabel,
+  getLocalizedWaystoneName,
+  getLocalizedWildflowerName,
+  getLocalizedZoneLabel,
+  getUi,
+  type Language,
+} from '../game/i18n';
+import { generateWorldLayout } from '../game/qqGenerator';
+import { findWildSpawnCoordinates, spawnProceduralQQ } from '../game/qqSpawner';
+import { buildAdaptiveNarrativeEvent } from '../game/narrative';
+import {
+  BANDIT_AMBUSH_TRIGGER_RADIUS,
+  BANDIT_BURY_DURATION_SEC,
+  DIVINE_ATTACK_RADIUS,
+  canBanditDetectDivine,
+  computeCreatureForwardYaw,
+  computeFlankingEscapeTarget,
+  computeInterceptTarget,
+  findNearestCoverSpot,
+  findResourceForDivine,
+  findResourceToBury,
+  lerpAngle,
+  resolveDivineBanditAttack,
+} from '../game/banditAI';
+import {
+  activateSlotAbility,
+  applyFieldShrineBlessing,
+  applyHazardDamage,
+  applyNarrativeChoice,
+  applyPenguinIceCreamTreat,
+  banditGrabDroppedQQ,
+  catchSilverSalmonInState,
+  collectQQInState,
+  collectResourceInState,
+  completeOtterSalmonFeastInState,
+  createEndRunSnapshot,
+  createInitialRulesState,
+  depositStolenQQInJail,
+  equipQQToSlot,
+  gatherAllQQsForParty,
+  getSanctuaryTier,
+  HERO_OTTER_STUN_SEC,
+  MAX_FIRE_FUEL,
+  pickupDroppedQQ,
+  reclaimStolenQQ,
+  rescueAllJailedQQs,
+  secureCarriedQQsAtCampfire,
+  stealQQsFromTarget,
+  stokeCampfireWithWood,
+  tickCampfireFuel,
+  toggleParadeWhistleInState,
+  upgradeSanctuaryWithStone,
+  type GameRulesState,
+} from '../game/rules';
+import {
+  sampleParadeLineTarget,
+  sampleSilverSalmonPose,
+  type ParadeTrailPoint,
+} from '../game/creekFish';
+import {
+  MINI_CELEBRATION_DURATION_SEC,
+  computePartyDanceSpots,
+  getDanceBeat,
+  getQQDanceMove,
+  sampleDancePose,
+} from '../game/partyDance';
+import {
+  MUSHROOM_SQUASH_DURATION_SEC,
+  checkMushroomTrampolineBounce,
+  checkSummitMushroomPlatform,
+  computeBouncyMushrooms,
+  evaluateWayfindingAssist,
+  sampleMushroomSquash,
+  type BouncyMushroomDef,
+} from '../game/valleyFeatures';
+import { combineMovementInput, computePinchZoomDelta } from '../game/touchInput';
+import {
+  COOP_SYNC_INTERVAL_SEC,
+  interpolatePlayerPose,
+  lerpAngleShortest,
+  normalizeRoomCode,
+  type CoopConnectionStatus,
+  type CoopEvent,
+  type CoopIntent,
+  type CoopMessage,
+  type CoopPlayerPose,
+  type CoopRole,
+  type CoopWorldSnapshot,
+} from '../game/coopProtocol';
+import {
+  computeEmberSparkState,
+  computeSanctuaryRimDecorPositions,
+  computeSmokePuffState,
+  computeTitleCameraPose,
+} from '../game/visualPolish';
+import {
+  computeOtterStunDroplet,
+  evaluateCreatureIdleMotion,
+  evaluateEyeExpression,
+  evaluateFlameEmberCycle,
+  evaluateFlameTailFlicker,
+  resolveQQBehaviorMode,
+  selectQQParticleProfile,
+  type QQBehaviorMode,
+  type QQParticleShape,
+} from '../game/qqPersonality';
+import { CoopNetworkManager } from './coopNetwork';
+import { SpatialAudioEngine } from './audio';
+import { createWorldMaterials, type WorldMaterials } from './textures';
+import {
+  applyVerticalColorGradient,
+  buildBanditJailRig,
+  buildCarriedResourceVisual,
+  buildCreekFootbridgeRig,
+  buildHazardRig,
+  buildHidingProp,
+  buildPlayerRig,
+  buildQQCreatureRig,
+  buildResourceNodeRig,
+  buildFieldShrineRig,
+  buildSanctuaryLandmark,
+  buildThiefQQRig,
+  buildWaystoneRig,
+  buildWoodlandHutRig,
+  createMushroomGillUndersideGeometry,
+  createSculptedMushroomStemGeometry,
+  type FieldShrineRig,
+  type HazardVisualRig,
+  type PlayerRig,
+  type PropVisualRig,
+  type QQVisualRig,
+  type ThiefQQRig,
+} from './models';
+import {
+  animateOtterFamilyCottage,
+  buildOtterFamilyCottageRig,
+  type OtterCottageRig,
+} from './otterCottage';
+import {
+  clampPeekLookOffset,
+  computeWindowViewGeometry,
+  isPlayerNearCottageWindow,
+  type CottageTransform,
+  type WindowPeekGeometry,
+} from '../game/cottageView';
+import {
+  ART_DECO_REWARDS,
+  WILDFLOWER_META,
+  computeRiversideCottageSpots,
+  computeSpecialtyWildflowerSpots,
+  evaluateCompleteCottageQuest,
+  getCottageQuest,
+  isCottageQuestReady,
+  type CottageId,
+  type WildflowerKind,
+} from '../game/cottageQuests';
+import {
+  buildCatConservatoryCottageRig,
+  buildCrocWorkshopCottageRig,
+  buildPufferApothecaryCottageRig,
+  buildSpecialtyWildflowerRig,
+  type SpecialtyWildflowerRig,
+  type VisibleInteriorCottageRig,
+} from './riversideCottages';
+import { buildSanctuaryArtDecoRig, type SanctuaryArtDecoRig } from './sanctuaryArtDeco';
+import { buildSanctuaryPartyRig, type SanctuaryPartyRig } from './sanctuaryParty';
+import {
+  buildBouncyMushroomsField,
+  buildCreekFishSchoolRig,
+  buildRainbowWaterfallCoveRig,
+  buildSilverSalmonRig,
+  type BouncyMushroomRuntime,
+  type CreekFishSchoolRig,
+  type RainbowWaterfallCoveRig,
+  type SilverSalmonRig,
+} from './valleyLandmarks';
+import {
+  animateFrostglenRig,
+  buildFrostglenWinterRig,
+  type FrostglenWinterRig,
+} from './frostglenLandmark';
+
+import {
+  AdaptivePerfController,
+  computeSnappedShadowOrigin,
+  selectNearestLandmarkLight,
+  selectPerformanceBudget,
+  type LandmarkLightAnchor,
+  type PerformanceBudget,
+} from '../game/perfProfile';
+
+// Pre-allocated scratch objects outside the render loop (Zero-GC discipline)
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
+const _mat4 = new THREE.Matrix4();
+const _quat = new THREE.Quaternion();
+const _euler = new THREE.Euler();
+const _scale = new THREE.Vector3();
+const _color = new THREE.Color();
+
+interface PooledParticle {
+  active: boolean;
+  age: number;
+  maxAge: number;
+  px: number;
+  py: number;
+  pz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  size: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+interface QQMagicParticle {
+  active: boolean;
+  age: number;
+  maxAge: number;
+  px: number;
+  py: number;
+  pz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  size: number;
+  r: number;
+  g: number;
+  b: number;
+  shape: QQParticleShape;
+}
+
+interface ActiveQQRuntime {
+  def: QQCreature;
+  propRig: PropVisualRig;
+  qqRig: QQVisualRig;
+  revealed: boolean;
+  collected: boolean;
+  propOpened: boolean;
+  openProgress: number;
+  chirpCooldown: number;
+  hopPhase: number;
+  beckonedDown: boolean;
+  baseRootY: number;
+  reactTimer: number;
+  particleTimer: number;
+  greetedOnce: boolean;
+}
+
+interface ActiveHazardRuntime {
+  def: WorldLayout['hazards'][number];
+  rig: HazardVisualRig;
+  wasTelegraph: boolean;
+  wasActive: boolean;
+  calmTimer: number;
+}
+
+interface AtmospherePreset {
+  skyTop: number;
+  skyMid: number;
+  skyHorizon: number;
+  fogColor: number;
+  fogDensity: number;
+  sunColor: number;
+  sunIntensity: number;
+  sunPos: [number, number, number];
+  hemiSky: number;
+  hemiGround: number;
+  hemiIntensity: number;
+  exposure: number;
+}
+
+const ATMOSPHERES: Record<TimeOfDay, AtmospherePreset> = {
+  golden_hour: {
+    skyTop: 0x264c78,
+    skyMid: 0x82a0b8,
+    skyHorizon: 0xf6c07c,
+    fogColor: 0xdfb684,
+    fogDensity: 0.0038,
+    sunColor: 0xffcf82,
+    sunIntensity: 2.35,
+    sunPos: [56, 44, -48],
+    hemiSky: 0x8fb8e2,
+    hemiGround: 0x3b4d2e,
+    hemiIntensity: 0.72,
+    exposure: 1.04,
+  },
+  sunlit_noon: {
+    skyTop: 0x2068b0,
+    skyMid: 0x7cbde4,
+    skyHorizon: 0xdcf0f6,
+    fogColor: 0xc2e2eb,
+    fogDensity: 0.0034,
+    sunColor: 0xfff3d8,
+    sunIntensity: 2.32,
+    sunPos: [38, 72, -32],
+    hemiSky: 0xaad8f7,
+    hemiGround: 0x456335,
+    hemiIntensity: 0.82,
+    exposure: 1.0,
+  },
+  starlit_dusk: {
+    skyTop: 0x0c1328,
+    skyMid: 0x1e2c4f,
+    skyHorizon: 0x5d416a,
+    fogColor: 0x252a45,
+    fogDensity: 0.0052,
+    sunColor: 0xc9bdfc,
+    sunIntensity: 1.62,
+    sunPos: [-48, 42, -42],
+    hemiSky: 0x5d76b2,
+    hemiGround: 0x1c272c,
+    hemiIntensity: 0.72,
+    exposure: 1.1,
+  },
+};
+
+export class QQWorldEngine {
+  private container: HTMLElement;
+  private onSnapshot: (snap: HudSnapshot) => void;
+  private onQQsChanged?: (qqs: QQCreature[]) => void;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private isSoftwareGl: boolean;
+  private perfBudget: PerformanceBudget;
+  private adaptivePerf: AdaptivePerfController;
+  private frameCounter = 0;
+  private audio = new SpatialAudioEngine();
+  private mats: WorldMaterials;
+
+  // Lights & Atmosphere
+  private sunLight!: THREE.DirectionalLight;
+  private sunBaseOffset = new THREE.Vector3(42, 34, -36);
+  private hemiLight!: THREE.HemisphereLight;
+  private accentLight!: THREE.PointLight;
+  private landmarkLightAnchors: LandmarkLightAnchor[] = [];
+  private skyMat!: THREE.ShaderMaterial;
+  private skyDome!: THREE.Mesh;
+  private pmremGenerator: THREE.PMREMGenerator;
+  private envMaps: Partial<Record<TimeOfDay, THREE.WebGLRenderTarget>> = {};
+  private timeOfDay: TimeOfDay = 'golden_hour';
+  private cachedObstacleList: { x: number; z: number; radius: number }[] = [];
+  private staticCullProps: { obj: THREE.Object3D; x: number; z: number; radiusSq: number }[] = [];
+
+  // World groups
+  private worldGroup = new THREE.Group();
+  private layout!: WorldLayout;
+  private rules!: GameRulesState;
+  private phase: GamePhase = 'title';
+  private satchelOpen = false;
+  private activeNarrative: NarrativeEvent | null = null;
+  private endRun: HudSnapshot['endRun'] = null;
+
+  // Entities
+  private playerRig!: PlayerRig;
+  private companionRig: QQVisualRig | null = null;
+  private companionId: string | null = null;
+  private campfireFlameGroup!: THREE.Group;
+  private campfireSafeRing!: THREE.Mesh;
+  private campfireLight!: THREE.PointLight;
+  private campfireEmberBed!: THREE.Mesh;
+  private campfireUpgradePillars: THREE.Object3D[] = [];
+  private campfireSmokePuffs: THREE.Sprite[] = [];
+  private campfireEmberSparks: THREE.Sprite[] = [];
+  private campfireGlowSprites: THREE.Sprite[] = [];
+  private archLanternGlowSprites: THREE.Sprite[] = [];
+  private campfireEmberTimer = 0;
+  private frostglenRig: FrostglenWinterRig | null = null;
+  private penguinKioskCooldown = 0;
+  private penguinFlavorIndex = 0;
+  private campSecuredRigs: {
+    id: string;
+    qq: QQCreature;
+    rig: QQVisualRig;
+    phase: number;
+    homeX: number;
+    homeY: number;
+    homeZ: number;
+    homeYaw: number;
+    curX: number;
+    curY: number;
+    curZ: number;
+    curYaw: number;
+    foragerState: DivineForagerState;
+    passiveCooldown: number;
+    targetResourceId: string | null;
+    carryingKind: ResourceKind | null;
+    carriedMesh: THREE.Group | null;
+  }[] = [];
+  private droppedQQRigs: { id: string; rig: QQVisualRig; phase: number }[] = [];
+  private jailedQQRigs: { id: string; rig: QQVisualRig; phase: number }[] = [];
+  private banditJailRig!: {
+    root: THREE.Group;
+    gatePivot: THREE.Group;
+    lockMesh: THREE.Mesh;
+    beaconLight: THREE.Mesh;
+    eerieLanterns: THREE.Group[];
+    mistRing: THREE.Mesh;
+  };
+  private jailGateOpenTimer = 0;
+  private otterCottageRig: OtterCottageRig | null = null;
+  private otterCottageTransform: CottageTransform | null = null;
+  private otterCottageWindowGeom: WindowPeekGeometry | null = null;
+  private visibleCottages: {
+    id: CottageId;
+    name: string;
+    residentName: string;
+    residentSubtitle: string;
+    transform: CottageTransform;
+    windowGeom: WindowPeekGeometry;
+    interiorGroup: THREE.Group;
+    interiorLight: THREE.PointLight;
+    celebrateTimer: number;
+    otterRig?: OtterCottageRig;
+    riversideRig?: VisibleInteriorCottageRig;
+  }[] = [];
+  private activePeekCottageId: CottageId | null = null;
+  private language: Language = 'en';
+  private windowPeekActive = false;
+  private peekYawOffset = 0;
+  private peekPitchOffset = 0;
+  private wildflowerRuntimes: {
+    id: string;
+    kind: WildflowerKind;
+    x: number;
+    y: number;
+    z: number;
+    rig: SpecialtyWildflowerRig;
+    collected: boolean;
+  }[] = [];
+  private sanctuaryArtDecoRig: SanctuaryArtDecoRig | null = null;
+  private sanctuaryPartyRig: SanctuaryPartyRig | null = null;
+  private rainbowWaterfallCoveRig: RainbowWaterfallCoveRig | null = null;
+  private creekFishRig: CreekFishSchoolRig | null = null;
+  private silverSalmonRig: SilverSalmonRig | null = null;
+  private silverSalmonLeapTimer = -1;
+  private silverSalmonLeapPose = { x: 0, y: WATER_LEVEL - 0.14, z: 82, yaw: 0, bankRoll: 0 };
+  private paradeTrail: ParadeTrailPoint[] = [];
+  private fieldShrines: {
+    id: string;
+    index: number;
+    kind: FieldShrineKind;
+    x: number;
+    y: number;
+    z: number;
+    rig: FieldShrineRig;
+    cooldownRemaining: number;
+    ringBoost: number;
+  }[] = [];
+  private bouncyMushrooms: BouncyMushroomRuntime[] = [];
+  private bouncyMushroomDefs: BouncyMushroomDef[] = [];
+  private worldDisposables: { dispose(): void }[] = [];
+  private lastPromptEvalMs = 0;
+  private mushroomBounceCooldown = 0;
+  private playerIdleSec = 0;
+  private wayfindingSparkleTimer = 0;
+  private playerSomersaultTimer = 0;
+  private partyActive = false;
+  private partyElapsedSec = 0;
+  private partyFireworkTimer = 0;
+  private partySpotlightIndex = 0;
+  private partySpotlightTimer = 0;
+  private miniCelebrationTimer = 0;
+  private miniCelebrationElapsed = 0;
+  private miniCelebrationQQIds: string[] = [];
+  private miniCelebrationLeadId: string | null = null;
+  private miniCelebrationSparkleTimer = 0;
+  private resourceRuntimes: {
+    def: WorldLayout['resources'][number];
+    root: THREE.Group;
+    glowRing: THREE.Mesh;
+    intactGroup: THREE.Group;
+    buriedMound: THREE.Group;
+    collected: boolean;
+    buried: boolean;
+    respawnTimer: number;
+  }[] = [];
+  private droppedResources: {
+    id: string;
+    kind: ResourceKind;
+    x: number;
+    y: number;
+    z: number;
+    root: THREE.Group;
+    glowRing: THREE.Mesh;
+  }[] = [];
+  private droppedResourceSeq = 0;
+  private thiefRig!: ThiefQQRig;
+  private thiefX = 28;
+  private thiefZ = -24;
+  private thiefYaw = 0;
+  private thiefState: ThiefStatus['state'] = 'prowling';
+  private thiefStateTimer = 0;
+  private thiefStealGrace = 0;
+  private thiefStolenQQ: QQCreature | null = null;
+  private thiefPatrolAngle = 0.65;
+  private thiefWarningCooldown = 0;
+  private thiefAmbushArmed = true;
+  private thiefAmbushCooldown = 0;
+  private thiefStridePhase = 0;
+  private thiefCoverSpot: { x: number; z: number } | null = null;
+  private thiefHideTimer = 0;
+  private thiefBuryTargetId: string | null = null;
+  private thiefBuryProgress = 0;
+  private thiefBuryCooldown = 11;
+  private thiefCoverCooldown = 7;
+  private thiefShortcutDashTimer = 0;
+  private thiefShortcutCooldown = 0;
+  private thiefHuntDivineId: string | null = null;
+  private thiefDivineAttackCooldown = 0;
+  private thiefDigParticleTimer = 0;
+  private creekWaterMesh: THREE.Mesh | null = null;
+  private qqRuntimes: ActiveQQRuntime[] = [];
+  private hazardRuntimes: ActiveHazardRuntime[] = [];
+  private waystoneGlyphs: { def: WorldLayout['waystones'][number]; glyph: THREE.Mesh; visited: boolean }[] = [];
+  private solidColliders: { x: number; z: number; r: number; topY?: number; maxY?: number }[] = [];
+
+  // Particle pools (Zero-GC)
+  private ambientPoints!: THREE.Points;
+  private ambientBasePos!: Float32Array;
+  private burstPool: PooledParticle[] = [];
+  private burstMesh!: THREE.InstancedMesh;
+  private readonly MAX_BURST = 160;
+  private burstCursor = 0;
+
+  // Single shared GPU THREE.Points particle system for ALL 12 QQ species (stardust, spores, bubbles, wet droplets)
+  private readonly MAX_QQ_MAGIC = 280;
+  private qqMagicPool: QQMagicParticle[] = [];
+  private qqMagicCursor = 0;
+  private qqMagicPoints!: THREE.Points;
+  private qqMagicPositions!: Float32Array;
+  private qqMagicColors!: Float32Array;
+  private qqMagicSizes!: Float32Array;
+  private qqMagicAlphas!: Float32Array;
+  private qqMagicShapes!: Float32Array;
+  private companionParticleTimer = 0;
+  private campParticleTimer = 0;
+
+  // Player kinematics & controls
+  private px = 0;
+  private py = 0;
+  private pz = 8.5;
+  private vx = 0;
+  private vy = 0;
+  private vz = 0;
+  private playerYaw = 0;
+  private grounded = true;
+  private coyoteTimer = 0;
+  private jumpBufferTimer = 0;
+  private walkDistance = 0;
+  private lastStepDist = 0;
+  private squashX = 1;
+  private squashY = 1;
+  private stamina = 100;
+  private invulnTimer = 0;
+  private hitstopTimer = 0;
+  private trauma = 0;
+  private elapsedSec = 0;
+  private titleOrbitAngle = 0;
+  private seekerTargetId: string | null = null;
+  private seekerTrailTimer = 0;
+  private wildSpawnRng = new SeededRNG(991);
+  private airJumpsRemaining = 0;
+  private waterSkimSprayTimer = 0;
+  private activePotency = {
+    gale: 1.0,
+    swift: 1.0,
+    ward: 1.0,
+    sight: 1.0,
+    harmony: 1.0,
+    seeker: 1.0,
+  };
+
+  // Camera rig
+  private camYaw = 0;
+  private camPitch = 0.34;
+  private camDist = 9.2;
+  private activeCanvasPointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist: number | null = null;
+
+  // Input state
+  private keys = new Set<string>();
+  private touchMoveX = 0;
+  private touchMoveZ = 0;
+  private touchSprinting = false;
+  private resizeObserver: ResizeObserver | null = null;
+
+  // HUD throttling & ephemeral feedback
+  private lastHudPushMs = 0;
+  private hudDirty = true;
+  private recentCapture: HudSnapshot['recentCapture'] = null;
+  private statusBanner: HudSnapshot['statusBanner'] = null;
+  private activePrompt: ActivePrompt | null = null;
+
+  // Loop handles
+  private frameId = 0;
+  private lastTickMs = 0;
+  private disposed = false;
+
+  // Optional 2-Player Room-Code Co-op (Host-Authoritative via PeerJS; untouched in Solo)
+  private coopNet = new CoopNetworkManager();
+  private coopRole: CoopRole = 'solo';
+  private coopStatus: CoopConnectionStatus = 'idle';
+  private coopRoomCode: string | null = null;
+  private coopPeerConnected = false;
+  private coopError: string | null = null;
+  private coopSyncTimer = 0;
+  private coopSeq = 0;
+  private coopLastAppliedSeq = -1;
+  private remotePlayerRig: PlayerRig | null = null;
+  private remotePose: CoopPlayerPose = { x: 1.9, y: 0, z: 8.8, yaw: 0, speed: 0, jumping: false };
+  private remoteTargetPose: CoopPlayerPose = { x: 1.9, y: 0, z: 8.8, yaw: 0, speed: 0, jumping: false };
+  private remoteWalkDist = 0;
+  private guestThiefTarget: { x: number; y: number; z: number; yaw: number } | null = null;
+  private guestDivineTargets = new Map<string, { x: number; y: number; z: number; yaw: number }>();
+  private coopPreviewMode = false;
+
+  constructor(
+    container: HTMLElement,
+    initialSeed: string,
+    onSnapshot: (snap: HudSnapshot) => void,
+    autostart: boolean,
+    onQQsChanged?: (qqs: QQCreature[]) => void,
+  ) {
+    this.container = container;
+    this.onSnapshot = onSnapshot;
+    this.onQQsChanged = onQQsChanged;
+
+    // Detect software WebGL strictly by GPU renderer string (never UA)
+    this.isSoftwareGl = (() => {
+      try {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        if (!gl) return true;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param));
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
+    })();
+
+    const width = Math.max(container.clientWidth, window.innerWidth || 1280);
+    const height = Math.max(container.clientHeight, window.innerHeight || 720);
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      ((navigator.maxTouchPoints ?? 0) > 0 ||
+        Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+
+    this.perfBudget = selectPerformanceBudget({
+      isSoftwareGl: this.isSoftwareGl,
+      isTouchDevice,
+      devicePixelRatio: window.devicePixelRatio || 1,
+      hardwareConcurrency: navigator.hardwareConcurrency,
+      viewportWidth: width,
+    });
+    this.adaptivePerf = new AdaptivePerfController(this.perfBudget);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: this.perfBudget.antialias,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.setPixelRatio(this.adaptivePerf.getDpr());
+    this.renderer.shadowMap.enabled = this.perfBudget.shadowMapSize > 0;
+    this.renderer.shadowMap.type = this.perfBudget.useSoftShadows
+      ? THREE.PCFSoftShadowMap
+      : THREE.PCFShadowMap;
+    if (this.perfBudget.shadowUpdateInterval > 1) {
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    this.renderer.setSize(width, height);
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
+    this.renderer.domElement.setAttribute('data-testid', 'qq-land-canvas');
+    container.appendChild(this.renderer.domElement);
+
+    const aspect = width / height;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(aspect < 0.85 ? 64 : 56, aspect, 0.15, 380);
+
+    // Procedural natural outdoor Sanctuary PMREM environment (warm sun disc, sky gradient,
+    // emerald meadow bounce, and warm hearth fill — cached per TimeOfDay for rich PBR speculars!)
+    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.pmremGenerator.compileEquirectangularShader();
+
+    this.mats = createWorldMaterials(this.renderer, this.isSoftwareGl, {
+      maxAnisotropy: this.perfBudget.maxAnisotropy,
+      lightweightPbr: this.perfBudget.lightweightPbr,
+      creatureBumpSize: this.perfBudget.creatureBumpSize,
+    });
+
+    this.setupAtmosphere();
+    this.setupParticles();
+    this.scene.add(this.worldGroup);
+
+    this.buildWorld(initialSeed);
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    this.bindEvents();
+
+    if (autostart) {
+      this.startGame();
+    } else {
+      this.syncBodyState('title');
+      this.pushHudSnapshot(true);
+    }
+
+    this.lastTickMs = performance.now();
+    this.tick();
+  }
+
+  public getWorldLayout(): WorldLayout {
+    return this.layout;
+  }
+
+  private syncBodyState(phase: GamePhase): void {
+    this.phase = phase;
+    document.body.dataset.state = phase;
+    this.audio.setPaused(phase === 'paused');
+    this.hudDirty = true;
+  }
+
+  private setupAtmosphere(): void {
+    // Custom gradient atmospheric sky dome centered on camera (true infinity, never clips at valley edges!)
+    this.skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uTop: { value: new THREE.Color(ATMOSPHERES.golden_hour.skyTop) },
+        uMid: { value: new THREE.Color(ATMOSPHERES.golden_hour.skyMid) },
+        uHorizon: { value: new THREE.Color(ATMOSPHERES.golden_hour.skyHorizon) },
+        uSunDir: { value: new THREE.Vector3(56, 44, -48).normalize() },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTop;
+        uniform vec3 uMid;
+        uniform vec3 uHorizon;
+        uniform vec3 uSunDir;
+        varying vec3 vDir;
+        void main() {
+          vec3 dir = normalize(vDir);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.34, h));
+          col = mix(col, uTop, smoothstep(0.28, 0.88, h));
+          // Soft warm horizon atmospheric mist band & Mie sun scattering
+          float horizonBand = exp(-abs(dir.y) * 7.5);
+          float sunDot = max(dot(dir, uSunDir), 0.0);
+          col += uHorizon * horizonBand * (0.14 + 0.16 * pow(sunDot, 3.0));
+          col += vec3(1.0, 0.9, 0.72) * pow(sunDot, 16.0) * 0.48;
+          col += vec3(1.0, 0.97, 0.88) * smoothstep(0.997, 0.9992, sunDot) * 0.78;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(340, 24, 16), this.skyMat);
+    this.skyDome.frustumCulled = false;
+    this.skyDome.renderOrder = -1000;
+    this.scene.add(this.skyDome);
+
+    this.hemiLight = new THREE.HemisphereLight(0x9ec8e6, 0x4b5c3d, 0.92);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xffe0a8, 2.35);
+    this.sunLight.position.set(42, 34, -36);
+    this.scene.add(this.sunLight.target);
+    if (this.perfBudget.shadowMapSize > 0) {
+      this.sunLight.castShadow = true;
+      this.sunLight.shadow.mapSize.set(
+        this.perfBudget.shadowMapSize,
+        this.perfBudget.shadowMapSize,
+      );
+      const d = this.perfBudget.shadowFrustumHalf;
+      this.sunLight.shadow.camera.left = -d;
+      this.sunLight.shadow.camera.right = d;
+      this.sunLight.shadow.camera.top = d;
+      this.sunLight.shadow.camera.bottom = -d;
+      this.sunLight.shadow.camera.near = 4;
+      this.sunLight.shadow.camera.far = 128;
+      this.sunLight.shadow.bias = -0.0005;
+      this.sunLight.shadow.normalBias = 0.025;
+    }
+    this.scene.add(this.sunLight);
+
+    // Single roving landmark accent PointLight (keeps total active scene PointLights <= 3!)
+    // Smoothly glides to whichever landmark (Arch, Mushroom Grove, Moonlit Shrine, Ruins, or Bandit Jail) is nearest.
+    this.accentLight = new THREE.PointLight(0xffcb77, 5.2, 26, 1.5);
+    this.accentLight.position.set(0, 5.2, -5.6);
+    this.scene.add(this.accentLight);
+
+    this.applyAtmosphere(this.timeOfDay);
+  }
+
+  public setTimeOfDay(preset: TimeOfDay): void {
+    this.timeOfDay = preset;
+    this.applyAtmosphere(preset);
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public setLanguage(lang: Language): void {
+    if (this.language === lang) return;
+    this.language = lang;
+    this.activePrompt = null;
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  private getOrBuildSanctuaryEnvMap(preset: TimeOfDay): THREE.Texture {
+    const cached = this.envMaps[preset];
+    if (cached) return cached.texture;
+
+    const cfg = ATMOSPHERES[preset];
+    const envScene = new THREE.Scene();
+
+    // Rich outdoor sky-to-meadow spherical environment dome
+    const domeGeo = new THREE.SphereGeometry(24, 24, 16);
+    const domeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        uTop: { value: new THREE.Color(cfg.skyTop) },
+        uMid: { value: new THREE.Color(cfg.skyMid) },
+        uHorizon: { value: new THREE.Color(cfg.skyHorizon) },
+        uGround: { value: new THREE.Color(cfg.hemiGround).multiplyScalar(1.35) },
+      },
+      vertexShader: `
+        varying vec3 vP;
+        void main() {
+          vP = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTop;
+        uniform vec3 uMid;
+        uniform vec3 uHorizon;
+        uniform vec3 uGround;
+        varying vec3 vP;
+        void main() {
+          float y = vP.y;
+          vec3 col = y >= 0.0
+            ? mix(mix(uHorizon, uMid, smoothstep(0.0, 0.35, y)), uTop, smoothstep(0.3, 0.88, y))
+            : mix(uHorizon * 0.78, uGround, smoothstep(0.0, 0.42, -y));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    envScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+    // Bright key Sun / Moon reflector orb so glossy eyes, scales, brass, and water catch crisp specular highlights
+    const sunDir = new THREE.Vector3(...cfg.sunPos).normalize();
+    const sunOrbGeo = new THREE.SphereGeometry(3.8, 12, 10);
+    const sunOrbMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(cfg.sunColor).multiplyScalar(preset === 'starlit_dusk' ? 2.4 : 4.2),
+    });
+    const sunOrb = new THREE.Mesh(sunOrbGeo, sunOrbMat);
+    sunOrb.position.copy(sunDir).multiplyScalar(16);
+    envScene.add(sunOrb);
+
+    // Opposite soft cool-sky fill card + warm meadow hearth bounce panel for balanced studio-quality creature shading
+    const fillGeo = new THREE.PlaneGeometry(18, 10);
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(cfg.hemiSky).multiplyScalar(1.15),
+      side: THREE.DoubleSide,
+    });
+    const fillPanel = new THREE.Mesh(fillGeo, fillMat);
+    fillPanel.position.set(-sunDir.x * 14, 7, -sunDir.z * 14);
+    fillPanel.lookAt(0, 0, 0);
+    envScene.add(fillPanel);
+
+    const hearthGeo = new THREE.CircleGeometry(7, 16);
+    const hearthMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(preset === 'starlit_dusk' ? 0xff9b42 : 0xffcc78).multiplyScalar(0.95),
+      side: THREE.DoubleSide,
+    });
+    const hearthPanel = new THREE.Mesh(hearthGeo, hearthMat);
+    hearthPanel.position.set(0, -10, 6);
+    hearthPanel.lookAt(0, 0, 0);
+    envScene.add(hearthPanel);
+
+    const rt = this.pmremGenerator.fromScene(envScene, 0.035);
+    this.envMaps[preset] = rt;
+
+    // Dispose temporary envScene geometries & materials immediately
+    domeGeo.dispose();
+    domeMat.dispose();
+    sunOrbGeo.dispose();
+    sunOrbMat.dispose();
+    fillGeo.dispose();
+    fillMat.dispose();
+    hearthGeo.dispose();
+    hearthMat.dispose();
+
+    return rt.texture;
+  }
+
+  private applyAtmosphere(preset: TimeOfDay): void {
+    const cfg = ATMOSPHERES[preset];
+    this.skyMat.uniforms.uTop.value.setHex(cfg.skyTop);
+    this.skyMat.uniforms.uMid.value.setHex(cfg.skyMid);
+    this.skyMat.uniforms.uHorizon.value.setHex(cfg.skyHorizon);
+    this.skyMat.uniforms.uSunDir.value.set(...cfg.sunPos).normalize();
+    this.scene.environment = this.getOrBuildSanctuaryEnvMap(preset);
+    this.scene.environmentIntensity = preset === 'starlit_dusk' ? 0.88 : 1.08;
+    syncQQAtmosphereUniforms(preset, cfg.sunPos);
+    this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
+    this.scene.background = new THREE.Color(cfg.fogColor);
+    this.sunLight.color.setHex(cfg.sunColor);
+    this.sunLight.intensity = cfg.sunIntensity;
+    this.sunBaseOffset.set(...cfg.sunPos);
+    this.sunLight.position.copy(this.sunBaseOffset);
+    this.hemiLight.color.setHex(cfg.hemiSky);
+    this.hemiLight.groundColor.setHex(cfg.hemiGround);
+    this.hemiLight.intensity = cfg.hemiIntensity;
+    this.renderer.toneMappingExposure = cfg.exposure;
+  }
+
+  private setupParticles(): void {
+    // 1. Ambient drifting golden pollen / fireflies (count scaled by device performance budget)
+    const count = this.perfBudget.ambientParticleCount;
+    const positions = new Float32Array(count * 3);
+    this.ambientBasePos = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const rng = new SeededRNG(9901);
+
+    for (let i = 0; i < count; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const r = Math.sqrt(rng.next()) * (PLAYABLE_RADIUS - 4);
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const y = rng.range(0.8, 7.5);
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = z;
+      this.ambientBasePos[i * 3] = x;
+      this.ambientBasePos[i * 3 + 1] = y;
+      this.ambientBasePos[i * 3 + 2] = z;
+
+      const c = i % 3 === 0 ? 0xffe49e : i % 3 === 1 ? 0xa5f3fc : 0xd8f8c4;
+      _color.setHex(c);
+      colors[i * 3] = _color.r;
+      colors[i * 3 + 1] = _color.g;
+      colors[i * 3 + 2] = _color.b;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.42,
+      map: this.mats.particleSprite,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.ambientPoints = new THREE.Points(geo, mat);
+    this.ambientPoints.frustumCulled = false;
+    this.scene.add(this.ambientPoints);
+
+    // 2. Pooled InstancedMesh burst particles (zero allocations during play)
+    const pGeo = new THREE.OctahedronGeometry(0.14, 0);
+    const pMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.burstMesh = new THREE.InstancedMesh(pGeo, pMat, this.MAX_BURST);
+    this.burstMesh.frustumCulled = false;
+
+    for (let i = 0; i < this.MAX_BURST; i++) {
+      this.burstPool.push({
+        active: false,
+        age: 0,
+        maxAge: 1,
+        px: 0,
+        py: -50,
+        pz: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        size: 0.001,
+        r: 1,
+        g: 1,
+        b: 1,
+      });
+      _mat4.makeScale(0, 0, 0);
+      this.burstMesh.setMatrixAt(i, _mat4);
+      this.burstMesh.setColorAt(i, _color.setHex(0xffffff));
+    }
+    this.burstMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.burstMesh);
+
+    // 3. Single shared GPU THREE.Points system for all 12 QQ mystical effects
+    //    (shape 0 = shimmering stardust star, 1 = glowing forest spore, 2 = aquatic bubble, 3 = wet droplet)
+    this.qqMagicPositions = new Float32Array(this.MAX_QQ_MAGIC * 3);
+    this.qqMagicColors = new Float32Array(this.MAX_QQ_MAGIC * 3);
+    this.qqMagicSizes = new Float32Array(this.MAX_QQ_MAGIC);
+    this.qqMagicAlphas = new Float32Array(this.MAX_QQ_MAGIC);
+    this.qqMagicShapes = new Float32Array(this.MAX_QQ_MAGIC);
+
+    for (let i = 0; i < this.MAX_QQ_MAGIC; i++) {
+      this.qqMagicPositions[i * 3 + 1] = -80;
+      this.qqMagicAlphas[i] = 0;
+      this.qqMagicSizes[i] = 0.001;
+      this.qqMagicPool.push({
+        active: false,
+        age: 0,
+        maxAge: 1,
+        px: 0,
+        py: -80,
+        pz: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        gravity: 0,
+        size: 0.28,
+        r: 1,
+        g: 1,
+        b: 1,
+        shape: 0,
+      });
+    }
+
+    const magicGeo = new THREE.BufferGeometry();
+    magicGeo.setAttribute('position', new THREE.BufferAttribute(this.qqMagicPositions, 3));
+    magicGeo.setAttribute('aColor', new THREE.BufferAttribute(this.qqMagicColors, 3));
+    magicGeo.setAttribute('aSize', new THREE.BufferAttribute(this.qqMagicSizes, 1));
+    magicGeo.setAttribute('aAlpha', new THREE.BufferAttribute(this.qqMagicAlphas, 1));
+    magicGeo.setAttribute('aShape', new THREE.BufferAttribute(this.qqMagicShapes, 1));
+
+    const magicMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+      },
+      vertexShader: `
+        attribute vec3 aColor;
+        attribute float aSize;
+        attribute float aAlpha;
+        attribute float aShape;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vShape;
+
+        void main() {
+          vColor = aColor;
+          vAlpha = aAlpha;
+          vShape = aShape;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          float dist = max(1.2, -mvPos.z);
+          gl_PointSize = clamp((aSize * 390.0 * uPixelRatio) / dist, 2.0, 56.0);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vAlpha;
+        varying float vShape;
+
+        void main() {
+          if (vAlpha <= 0.01) discard;
+          vec2 uv = gl_PointCoord - vec2(0.5);
+          float r = length(uv);
+          if (r > 0.5) discard;
+
+          float alpha = 0.0;
+          vec3 col = vColor;
+
+          if (vShape < 0.5) {
+            // 0: 4-point shimmering stardust star
+            float ax = abs(uv.x);
+            float ay = abs(uv.y);
+            float starCross = exp(-ax * 12.0) * exp(-ay * 3.6) + exp(-ay * 12.0) * exp(-ax * 3.6);
+            float core = smoothstep(0.36, 0.0, r);
+            alpha = clamp(starCross * 0.95 + core * 0.95, 0.0, 1.0);
+            col = mix(vColor, vec3(1.0, 0.99, 0.88), core * 0.8);
+          } else if (vShape < 1.5) {
+            // 1: soft glowing green forest spore / woodland pollen
+            float glow = smoothstep(0.5, 0.02, r);
+            float core = smoothstep(0.28, 0.0, r);
+            alpha = clamp(glow * 0.95, 0.0, 1.0);
+            col = mix(vColor, vec3(0.95, 1.0, 0.84), core * 0.72);
+          } else if (vShape < 2.5) {
+            // 2: glossy hollow aquatic bubble with specular glint
+            float rim = smoothstep(0.5, 0.34, r) * smoothstep(0.22, 0.38, r);
+            float fill = smoothstep(0.46, 0.0, r) * 0.3;
+            float spec = smoothstep(0.15, 0.0, length(uv - vec2(-0.15, -0.15)));
+            alpha = clamp(rim * 1.0 + fill + spec * 1.0, 0.0, 1.0);
+            col = mix(vColor, vec3(1.0), clamp(spec * 0.95 + rim * 0.55, 0.0, 1.0));
+          } else {
+            // 3: aquatic wet-droplet ripple sparkle
+            float drop = smoothstep(0.49, 0.12, r);
+            float ring = smoothstep(0.49, 0.36, r) * smoothstep(0.24, 0.38, r);
+            float spec = smoothstep(0.16, 0.0, length(uv - vec2(-0.12, -0.14)));
+            alpha = clamp(drop * 0.65 + ring * 0.9 + spec * 0.95, 0.0, 1.0);
+            col = mix(vColor, vec3(0.96, 1.0, 1.0), clamp(spec + ring * 0.5, 0.0, 1.0));
+          }
+
+          gl_FragColor = vec4(col, alpha * vAlpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+
+    this.qqMagicPoints = new THREE.Points(magicGeo, magicMat);
+    this.qqMagicPoints.frustumCulled = false;
+    this.scene.add(this.qqMagicPoints);
+  }
+
+  private spawnQQMagicParticle(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    hexColor: number,
+    size: number,
+    maxAge: number,
+    shape: QQParticleShape,
+    gravity = 0,
+  ): void {
+    _color.setHex(hexColor);
+    const p = this.qqMagicPool[this.qqMagicCursor];
+    this.qqMagicCursor = (this.qqMagicCursor + 1) % this.MAX_QQ_MAGIC;
+    p.active = true;
+    p.age = 0;
+    p.maxAge = maxAge;
+    p.px = x;
+    p.py = y;
+    p.pz = z;
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.gravity = gravity;
+    p.size = size;
+    p.r = _color.r;
+    p.g = _color.g;
+    p.b = _color.b;
+    p.shape = shape;
+  }
+
+  private spawnOtterDropletSwirl(cx: number, cy: number, cz: number, count = 16): void {
+    const total = this.mats.lightweightPbr ? Math.max(10, Math.round(count * 0.65)) : count;
+    for (let i = 0; i < total; i++) {
+      const spec = computeOtterStunDroplet(i, total, 0.54);
+      this.spawnQQMagicParticle(
+        cx + spec.offsetX,
+        cy + spec.offsetY,
+        cz + spec.offsetZ,
+        spec.vx,
+        spec.vy,
+        spec.vz,
+        i % 2 === 0 ? 0x38bdf8 : 0x99f6e4,
+        0.34 + (i % 3) * 0.06,
+        0.85 + (i % 4) * 0.1,
+        3,
+        -2.2,
+      );
+    }
+  }
+
+  private emitSpeciesAmbientParticle(
+    qq: QQCreature,
+    worldX: number,
+    worldY: number,
+    worldZ: number,
+    movingBoost = false,
+  ): void {
+    const profile = selectQQParticleProfile(qq.dna.archetype, qq.rarity, qq.dna.divineFinish);
+    const angle = Math.random() * Math.PI * 2;
+    const rad = qq.dna.archetype === 'qq_puffer' ? 0.18 + Math.random() * 0.24 : 0.2 + Math.random() * 0.36;
+    const px = worldX + Math.cos(angle) * rad;
+    const py =
+      worldY +
+      (qq.dna.archetype === 'qq_puffer'
+        ? 0.56 + Math.random() * 0.24
+        : 0.32 + Math.random() * 0.45);
+    const pz = worldZ + Math.sin(angle) * rad;
+    const vx = (Math.random() - 0.5) * profile.driftSpeed * (movingBoost ? 1.4 : 1);
+    const vy = profile.riseSpeed * (0.78 + Math.random() * 0.44);
+    const vz = (Math.random() - 0.5) * profile.driftSpeed * (movingBoost ? 1.4 : 1);
+    const col = Math.random() > 0.38 ? profile.primaryHex : profile.accentHex;
+    const size = profile.baseSize * (0.8 + Math.random() * 0.45);
+    this.spawnQQMagicParticle(
+      px,
+      py,
+      pz,
+      vx,
+      vy,
+      vz,
+      col,
+      size,
+      profile.maxAgeSec * (0.8 + Math.random() * 0.4),
+      profile.shape,
+      profile.shape === 3 ? -0.45 : 0,
+    );
+  }
+
+  private updateQQMagicParticles(dt: number): void {
+    let anyActive = false;
+    for (let i = 0; i < this.MAX_QQ_MAGIC; i++) {
+      const p = this.qqMagicPool[i];
+      if (!p.active) continue;
+      anyActive = true;
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        p.active = false;
+        this.qqMagicAlphas[i] = 0;
+        this.qqMagicPositions[i * 3 + 1] = -80;
+        continue;
+      }
+      p.vy += p.gravity * dt;
+      // Gentle sinusoidal sway for rising bubbles & forest spores
+      const sway = p.shape === 2 ? Math.sin(p.age * 5.2 + i) * 0.24 : p.shape === 1 ? Math.cos(p.age * 3.1 + i) * 0.16 : 0;
+      p.px += (p.vx + sway) * dt;
+      p.py += p.vy * dt;
+      p.pz += (p.vz + sway * 0.6) * dt;
+
+      const t = p.age / p.maxAge;
+      const fadeIn = Math.min(1, t * 5.0);
+      const fadeOut = 1 - t * t;
+      const alpha = fadeIn * fadeOut * (p.shape === 2 ? 0.88 : 0.92);
+
+      this.qqMagicPositions[i * 3] = p.px;
+      this.qqMagicPositions[i * 3 + 1] = p.py;
+      this.qqMagicPositions[i * 3 + 2] = p.pz;
+      this.qqMagicColors[i * 3] = p.r;
+      this.qqMagicColors[i * 3 + 1] = p.g;
+      this.qqMagicColors[i * 3 + 2] = p.b;
+      this.qqMagicSizes[i] = p.size * (p.shape === 2 ? 0.72 + t * 0.48 : 0.85 + Math.sin(t * Math.PI) * 0.35);
+      this.qqMagicAlphas[i] = alpha;
+      this.qqMagicShapes[i] = p.shape;
+    }
+
+    if (anyActive) {
+      (this.qqMagicPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (this.qqMagicPoints.geometry.attributes.aColor as THREE.BufferAttribute).needsUpdate = true;
+      (this.qqMagicPoints.geometry.attributes.aSize as THREE.BufferAttribute).needsUpdate = true;
+      (this.qqMagicPoints.geometry.attributes.aAlpha as THREE.BufferAttribute).needsUpdate = true;
+      (this.qqMagicPoints.geometry.attributes.aShape as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
+
+  private spawnBurst(
+    x: number,
+    y: number,
+    z: number,
+    hexColor: number,
+    count: number,
+    speed = 3.5,
+    maxAge = 0.85,
+    size = 1.0,
+  ): void {
+    _color.setHex(hexColor);
+    for (let i = 0; i < count; i++) {
+      const p = this.burstPool[this.burstCursor];
+      this.burstCursor = (this.burstCursor + 1) % this.MAX_BURST;
+      p.active = true;
+      p.age = 0;
+      p.maxAge = maxAge * (0.7 + Math.random() * 0.55);
+      p.px = x + (Math.random() - 0.5) * 0.35;
+      p.py = y + (Math.random() - 0.5) * 0.25;
+      p.pz = z + (Math.random() - 0.5) * 0.35;
+      const a = Math.random() * Math.PI * 2;
+      const elev = Math.random() * 1.1 + 0.25;
+      const spd = speed * (0.45 + Math.random() * 0.7);
+      p.vx = Math.cos(a) * spd;
+      p.vy = elev * spd;
+      p.vz = Math.sin(a) * spd;
+      p.size = size * (0.75 + Math.random() * 0.6);
+      p.r = _color.r;
+      p.g = _color.g;
+      p.b = _color.b;
+    }
+  }
+
+  private clearWorld(): void {
+    while (this.worldGroup.children.length > 0) {
+      const child = this.worldGroup.children[0];
+      this.worldGroup.remove(child);
+    }
+    for (let i = 0; i < this.worldDisposables.length; i++) {
+      this.worldDisposables[i].dispose();
+    }
+    this.worldDisposables = [];
+    this.renderer.renderLists.dispose();
+    this.qqRuntimes = [];
+    this.hazardRuntimes = [];
+    this.waystoneGlyphs = [];
+    this.solidColliders = [];
+    this.campSecuredRigs = [];
+    this.droppedQQRigs = [];
+    this.jailedQQRigs = [];
+    this.resourceRuntimes = [];
+    this.droppedResources = [];
+    this.droppedResourceSeq = 0;
+    this.campfireUpgradePillars = [];
+    this.staticCullProps = [];
+    this.rainbowWaterfallCoveRig = null;
+    this.creekFishRig = null;
+    this.silverSalmonRig = null;
+    this.silverSalmonLeapTimer = -1;
+    this.paradeTrail = [];
+    this.fieldShrines = [];
+    this.bouncyMushrooms = [];
+    this.bouncyMushroomDefs = [];
+    this.companionRig = null;
+    this.companionId = null;
+  }
+
+  private buildWorld(seed: string): void {
+    this.clearWorld();
+    this.layout = generateWorldLayout(seed);
+    this.rules = createInitialRulesState(this.layout.qqs);
+    this.activeNarrative = null;
+    this.endRun = null;
+    this.partyActive = false;
+    this.partyElapsedSec = 0;
+    this.partyFireworkTimer = 0;
+    this.partySpotlightIndex = 0;
+    this.partySpotlightTimer = 0;
+    this.miniCelebrationTimer = 0;
+    this.miniCelebrationElapsed = 0;
+    this.miniCelebrationQQIds = [];
+    this.miniCelebrationLeadId = null;
+    this.miniCelebrationSparkleTimer = 0;
+    this.mushroomBounceCooldown = 0;
+    this.playerIdleSec = 0;
+    this.wayfindingSparkleTimer = 0;
+    this.playerSomersaultTimer = 0;
+    this.recentCapture = null;
+    this.statusBanner = null;
+    this.activePrompt = null;
+    this.seekerTargetId = null;
+    this.elapsedSec = 0;
+    this.stamina = 100;
+    this.invulnTimer = 0;
+    this.airJumpsRemaining = 0;
+    this.waterSkimSprayTimer = 0;
+    this.activePotency = { gale: 1.0, swift: 1.0, ward: 1.0, sight: 1.0, harmony: 1.0, seeker: 1.0 };
+
+    const seedNum = this.layout.seedNumber;
+    this.wildSpawnRng = new SeededRNG(seedNum + 991);
+    const rng = new SeededRNG(seedNum + 77);
+
+    // 1. Sculpted procedural terrain across the expanded 230m valley (segment count scaled for device tier)
+    const segs = this.perfBudget.terrainSegments;
+    const terrainGeo = new THREE.PlaneGeometry(WORLD_RADIUS * 2, WORLD_RADIUS * 2, segs, segs);
+    terrainGeo.rotateX(-Math.PI / 2);
+    const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
+    const colArr = new Float32Array(posAttr.count * 3);
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vz = posAttr.getZ(i);
+      const vy = groundHeightAt(vx, vz, seedNum);
+      posAttr.setY(i, vy);
+
+      const zone = getZoneAt(vx, vz);
+      const r = Math.hypot(vx, vz);
+      const trailD = distanceToTrail(vx, vz);
+
+      // Base natural tint blended with the high-fidelity meadow texture
+      if (r > PLAYABLE_RADIUS - 3) {
+        _color.setHex(0x88948a); // misty rocky ridge perimeter
+      } else if (trailD < 2.6 && r > 10.5) {
+        _color.setHex(0xdfd3b8); // warm sandy limestone trail
+      } else if (zone === 'frostglen_hollow') {
+        _color.setHex(0xd8ecfa); // cool frosty base beneath sparkling snow blanket
+      } else if (zone === 'mushroom_grove') {
+        _color.setHex(0x88bfa4); // cool sage-emerald grove floor
+      } else if (zone === 'sunken_ruins') {
+        _color.setHex(0xc8c29e); // sunlit limestone meadow
+      } else if (zone === 'crystal_creek') {
+        _color.setHex(vy < WATER_LEVEL + 0.35 ? 0x93c5c9 : 0x99d1b6);
+      } else {
+        _color.setHex(0xb4d99c); // lush warm sanctuary meadow
+      }
+
+      colArr[i * 3] = _color.r;
+      colArr[i * 3 + 1] = _color.g;
+      colArr[i * 3 + 2] = _color.b;
+    }
+
+    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+    terrainGeo.computeVertexNormals();
+    this.worldDisposables.push(terrainGeo);
+    const terrainMesh = new THREE.Mesh(terrainGeo, this.mats.meadowTerrain);
+    terrainMesh.receiveShadow = true;
+    this.worldGroup.add(terrainMesh);
+
+    // 2. Sculpted Curved Crystal Creek Water Ribbon tucked strictly beneath carved riverbanks (ZERO floating edges!)
+    const arcSegs = 48;
+    const widthSegs = 4;
+    const halfSpan = 10.6;
+    const waterVerts: number[] = [];
+    const waterUvs: number[] = [];
+    const waterIndices: number[] = [];
+    for (let i = 0; i <= arcSegs; i++) {
+      const u = i / arcSegs;
+      const a = CREEK_ARC_MIN + u * (CREEK_ARC_MAX - CREEK_ARC_MIN);
+      const cosA = Math.cos(a);
+      const sinA = Math.sin(a);
+      const centerR = creekCenterRadius(a);
+      // Taper ribbon width cleanly near both creek ends so it stays strictly tucked inside the narrowing banks
+      // and never pokes past the dry lip into Rainbow Waterfall Cove's plunge basin.
+      const endTaper = Math.min(1, Math.min(u / 0.1, (1 - u) / 0.1));
+      const localHalfSpan = 6.2 + (halfSpan - 6.2) * endTaper;
+      for (let j = 0; j <= widthSegs; j++) {
+        const v = j / widthSegs;
+        const rOffset = (v - 0.5) * 2 * localHalfSpan;
+        const r = centerR + rOffset;
+        const wx = cosA * r;
+        const wz = sinA * r;
+        waterVerts.push(wx, WATER_LEVEL, wz);
+        waterUvs.push(u * 4.5, v);
+      }
+    }
+    const stride = widthSegs + 1;
+    for (let i = 0; i < arcSegs; i++) {
+      for (let j = 0; j < widthSegs; j++) {
+        const a = i * stride + j;
+        const b = a + stride;
+        const c = b + 1;
+        const d = a + 1;
+        waterIndices.push(a, b, d, b, c, d);
+      }
+    }
+    const waterGeo = new THREE.BufferGeometry();
+    waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(waterVerts, 3));
+    waterGeo.setAttribute('uv', new THREE.Float32BufferAttribute(waterUvs, 2));
+    waterGeo.setIndex(waterIndices);
+    waterGeo.computeVertexNormals();
+    this.worldDisposables.push(waterGeo);
+    this.creekWaterMesh = new THREE.Mesh(waterGeo, this.mats.crystalWater);
+    this.worldGroup.add(this.creekWaterMesh);
+
+    // 2b. Grounded Arched Timber & Stone Footbridge spanning Crystal Creek (exact shared math with terrain.ts!)
+    const creekBridge = buildCreekFootbridgeRig(this.mats);
+    creekBridge.position.set(CREEK_BRIDGE.x, 0, CREEK_BRIDGE.z);
+    creekBridge.rotation.y = CREEK_BRIDGE.yaw;
+    this.worldGroup.add(creekBridge);
+
+    // 3. Central Sanctuary Campfire Safe Haven & Grand Lantern Arch Landmark
+    const sanctuary = buildSanctuaryLandmark(this.mats);
+    sanctuary.group.position.set(0, groundHeightAt(0, 0, seedNum), 0);
+    this.campfireFlameGroup = sanctuary.flameGroup;
+    this.campfireSafeRing = sanctuary.safeRing;
+    this.campfireLight = sanctuary.fireLight;
+    this.campfireEmberBed = sanctuary.emberBed;
+    this.campfireUpgradePillars = sanctuary.upgradePillars;
+    this.campfireSmokePuffs = sanctuary.smokePuffs;
+    this.campfireEmberSparks = sanctuary.emberSparks;
+    this.campfireGlowSprites = sanctuary.campfireGlowSprites;
+    this.archLanternGlowSprites = sanctuary.lanternGlowSprites;
+    this.worldGroup.add(sanctuary.group);
+    this.solidColliders.push({ x: 0, z: 0, r: 2.15 }); // Campfire stone hearth ring collision
+    this.syncSanctuaryUpgradePillars();
+
+    // 3a. Soften Sanctuary Stone Rim Boundary with overlapping instanced 3D grass blades, clover tufts & mossy pebbles
+    const rimPlacements = computeSanctuaryRimDecorPositions(192, 9.45, 11.45, seedNum + 4207);
+    const rimGrassSpots = rimPlacements.filter((p) => p.kind === 'grass');
+    const rimCloverSpots = rimPlacements.filter((p) => p.kind === 'clover');
+    const rimPebbleSpots = rimPlacements.filter((p) => p.kind === 'pebble');
+    const rimUp = new THREE.Vector3(0, 1, 0);
+
+    if (rimGrassSpots.length > 0) {
+      const rBladeVerts: number[] = [];
+      const rBladeIdx: number[] = [];
+      for (let b = 0; b < 5; b++) {
+        const ang = (b / 5) * Math.PI * 2 + 0.35;
+        const cosB = Math.cos(ang);
+        const sinB = Math.sin(ang);
+        const px = -sinB * 0.085;
+        const pz = cosB * 0.085;
+        const bx = cosB * 0.12;
+        const bz = sinB * 0.12;
+        const lean = 0.24;
+        const h = 0.44 + (b % 3) * 0.11;
+        const base = b * 3;
+        rBladeVerts.push(
+          bx - px, 0, bz - pz,
+          bx + px, 0, bz + pz,
+          bx + cosB * lean, h, bz + sinB * lean,
+        );
+        rBladeIdx.push(base, base + 1, base + 2);
+      }
+      const rimGrassGeo = new THREE.BufferGeometry();
+      rimGrassGeo.setAttribute('position', new THREE.Float32BufferAttribute(rBladeVerts, 3));
+      rimGrassGeo.setIndex(rBladeIdx);
+      rimGrassGeo.computeVertexNormals();
+      applyVerticalColorGradient(rimGrassGeo, 0xd8f09c, 0x3b7644);
+
+      const rimGrassMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.88,
+        side: THREE.DoubleSide,
+        vertexColors: true,
+      });
+      const rimGrassInst = new THREE.InstancedMesh(rimGrassGeo, rimGrassMat, rimGrassSpots.length);
+      rimGrassInst.receiveShadow = true;
+      rimGrassSpots.forEach((p, idx) => {
+        const gy = groundHeightAt(p.x, p.z, seedNum);
+        _euler.set(p.tilt, p.rotY, -p.tilt * 0.7);
+        _quat.setFromEuler(_euler);
+        _scale.set(p.scale, p.scale * 1.05, p.scale);
+        _mat4.compose(_v2.set(p.x, gy + 0.02, p.z), _quat, _scale);
+        rimGrassInst.setMatrixAt(idx, _mat4);
+        rimGrassInst.setColorAt(idx, _color.setHex(rng.pick([0x68ab58, 0x579c52, 0x7ab85c, 0x4b8f54])));
+      });
+      rimGrassInst.computeBoundingSphere();
+      this.worldGroup.add(rimGrassInst);
+    }
+
+    if (rimCloverSpots.length > 0) {
+      const cloverGeo = applyVerticalColorGradient(
+        new THREE.DodecahedronGeometry(0.24, 0),
+        0x9ed672,
+        0x366f46,
+      );
+      cloverGeo.scale(1.35, 0.48, 1.25);
+      cloverGeo.translate(0, 0.11, 0);
+      const rimCloverInst = new THREE.InstancedMesh(
+        cloverGeo,
+        this.mats.foliageShaded,
+        rimCloverSpots.length,
+      );
+      rimCloverInst.receiveShadow = true;
+      rimCloverSpots.forEach((p, idx) => {
+        const gy = groundHeightAt(p.x, p.z, seedNum);
+        _quat.setFromAxisAngle(rimUp, p.rotY);
+        _scale.set(p.scale, p.scale, p.scale);
+        _mat4.compose(_v2.set(p.x, gy + 0.03, p.z), _quat, _scale);
+        rimCloverInst.setMatrixAt(idx, _mat4);
+        rimCloverInst.setColorAt(idx, _color.setHex(rng.pick([0x7bc260, 0x62ab56, 0x89c96b])));
+      });
+      rimCloverInst.computeBoundingSphere();
+      this.worldGroup.add(rimCloverInst);
+    }
+
+    if (rimPebbleSpots.length > 0) {
+      const pebbleGeo = new THREE.DodecahedronGeometry(0.19, 0);
+      pebbleGeo.scale(1.28, 0.56, 1.05);
+      const rimPebbleInst = new THREE.InstancedMesh(
+        pebbleGeo,
+        this.mats.mossyBoulderInstanced,
+        rimPebbleSpots.length,
+      );
+      rimPebbleInst.receiveShadow = true;
+      rimPebbleSpots.forEach((p, idx) => {
+        const gy = groundHeightAt(p.x, p.z, seedNum);
+        _euler.set(p.tilt, p.rotY, p.tilt * 0.5);
+        _quat.setFromEuler(_euler);
+        _scale.set(p.scale, p.scale * 0.85, p.scale);
+        _mat4.compose(_v2.set(p.x, gy + 0.08, p.z), _quat, _scale);
+        rimPebbleInst.setMatrixAt(idx, _mat4);
+        rimPebbleInst.setColorAt(idx, _color.setHex(rng.pick([0xa89f90, 0x90887c, 0x827b71, 0xb2a695])));
+      });
+      rimPebbleInst.computeBoundingSphere();
+      this.worldGroup.add(rimPebbleInst);
+    }
+
+    // 3b. Auto-Installed Art Deco Sanctuary Reward Pieces (hidden until earned from Riverside Cottage requests!)
+    const artDeco = buildSanctuaryArtDecoRig(this.mats);
+    artDeco.root.position.set(0, groundHeightAt(0, 0, seedNum), 0);
+    artDeco.setInstalled(this.rules.installedArtDecoIds);
+    this.sanctuaryArtDecoRig = artDeco;
+    this.worldGroup.add(artDeco.root);
+
+    // 3c. End-Game Grand Sanctuary Party Spectacle (hidden until all QQs are collected!)
+    const partyRig = buildSanctuaryPartyRig(this.mats);
+    partyRig.root.position.set(0, groundHeightAt(0, 0, seedNum), 0);
+    partyRig.setActive(false);
+    this.sanctuaryPartyRig = partyRig;
+    this.worldGroup.add(partyRig.root);
+
+    // 4. Deep-skirted stepping stones aligned to the EXACT rendered terrainMesh triangles!
+    // Sampling the actual triangulated terrain surface across each stone's perimeter guarantees
+    // ZERO diagonal terrain slicing and ZERO floating edges on any hill or ridge (desktop & iPad).
+    const gridCellSize = (WORLD_RADIUS * 2) / segs;
+    const sampleRenderedTerrainTri = (wx: number, wz: number) => {
+      const fx = Math.max(0, Math.min(segs - 1e-4, (wx + WORLD_RADIUS) / gridCellSize));
+      const fz = Math.max(0, Math.min(segs - 1e-4, (wz + WORLD_RADIUS) / gridCellSize));
+      const ix = Math.floor(fx);
+      const iz = Math.floor(fz);
+      const u = fx - ix;
+      const v = fz - iz;
+      const stride = segs + 1;
+      const ya = posAttr.getY(iz * stride + ix);
+      const yb = posAttr.getY((iz + 1) * stride + ix);
+      const yc = posAttr.getY((iz + 1) * stride + (ix + 1));
+      const yd = posAttr.getY(iz * stride + (ix + 1));
+
+      let y: number;
+      let nx: number;
+      let ny: number;
+      let nz: number;
+      if (u + v <= 1) {
+        y = ya * (1 - u - v) + yd * u + yb * v;
+        nx = gridCellSize * (ya - yd);
+        ny = gridCellSize * gridCellSize;
+        nz = gridCellSize * (ya - yb);
+      } else {
+        y = yc * (u + v - 1) + yb * (1 - u) + yd * (1 - v);
+        nx = gridCellSize * (yb - yc);
+        ny = gridCellSize * gridCellSize;
+        nz = gridCellSize * (yd - yc);
+      }
+      const len = Math.hypot(nx, ny, nz) || 1;
+      return { y, nx: nx / len, ny: ny / len, nz: nz / len };
+    };
+
+    const stoneRadius = 0.96;
+    const stoneStepGeo = new THREE.CylinderGeometry(stoneRadius, 1.14, 0.62, 12);
+    stoneStepGeo.translate(0, -0.31, 0); // top face at y = 0, skirt sinks 0.62m deep into any slope!
+    this.worldDisposables.push(stoneStepGeo);
+    const trailAngles = [-2.25, -0.75, Math.PI * 0.5];
+    type StepCoord = { x: number; y: number; z: number; rot: number; nx: number; ny: number; nz: number };
+    const meadowStepCoords: StepCoord[] = [];
+    const frostStepCoords: StepCoord[] = [];
+
+    for (const baseA of trailAngles) {
+      for (let dist = 11.4; dist <= 132; dist += 3.8) {
+        const a = baseA + Math.sin(dist * 0.055) * 0.16;
+        const sx = Math.cos(a) * dist;
+        const sz = Math.sin(a) * dist;
+        // Keep the wooden Crystal Creek footbridge deck & stone abutments clean of stray stone discs
+        const bLocal = worldToBridgeLocal(sx, sz);
+        if (
+          Math.abs(bLocal.localZ) < CREEK_BRIDGE.halfLength + 1.8 &&
+          Math.abs(bLocal.localX) < CREEK_BRIDGE.halfWidth + 1.4
+        ) {
+          continue;
+        }
+        // Keep Frostglen's frozen skating pond & Penguin Ice Cream Kiosk footprint clear of trail stones
+        if (
+          Math.hypot(sx - FROSTGLEN_POND_COORDS.x, sz - FROSTGLEN_POND_COORDS.z) <
+            FROSTGLEN_POND_RADIUS + 1.5 ||
+          Math.hypot(sx - FROSTGLEN_KIOSK_COORDS.x, sz - FROSTGLEN_KIOSK_COORDS.z) < 5.2
+        ) {
+          continue;
+        }
+        const sy = groundHeightAt(sx, sz, seedNum);
+        if (sy < WATER_LEVEL + 0.08) continue;
+
+        // Align stone flush to the actual rendered terrain triangle and clear any straddled ridge creases
+        const centerTri = sampleRenderedTerrainTri(sx, sz);
+        let maxCreaseDeficit = 0;
+        for (let k = 0; k < 8; k++) {
+          const ra = (k / 8) * Math.PI * 2;
+          const rx = sx + Math.cos(ra) * (stoneRadius + 0.06);
+          const rz = sz + Math.sin(ra) * (stoneRadius + 0.06);
+          const rimY = sampleRenderedTerrainTri(rx, rz).y;
+          const planeY =
+            centerTri.y + (-(rx - sx) * centerTri.nx - (rz - sz) * centerTri.nz) / centerTri.ny;
+          if (rimY - planeY > maxCreaseDeficit) {
+            maxCreaseDeficit = rimY - planeY;
+          }
+        }
+
+        const entry: StepCoord = {
+          x: sx,
+          y: centerTri.y + maxCreaseDeficit + 0.045,
+          z: sz,
+          rot: rng.range(0, Math.PI),
+          nx: centerTri.nx,
+          ny: centerTri.ny,
+          nz: centerTri.nz,
+        };
+        if (frostglenSnowWeightAt(sx, sz) > 0.28) {
+          frostStepCoords.push(entry);
+        } else {
+          meadowStepCoords.push(entry);
+        }
+      }
+    }
+
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const tiltQuat = new THREE.Quaternion();
+    const buildStepInstanced = (coords: StepCoord[], mat: THREE.Material) => {
+      if (coords.length === 0) return;
+      const inst = new THREE.InstancedMesh(stoneStepGeo, mat, coords.length);
+      inst.receiveShadow = true;
+      coords.forEach((sc, idx) => {
+        _v3.set(sc.nx, sc.ny, sc.nz).normalize();
+        tiltQuat.setFromUnitVectors(upVec, _v3);
+        _quat.setFromAxisAngle(upVec, sc.rot);
+        tiltQuat.multiply(_quat);
+        _scale.set(1, 1, 1);
+        _mat4.compose(_v2.set(sc.x, sc.y, sc.z), tiltQuat, _scale);
+        inst.setMatrixAt(idx, _mat4);
+      });
+      inst.computeBoundingSphere();
+      this.worldGroup.add(inst);
+    };
+
+    buildStepInstanced(meadowStepCoords, this.mats.stoneMasonry);
+    if (frostStepCoords.length > 0) {
+      // Frosted glacier-slate winter trail stones inside Frostglen Snowfields (no green summer moss!)
+      const frostFlagstoneMat = new THREE.MeshStandardMaterial({
+        color: 0xc2d4e3,
+        normalMap: this.mats.stoneTrim.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughness: 0.74,
+        metalness: 0.06,
+      });
+      this.worldDisposables.push(frostFlagstoneMat);
+      buildStepInstanced(frostStepCoords, frostFlagstoneMat);
+    }
+
+    // 4a. Expanded Outer Valley Landmarks: Rainbow Waterfall Cove, Crystal Creek Fish School & Giant Bouncy Mushroom Grove
+    const waterfallRig = buildRainbowWaterfallCoveRig(this.mats, seedNum);
+    this.rainbowWaterfallCoveRig = waterfallRig;
+    this.worldGroup.add(waterfallRig.root);
+
+    const creekFishCount = this.perfBudget.tier === 'tablet_mobile' ? 20 : 32;
+    const creekFishRig = buildCreekFishSchoolRig(seedNum, creekFishCount);
+    this.creekFishRig = creekFishRig;
+    this.worldGroup.add(creekFishRig.mesh);
+
+    const silverSalmonRig = buildSilverSalmonRig(this.mats);
+    this.silverSalmonRig = silverSalmonRig;
+    silverSalmonRig.animate(0, sampleSilverSalmonPose(seedNum, 0), 0);
+    this.worldGroup.add(silverSalmonRig.root);
+
+    const bouncyDefs = computeBouncyMushrooms(seedNum);
+    const bouncyField = buildBouncyMushroomsField(bouncyDefs, this.mats, this.isSoftwareGl);
+    this.bouncyMushrooms = bouncyField.runtimes;
+    this.bouncyMushroomDefs = bouncyDefs;
+    const bouncyCullR = this.perfBudget.propCullRadius + 28;
+    const bouncyCullRSq = bouncyCullR * bouncyCullR;
+    for (const bm of bouncyField.runtimes) {
+      this.staticCullProps.push({
+        obj: bm.group,
+        x: bm.def.x,
+        z: bm.def.z,
+        radiusSq: bouncyCullRSq,
+      });
+    }
+    this.worldGroup.add(bouncyField.root);
+
+    // 4a-ii. North-West Frostglen Snowfields + Frozen Skating Pond + Chef Pippin's Penguin Ice Cream Kiosk!
+    const frostglenRig = buildFrostglenWinterRig(seedNum, this.mats);
+    this.frostglenRig = frostglenRig;
+    this.penguinKioskCooldown = 0;
+    this.worldGroup.add(frostglenRig.root);
+    for (const fc of frostglenRig.colliders) {
+      this.solidColliders.push(fc);
+    }
+
+    // Helper ensuring huts, ruins, and trees stay clear of trails, Campfire plaza, landmarks, QQs, hazards, waystones, & Bandit Jail
+    const placedStructures: { x: number; z: number; r: number }[] = [
+      { x: 0, z: 0, r: 16.5 },
+      { x: this.layout.banditJail.x, z: this.layout.banditJail.z, r: 14.5 },
+      { x: MOONLIT_SHRINE_COORDS.x, z: MOONLIT_SHRINE_COORDS.z, r: 13.5 },
+      { x: RAINBOW_WATERFALL_COVE_COORDS.x, z: RAINBOW_WATERFALL_COVE_COORDS.z, r: 21.5 },
+      { x: GIANT_MUSHROOM_GROVE_COORDS.x, z: GIANT_MUSHROOM_GROVE_COORDS.z, r: 18.5 },
+      { x: FROSTGLEN_COORDS.x, z: FROSTGLEN_COORDS.z, r: 22.0 },
+      ...frostglenRig.exclusions,
+      { x: CREEK_BRIDGE.x, z: CREEK_BRIDGE.z, r: 12.2 },
+    ];
+    for (const bm of bouncyDefs) {
+      placedStructures.push({ x: bm.x, z: bm.z, r: bm.capRadius + 1.8 });
+      // Stem is solid beneath the gills, while the elevated cap dome above `maxY` stays completely open to bounce/walk across!
+      this.solidColliders.push({
+        x: bm.x,
+        z: bm.z,
+        r: 0.56 * bm.scale,
+        maxY: bm.y + 1.82 * bm.scale,
+      });
+    }
+    const isSpotClear = (x: number, z: number, pad: number, trailPad = 5.0): boolean => {
+      if (distanceToTrail(x, z) < trailPad) return false;
+      if (placedStructures.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + pad)) return false;
+      if (this.layout.qqs.some((q) => Math.hypot(q.propPosition.x - x, q.propPosition.z - z) < pad + 3.8)) return false;
+      if (this.layout.hazards.some((h) => Math.hypot(h.x - x, h.z - z) < pad + h.radius + 1.8)) return false;
+      if (this.layout.waystones.some((w) => Math.hypot(w.x - x, w.z - z) < pad + 4.5)) return false;
+      if (this.layout.resources.some((rn) => Math.hypot(rn.x - x, rn.z - z) < pad + 2.8)) return false;
+      return true;
+    };
+
+    // 4b. Cozy Woodland Keeper Huts (Cottage #0 is the hero Otter Family Cottage with visible dinner interior!)
+    this.otterCottageRig = null;
+    this.otterCottageTransform = null;
+    this.otterCottageWindowGeom = null;
+    this.visibleCottages = [];
+    this.activePeekCottageId = null;
+    this.windowPeekActive = false;
+    this.peekYawOffset = 0;
+    this.peekPitchOffset = 0;
+    this.wildflowerRuntimes = [];
+
+    // 4b-i. Place the 3 Riverside Visible-Interior Request Cottages along Crystal Creek banks first
+    const riversideSpots = computeRiversideCottageSpots(seedNum);
+    for (const spot of riversideSpots) {
+      const quest = getCottageQuest(spot.cottageId);
+      const rig =
+        spot.cottageId === 'puffer_apothecary'
+          ? buildPufferApothecaryCottageRig(this.mats)
+          : spot.cottageId === 'croc_workshop'
+            ? buildCrocWorkshopCottageRig(this.mats)
+            : buildCatConservatoryCottageRig(this.mats);
+      rig.root.position.set(spot.x, spot.y, spot.z);
+      rig.root.rotation.y = spot.yaw;
+      this.worldGroup.add(rig.root);
+      const cotCull = this.perfBudget.propCullRadius + 32;
+      this.staticCullProps.push({ obj: rig.root, x: spot.x, z: spot.z, radiusSq: cotCull * cotCull });
+
+      const transform: CottageTransform = { x: spot.x, y: spot.y, z: spot.z, yaw: spot.yaw };
+      const windowGeom = computeWindowViewGeometry(transform);
+      this.visibleCottages.push({
+        id: spot.cottageId,
+        name: quest?.cottageName ?? 'Riverside Cottage',
+        residentName: quest?.residentName ?? 'Riverside Neighbor',
+        residentSubtitle: quest?.residentSubtitle ?? 'Cozy riverside interior',
+        transform,
+        windowGeom,
+        interiorGroup: rig.interiorGroup,
+        interiorLight: rig.interiorLight,
+        celebrateTimer: 0,
+        riversideRig: rig,
+      });
+      placedStructures.push({ x: spot.x, z: spot.z, r: 8.2 });
+      this.solidColliders.push({ x: spot.x, z: spot.z, r: 2.85 });
+    }
+
+    // 4b-ii. Place the 2 Collectible Specialty Wildflowers (Moonpetal Lily & Sunbell Blossom)
+    const wildflowerSpots = computeSpecialtyWildflowerSpots(seedNum);
+    for (const wf of wildflowerSpots) {
+      const wfRig = buildSpecialtyWildflowerRig(wf.kind, this.mats);
+      wfRig.root.position.set(wf.x, wf.y, wf.z);
+      this.worldGroup.add(wfRig.root);
+      this.wildflowerRuntimes.push({
+        id: wf.id,
+        kind: wf.kind,
+        x: wf.x,
+        y: wf.y,
+        z: wf.z,
+        rig: wfRig,
+        collected: false,
+      });
+      placedStructures.push({ x: wf.x, z: wf.z, r: 2.8 });
+    }
+
+    const hutAnchors: [number, number][] = [
+      [-18.5, -14.0],
+      [25, -18],
+      [-34, 18],
+      [34, 24],
+      [-58, -22],
+      [54, -42],
+      [-22, 48],
+    ];
+    hutAnchors.forEach(([baseX, baseZ], hIdx) => {
+      let hx = baseX;
+      let hz = baseZ;
+      let ok = false;
+      for (let attempt = 0; attempt < 26; attempt++) {
+        const spread = hIdx === 0 ? 7.5 : 12;
+        const cx = baseX + (attempt === 0 ? 0 : rng.range(-spread, spread));
+        const cz = baseZ + (attempt === 0 ? 0 : rng.range(-spread, spread));
+        if (Math.hypot(cx, cz) > PLAYABLE_RADIUS - 14) continue;
+        const cy = groundHeightAt(cx, cz, seedNum);
+        if (cy < WATER_LEVEL + 0.55) continue;
+        if (isSpotClear(cx, cz, hIdx === 0 ? 4.2 : 4.4, hIdx === 0 ? 5.0 : 6.2)) {
+          hx = cx;
+          hz = cz;
+          ok = true;
+          break;
+        }
+      }
+      if (!ok && hIdx === 0) {
+        // Guarantee the Otter Family Cottage always spawns cleanly near Sanctuary Meadow
+        hx = baseX;
+        hz = baseZ;
+        ok = true;
+      }
+      if (!ok) return;
+      const hy = groundHeightAt(hx, hz, seedNum);
+      if (hIdx === 0) {
+        const otterCottage = buildOtterFamilyCottageRig(this.mats);
+        const yaw = Math.atan2(-hx, -hz);
+        otterCottage.root.position.set(hx, hy, hz);
+        otterCottage.root.rotation.y = yaw;
+        otterCottage.interiorLight.visible = false;
+        this.worldGroup.add(otterCottage.root);
+        const otterCull = this.perfBudget.propCullRadius + 32;
+        this.staticCullProps.push({ obj: otterCottage.root, x: hx, z: hz, radiusSq: otterCull * otterCull });
+        this.otterCottageRig = otterCottage;
+        this.otterCottageTransform = { x: hx, y: hy, z: hz, yaw };
+        this.otterCottageWindowGeom = computeWindowViewGeometry(this.otterCottageTransform);
+        this.visibleCottages.unshift({
+          id: 'otter_family',
+          name: 'Otter Family Cottage',
+          residentName: 'The Otter Family',
+          residentSubtitle: 'Sharing roasted river trout & warm stew inside',
+          transform: this.otterCottageTransform,
+          windowGeom: this.otterCottageWindowGeom,
+          interiorGroup: otterCottage.interiorGroup,
+          interiorLight: otterCottage.interiorLight,
+          celebrateTimer: 0,
+          otterRig: otterCottage,
+        });
+        placedStructures.push({ x: hx, z: hz, r: 7.4 });
+        this.solidColliders.push({ x: hx, z: hz, r: 2.85 });
+      } else {
+        const hut = buildWoodlandHutRig(this.mats, hIdx);
+        hut.position.set(hx, hy, hz);
+        // Face cottages organically toward the center sanctuary or nearest trail
+        hut.rotation.y = Math.atan2(-hx, -hz) + rng.range(-0.55, 0.55);
+        this.worldGroup.add(hut);
+        const hutCull = this.perfBudget.propCullRadius + 18;
+        this.staticCullProps.push({ obj: hut, x: hx, z: hz, radiusSq: hutCull * hutCull });
+        placedStructures.push({ x: hx, z: hz, r: 7.0 });
+        this.solidColliders.push({ x: hx, z: hz, r: 2.75 });
+      }
+    });
+
+    // 4c. Interactive Woodland Field Shrines — Supply Hearths, Whispering Chime Arches & Healing Springs
+    // (14 useful landmarks that also provide natural sightline cover for Bandit ambushes!)
+    let ruinsPlaced = 0;
+    for (let attempt = 0; attempt < 110 && ruinsPlaced < 14; attempt++) {
+      const r = rng.range(22, PLAYABLE_RADIUS - 12);
+      const a = rng.range(0, Math.PI * 2);
+      const rx = Math.cos(a) * r;
+      const rz = Math.sin(a) * r;
+      const ry = groundHeightAt(rx, rz, seedNum);
+      if (ry < WATER_LEVEL + 0.45) continue;
+      if (!isSpotClear(rx, rz, 3.2, 5.2)) continue;
+      const shrineRig = buildFieldShrineRig(this.mats, ruinsPlaced);
+      shrineRig.root.position.set(rx, ry, rz);
+      // Orient shrine welcomingly toward incoming Keepers from the Sanctuary while preserving exact RNG draw count
+      const yawJitter = rng.range(-0.38, 0.38);
+      shrineRig.root.rotation.y = Math.atan2(-rx, -rz) + yawJitter;
+      this.worldGroup.add(shrineRig.root);
+      const ruinCull = this.perfBudget.propCullRadius + 16;
+      this.staticCullProps.push({ obj: shrineRig.root, x: rx, z: rz, radiusSq: ruinCull * ruinCull });
+      this.fieldShrines.push({
+        id: `field-shrine-${ruinsPlaced}`,
+        index: ruinsPlaced,
+        kind: shrineRig.kind,
+        x: rx,
+        y: ry,
+        z: rz,
+        rig: shrineRig,
+        cooldownRemaining: 0,
+        ringBoost: 0,
+      });
+      placedStructures.push({ x: rx, z: rz, r: 4.2 });
+      this.solidColliders.push({ x: rx, z: rz, r: 1.95 });
+      ruinsPlaced++;
+    }
+
+    // 5. Lush Varied Forest — 4 Distinct Tree Species (Pine/Cedar, Broad-Canopy Oak/Maple, Creekside Birch/Willow, Giant Mushroom Grove Toadstools)
+    interface TreeSpot {
+      x: number;
+      y: number;
+      z: number;
+      s: number;
+      zone: string;
+    }
+    const pineSpots: TreeSpot[] = [];
+    const oakSpots: TreeSpot[] = [];
+    const birchSpots: TreeSpot[] = [];
+    const giantMushSpots: TreeSpot[] = [];
+
+    for (let i = 0; i < 340; i++) {
+      const isPerimeter = i >= 225;
+      const r = isPerimeter
+        ? rng.range(PLAYABLE_RADIUS - 3, PLAYABLE_RADIUS + 34)
+        : rng.range(18.5, PLAYABLE_RADIUS - 6);
+      const a = rng.range(0, Math.PI * 2);
+      const tx = Math.cos(a) * r;
+      const tz = Math.sin(a) * r;
+      if (!isPerimeter) {
+        if (!isSpotClear(tx, tz, 1.4, 4.4)) continue;
+        // Keep immediate front sightline to Campfire & Arch clean
+        if (Math.abs(tx) < 7.5 && tz > -16 && tz < 15) continue;
+      }
+      const ty = groundHeightAt(tx, tz, seedNum);
+      if (ty < WATER_LEVEL + 0.25) continue;
+      // Keep green summer trees & mushrooms out of Frostglen's snow-capped alpine winter clearing
+      if (frostglenSnowWeightAt(tx, tz) > 0.22) continue;
+
+      const zone = getZoneAt(tx, tz);
+      const spot: TreeSpot = { x: tx, y: ty, z: tz, s: rng.range(0.88, 1.52), zone };
+
+      // Pick biome-appropriate species mix
+      const roll = rng.next();
+      if (!isPerimeter && zone === 'mushroom_grove' && roll < 0.42) {
+        giantMushSpots.push(spot);
+      } else if (!isPerimeter && zone === 'crystal_creek' && roll < 0.46) {
+        birchSpots.push(spot);
+      } else if (roll < 0.48) {
+        pineSpots.push(spot);
+      } else if (roll < 0.86) {
+        oakSpots.push(spot);
+      } else {
+        birchSpots.push(spot);
+      }
+
+      if (!isPerimeter) {
+        placedStructures.push({ x: tx, z: tz, r: 1.5 });
+        this.solidColliders.push({ x: tx, z: tz, r: 0.72 });
+      }
+    }
+
+    // Species A: Multi-tier Evergreen Pine / Cedar (painterly top-to-bottom shaded canopies!)
+    if (pineSpots.length > 0) {
+      const trunkGeo = new THREE.CylinderGeometry(0.24, 0.46, 3.8, 8);
+      trunkGeo.translate(0, 1.35, 0);
+      const tier1Geo = applyVerticalColorGradient(new THREE.ConeGeometry(2.15, 3.0, 9), 0xf0f6cf, 0x74969c);
+      tier1Geo.translate(0, 3.3, 0);
+      const tier2Geo = applyVerticalColorGradient(new THREE.ConeGeometry(1.62, 2.6, 9), 0xf6f9d8, 0x7a9ba0);
+      tier2Geo.translate(0, 4.85, 0);
+      const tier3Geo = applyVerticalColorGradient(new THREE.ConeGeometry(1.02, 2.0, 9), 0xfffce0, 0x86a6a8);
+      tier3Geo.translate(0, 6.2, 0);
+
+      const trunkInst = new THREE.InstancedMesh(trunkGeo, this.mats.woodBark, pineSpots.length);
+      const t1Inst = new THREE.InstancedMesh(tier1Geo, this.mats.foliageShaded, pineSpots.length);
+      const t2Inst = new THREE.InstancedMesh(tier2Geo, this.mats.foliageShaded, pineSpots.length);
+      const t3Inst = new THREE.InstancedMesh(tier3Geo, this.mats.foliageShaded, pineSpots.length);
+      trunkInst.castShadow = !this.isSoftwareGl;
+      t1Inst.castShadow = !this.isSoftwareGl;
+
+      pineSpots.forEach((tp, idx) => {
+        _quat.setFromAxisAngle(upVec, rng.range(0, Math.PI * 2));
+        _scale.set(tp.s, tp.s * rng.range(0.92, 1.2), tp.s);
+        _mat4.compose(_v2.set(tp.x, tp.y, tp.z), _quat, _scale);
+        trunkInst.setMatrixAt(idx, _mat4);
+        t1Inst.setMatrixAt(idx, _mat4);
+        t2Inst.setMatrixAt(idx, _mat4);
+        t3Inst.setMatrixAt(idx, _mat4);
+
+        if (tp.zone === 'mushroom_grove') _color.setHex(0x347f6e);
+        else if (tp.zone === 'crystal_creek') _color.setHex(0x3f8c82);
+        else _color.setHex(0x3d844e);
+        _color.offsetHSL(rng.range(-0.025, 0.025), rng.range(-0.04, 0.04), rng.range(-0.05, 0.05));
+        t1Inst.setColorAt(idx, _color);
+        _color.offsetHSL(0.01, 0.02, 0.05);
+        t2Inst.setColorAt(idx, _color);
+        _color.offsetHSL(0.01, 0.02, 0.05);
+        t3Inst.setColorAt(idx, _color);
+      });
+      trunkInst.computeBoundingSphere();
+      t1Inst.computeBoundingSphere();
+      t2Inst.computeBoundingSphere();
+      t3Inst.computeBoundingSphere();
+      this.worldGroup.add(trunkInst, t1Inst, t2Inst, t3Inst);
+    }
+
+    // Species B: Broad-Canopy Woodland Oak & Golden Autumn Maple Trees (warm sunlit top -> cool underside)
+    if (oakSpots.length > 0) {
+      const oakTrunkGeo = new THREE.CylinderGeometry(0.32, 0.56, 4.1, 9);
+      oakTrunkGeo.translate(0, 1.45, 0);
+      const oakCrownA = applyVerticalColorGradient(new THREE.DodecahedronGeometry(2.1, 1), 0xfff8d6, 0x73909e);
+      oakCrownA.scale(1.18, 0.85, 1.12);
+      oakCrownA.translate(0, 4.55, 0);
+      const oakCrownB = applyVerticalColorGradient(new THREE.DodecahedronGeometry(1.55, 1), 0xfff8d6, 0x7794a0);
+      oakCrownB.translate(1.25, 3.85, 0.72);
+      const oakCrownC = applyVerticalColorGradient(new THREE.DodecahedronGeometry(1.45, 1), 0xfff5d0, 0x6f8b99);
+      oakCrownC.translate(-1.18, 4.05, -0.65);
+
+      const oTrunk = new THREE.InstancedMesh(oakTrunkGeo, this.mats.woodBark, oakSpots.length);
+      const oA = new THREE.InstancedMesh(oakCrownA, this.mats.foliageShaded, oakSpots.length);
+      const oB = new THREE.InstancedMesh(oakCrownB, this.mats.foliageShaded, oakSpots.length);
+      const oC = new THREE.InstancedMesh(oakCrownC, this.mats.foliageShaded, oakSpots.length);
+      oTrunk.castShadow = !this.isSoftwareGl;
+      oA.castShadow = !this.isSoftwareGl;
+
+      const oakPalette = [0x5ea350, 0x75b04b, 0xd99f3f, 0xcc723c, 0x82b857, 0xe5b850];
+      oakSpots.forEach((tp, idx) => {
+        _quat.setFromAxisAngle(upVec, rng.range(0, Math.PI * 2));
+        _scale.set(tp.s, tp.s * rng.range(0.88, 1.12), tp.s);
+        _mat4.compose(_v2.set(tp.x, tp.y, tp.z), _quat, _scale);
+        oTrunk.setMatrixAt(idx, _mat4);
+        oA.setMatrixAt(idx, _mat4);
+        oB.setMatrixAt(idx, _mat4);
+        oC.setMatrixAt(idx, _mat4);
+
+        const baseHex = tp.zone === 'sunken_ruins' ? rng.pick([0xd99f3f, 0xcc723c, 0x94b54d, 0xe5b850]) : rng.pick(oakPalette);
+        _color.setHex(baseHex).offsetHSL(rng.range(-0.02, 0.02), rng.range(-0.04, 0.04), rng.range(-0.05, 0.05));
+        oA.setColorAt(idx, _color);
+        _color.offsetHSL(0.01, 0.02, 0.04);
+        oB.setColorAt(idx, _color);
+        _color.offsetHSL(-0.01, 0.0, -0.04);
+        oC.setColorAt(idx, _color);
+      });
+      oTrunk.computeBoundingSphere();
+      oA.computeBoundingSphere();
+      oB.computeBoundingSphere();
+      oC.computeBoundingSphere();
+      this.worldGroup.add(oTrunk, oA, oB, oC);
+    }
+
+    // Species C: Pale Creekside Silver Birch & Weeping Willow Trees
+    if (birchSpots.length > 0) {
+      const bTrunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 5.2, 8);
+      bTrunkGeo.translate(0, 2.0, 0);
+      const bCanopy1 = applyVerticalColorGradient(new THREE.SphereGeometry(1.75, 10, 8), 0xfffce0, 0x7da19c);
+      bCanopy1.scale(1.1, 1.35, 1.1);
+      bCanopy1.translate(0, 5.15, 0);
+      const bCanopy2 = applyVerticalColorGradient(new THREE.SphereGeometry(1.3, 10, 8), 0xfffce0, 0x7b9e99);
+      bCanopy2.scale(1.0, 1.45, 1.0);
+      bCanopy2.translate(0.95, 4.2, -0.5);
+
+      const bTrunk = new THREE.InstancedMesh(bTrunkGeo, this.mats.birchBark, birchSpots.length);
+      const bC1 = new THREE.InstancedMesh(bCanopy1, this.mats.foliageShaded, birchSpots.length);
+      const bC2 = new THREE.InstancedMesh(bCanopy2, this.mats.foliageShaded, birchSpots.length);
+      bTrunk.castShadow = !this.isSoftwareGl;
+      bC1.castShadow = !this.isSoftwareGl;
+
+      birchSpots.forEach((tp, idx) => {
+        _quat.setFromAxisAngle(upVec, rng.range(0, Math.PI * 2));
+        _scale.set(tp.s * 0.92, tp.s * rng.range(0.95, 1.18), tp.s * 0.92);
+        _mat4.compose(_v2.set(tp.x, tp.y, tp.z), _quat, _scale);
+        bTrunk.setMatrixAt(idx, _mat4);
+        bC1.setMatrixAt(idx, _mat4);
+        bC2.setMatrixAt(idx, _mat4);
+
+        _color.setHex(rng.pick([0x82c976, 0x94d687, 0x70bd9f, 0xbed466]));
+        bC1.setColorAt(idx, _color);
+        _color.offsetHSL(0.01, 0.02, 0.05);
+        bC2.setColorAt(idx, _color);
+      });
+      bTrunk.computeBoundingSphere();
+      bC1.computeBoundingSphere();
+      bC2.computeBoundingSphere();
+      this.worldGroup.add(bTrunk, bC1, bC2);
+    }
+
+    // Species D: Giant Glowing Umbrella Toadstool Trees in Whispering Mushroom Grove
+    // (Sculpted fibrous stem with ruffled annulus veil + 3D radial pleated gill vault + painterly cap!)
+    if (giantMushSpots.length > 0) {
+      const mStemGeo = createSculptedMushroomStemGeometry(3.42, 0.58, 0.33, 0.76, 16, -0.48);
+      const mGillGeo = createMushroomGillUndersideGeometry(2.135, 0.28, 3.095, 0.44, 64, 5);
+      const mCapGeo = applyVerticalColorGradient(
+        new THREE.SphereGeometry(2.15, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.54),
+        0xfff2dc,
+        0x795572,
+      );
+      mCapGeo.scale(1.0, 0.65, 1.0);
+      mCapGeo.translate(0, 3.25, 0);
+
+      const mStem = new THREE.InstancedMesh(mStemGeo, this.mats.mushroomStem, giantMushSpots.length);
+      const mGills = new THREE.InstancedMesh(mGillGeo, this.mats.mushroomGills, giantMushSpots.length);
+      const mCap = new THREE.InstancedMesh(mCapGeo, this.mats.mushroomCapShaded, giantMushSpots.length);
+      mStem.castShadow = !this.isSoftwareGl;
+      mStem.receiveShadow = true;
+      mGills.receiveShadow = true;
+      mCap.castShadow = !this.isSoftwareGl;
+
+      const mushPalette = [0xd45878, 0x9b66c7, 0xde7758, 0x55b0a3];
+      const gillTint = new THREE.Color();
+      const warmIvory = new THREE.Color(0xfff6e5);
+      giantMushSpots.forEach((tp, idx) => {
+        _quat.setFromAxisAngle(upVec, rng.range(0, Math.PI * 2));
+        _scale.set(tp.s * 0.9, tp.s * rng.range(0.85, 1.25), tp.s * 0.9);
+        _mat4.compose(_v2.set(tp.x, tp.y, tp.z), _quat, _scale);
+        mStem.setMatrixAt(idx, _mat4);
+        mGills.setMatrixAt(idx, _mat4);
+        mCap.setMatrixAt(idx, _mat4);
+        const capHex = rng.pick(mushPalette);
+        _color.setHex(capHex);
+        mCap.setColorAt(idx, _color);
+        // Subtle warm ivory gills kissed gently with each toadstool's own cap hue
+        gillTint.copy(warmIvory).lerp(_color, 0.18);
+        mGills.setColorAt(idx, gillTint);
+      });
+      mStem.computeBoundingSphere();
+      mGills.computeBoundingSphere();
+      mCap.computeBoundingSphere();
+      this.worldGroup.add(mStem, mGills, mCap);
+    }
+
+    // 5b. Woodland Shrubs (rounded painterly foliage) & Low-Poly Mossy Slate Boulders (earthy grey-brown stone)
+    const bushSpots: { x: number; y: number; z: number; s: number }[] = [];
+    const boulderSpots: { x: number; y: number; z: number; s: number }[] = [];
+    for (let i = 0; i < 160 && bushSpots.length + boulderSpots.length < 115; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const r = rng.range(16, PLAYABLE_RADIUS - 7);
+      const hx = Math.cos(a) * r;
+      const hz = Math.sin(a) * r;
+      if (!isSpotClear(hx, hz, 0.9, 3.8)) continue;
+      const hy = groundHeightAt(hx, hz, seedNum);
+      if (hy < WATER_LEVEL + 0.3 || frostglenSnowWeightAt(hx, hz) > 0.14) continue;
+      const spot = { x: hx, y: hy, z: hz, s: rng.range(0.92, 1.58) };
+      if (i % 3 === 0) boulderSpots.push(spot);
+      else bushSpots.push(spot);
+    }
+
+    if (bushSpots.length > 0) {
+      // Soft rounded multi-lobe painterly shrubs (clearly leafy foliage, never rock-faceted!)
+      const hMainGeo = applyVerticalColorGradient(new THREE.IcosahedronGeometry(0.92, 1), 0xf6f8d4, 0x648682);
+      hMainGeo.scale(1.16, 0.84, 1.06);
+      hMainGeo.translate(0, 0.52, 0);
+      const hSideAGeo = applyVerticalColorGradient(new THREE.IcosahedronGeometry(0.72, 1), 0xf6f8d4, 0x678884);
+      hSideAGeo.scale(1.05, 0.82, 1.0);
+      hSideAGeo.translate(0.72, 0.4, 0.3);
+      const hSideBGeo = applyVerticalColorGradient(new THREE.IcosahedronGeometry(0.65, 1), 0xf2f4ce, 0x607f7d);
+      hSideBGeo.scale(1.0, 0.9, 1.08);
+      hSideBGeo.translate(-0.66, 0.44, -0.26);
+
+      const hMainInst = new THREE.InstancedMesh(hMainGeo, this.mats.foliageShaded, bushSpots.length);
+      const hSideAInst = new THREE.InstancedMesh(hSideAGeo, this.mats.foliageShaded, bushSpots.length);
+      const hSideBInst = new THREE.InstancedMesh(hSideBGeo, this.mats.foliageShaded, bushSpots.length);
+      hMainInst.receiveShadow = true;
+      hMainInst.castShadow = !this.isSoftwareGl;
+      hSideAInst.receiveShadow = true;
+      hSideBInst.receiveShadow = true;
+
+      bushSpots.forEach((hs, idx) => {
+        _quat.setFromAxisAngle(upVec, rng.range(0, Math.PI * 2));
+        _scale.set(hs.s, hs.s * rng.range(0.85, 1.15), hs.s);
+        _mat4.compose(_v2.set(hs.x, hs.y - 0.14, hs.z), _quat, _scale);
+        hMainInst.setMatrixAt(idx, _mat4);
+        hSideAInst.setMatrixAt(idx, _mat4);
+        hSideBInst.setMatrixAt(idx, _mat4);
+
+        _color.setHex(rng.pick([0x468d54, 0x569d5a, 0x3e7e5e, 0x66a354]));
+        hMainInst.setColorAt(idx, _color);
+        _color.offsetHSL(0.015, 0.03, 0.05);
+        hSideAInst.setColorAt(idx, _color);
+        _color.offsetHSL(-0.015, 0.0, -0.05);
+        hSideBInst.setColorAt(idx, _color);
+      });
+      hMainInst.computeBoundingSphere();
+      hSideAInst.computeBoundingSphere();
+      hSideBInst.computeBoundingSphere();
+      this.worldGroup.add(hMainInst, hSideAInst, hSideBInst);
+    }
+
+    if (boulderSpots.length > 0) {
+      // Low-poly mossy slate / earthy grey-brown meadow boulder outcrops (clearly stone against green bushes!)
+      const bMainGeo = new THREE.DodecahedronGeometry(0.92, 0);
+      bMainGeo.scale(1.18, 0.78, 1.04);
+      bMainGeo.translate(0, 0.44, 0);
+      const bSideGeo = new THREE.DodecahedronGeometry(0.62, 0);
+      bSideGeo.scale(1.06, 0.74, 0.96);
+      bSideGeo.translate(0.76, 0.3, 0.28);
+
+      const bMainInst = new THREE.InstancedMesh(bMainGeo, this.mats.mossyBoulderInstanced, boulderSpots.length);
+      const bSideInst = new THREE.InstancedMesh(bSideGeo, this.mats.mossyBoulderInstanced, boulderSpots.length);
+      bMainInst.receiveShadow = true;
+      bMainInst.castShadow = !this.isSoftwareGl;
+      bSideInst.receiveShadow = true;
+
+      const fieldBoulderPalette = [0xb2a89a, 0x9c9488, 0x8d867c, 0xbaa996, 0x948c80];
+      boulderSpots.forEach((bs, idx) => {
+        _quat.setFromAxisAngle(upVec, rng.range(0, Math.PI * 2));
+        _scale.set(bs.s, bs.s * rng.range(0.82, 1.12), bs.s);
+        _mat4.compose(_v2.set(bs.x, bs.y - 0.12, bs.z), _quat, _scale);
+        bMainInst.setMatrixAt(idx, _mat4);
+        bSideInst.setMatrixAt(idx, _mat4);
+        _color.setHex(rng.pick(fieldBoulderPalette));
+        bMainInst.setColorAt(idx, _color);
+        _color.offsetHSL(0, -0.02, -0.04);
+        bSideInst.setColorAt(idx, _color);
+      });
+      bMainInst.computeBoundingSphere();
+      bSideInst.computeBoundingSphere();
+      this.worldGroup.add(bMainInst, bSideInst);
+    }
+
+    // 5c. Single Shared Instanced Blob Contact Shadows grounding ALL tree trunks, giant mushrooms, shrubs & boulders (1 draw call!)
+    const propShadowEntries: { x: number; y: number; z: number; r: number }[] = [];
+    pineSpots.forEach((tp) => propShadowEntries.push({ x: tp.x, y: tp.y, z: tp.z, r: 1.85 * tp.s }));
+    oakSpots.forEach((tp) => propShadowEntries.push({ x: tp.x, y: tp.y, z: tp.z, r: 2.35 * tp.s }));
+    birchSpots.forEach((tp) => propShadowEntries.push({ x: tp.x, y: tp.y, z: tp.z, r: 1.7 * tp.s }));
+    giantMushSpots.forEach((tp) => propShadowEntries.push({ x: tp.x, y: tp.y, z: tp.z, r: 1.75 * tp.s }));
+    bushSpots.forEach((hs) => propShadowEntries.push({ x: hs.x, y: hs.y, z: hs.z, r: 1.42 * hs.s }));
+    boulderSpots.forEach((bs) => propShadowEntries.push({ x: bs.x, y: bs.y, z: bs.z, r: 1.38 * bs.s }));
+    if (propShadowEntries.length > 0) {
+      const shadowPlaneGeo = new THREE.PlaneGeometry(2, 2);
+      shadowPlaneGeo.rotateX(-Math.PI / 2);
+      const treeShadowInst = new THREE.InstancedMesh(
+        shadowPlaneGeo,
+        this.mats.contactShadow,
+        propShadowEntries.length,
+      );
+      propShadowEntries.forEach((se, idx) => {
+        const n = terrainNormalAt(se.x, se.z, seedNum);
+        _v3.set(n.x, n.y, n.z).normalize();
+        tiltQuat.setFromUnitVectors(upVec, _v3);
+        _scale.set(se.r, 1, se.r);
+        _mat4.compose(_v2.set(se.x, se.y + 0.04, se.z), tiltQuat, _scale);
+        treeShadowInst.setMatrixAt(idx, _mat4);
+      });
+      treeShadowInst.computeBoundingSphere();
+      this.worldGroup.add(treeShadowInst);
+    }
+
+    // 6. Rich Multi-Part Wildflowers (Stems + Blossom Clusters) & Multi-Blade Botanical Fern Tufts
+    const flowerCount = 420;
+    const stemGeo = new THREE.CylinderGeometry(0.025, 0.035, 0.44, 5);
+    stemGeo.translate(0, 0.18, 0);
+    const blossomGeo = new THREE.DodecahedronGeometry(0.19, 0);
+    blossomGeo.scale(1.15, 0.62, 1.15);
+    blossomGeo.translate(0, 0.42, 0);
+
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x3f8245, roughness: 0.82 });
+    const flowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+    this.worldDisposables.push(stemGeo, blossomGeo, stemMat, flowerMat);
+    const stemInst = new THREE.InstancedMesh(stemGeo, stemMat, flowerCount);
+    const flowerInst = new THREE.InstancedMesh(blossomGeo, flowerMat, flowerCount);
+    const flowerPalette = [0xffde59, 0xff8fab, 0x8ce2ff, 0xfff3c4, 0xd4a5ff, 0xff9f43, 0xff6b8b];
+    for (let i = 0; i < flowerCount; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const r = rng.range(11.0, PLAYABLE_RADIUS - 5);
+      const fx = Math.cos(a) * r;
+      const fz = Math.sin(a) * r;
+      const fy = groundHeightAt(fx, fz, seedNum);
+      if (fy < WATER_LEVEL + 0.25 || distanceToTrail(fx, fz) < 2.1 || frostglenSnowWeightAt(fx, fz) > 0.14) {
+        _mat4.makeScale(0, 0, 0);
+      } else {
+        const s = rng.range(0.75, 1.48);
+        _quat.setFromAxisAngle(upVec, rng.range(0, Math.PI * 2));
+        _scale.set(s, s, s);
+        _mat4.compose(_v2.set(fx, fy - 0.04, fz), _quat, _scale);
+      }
+      stemInst.setMatrixAt(i, _mat4);
+      flowerInst.setMatrixAt(i, _mat4);
+      flowerInst.setColorAt(i, _color.setHex(rng.pick(flowerPalette)));
+    }
+    stemInst.computeBoundingSphere();
+    flowerInst.computeBoundingSphere();
+    this.worldGroup.add(stemInst, flowerInst);
+
+    // Multi-blade splayed fern & tall grass tufts (5 crossed tapered botanical blades per clump!)
+    const grassCount = 340;
+    const bladeVerts: number[] = [];
+    const bladeNormals: number[] = [];
+    const bladeCount = 5;
+    for (let b = 0; b < bladeCount; b++) {
+      const ba = (b / bladeCount) * Math.PI * 2 + 0.2;
+      const cosB = Math.cos(ba);
+      const sinB = Math.sin(ba);
+      const px = -sinB * 0.09;
+      const pz = cosB * 0.09;
+      const tipX = cosB * 0.42;
+      const tipZ = sinB * 0.42;
+      const tipY = 0.56 + (b % 2) * 0.14;
+      // Front face of tapered grass blade
+      bladeVerts.push(px, 0, pz, -px, 0, -pz, tipX, tipY, tipZ);
+      bladeNormals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+      // Back face so blades are visible from all directions
+      bladeVerts.push(-px, 0, -pz, px, 0, pz, tipX, tipY, tipZ);
+      bladeNormals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+    }
+    const grassGeo = new THREE.BufferGeometry();
+    grassGeo.setAttribute('position', new THREE.Float32BufferAttribute(bladeVerts, 3));
+    grassGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bladeNormals, 3));
+    this.worldDisposables.push(grassGeo);
+    const grassInst = new THREE.InstancedMesh(grassGeo, this.mats.foliageInstanced, grassCount);
+    for (let i = 0; i < grassCount; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const r = rng.range(11.5, PLAYABLE_RADIUS - 5);
+      const gx = Math.cos(a) * r;
+      const gz = Math.sin(a) * r;
+      const gy = groundHeightAt(gx, gz, seedNum);
+      if (gy < WATER_LEVEL + 0.18 || distanceToTrail(gx, gz) < 2.2 || frostglenSnowWeightAt(gx, gz) > 0.14) {
+        _mat4.makeScale(0, 0, 0);
+      } else {
+        const s = rng.range(0.75, 1.38);
+        _quat.setFromAxisAngle(upVec, rng.range(0, Math.PI * 2));
+        _scale.set(s, s, s);
+        _mat4.compose(_v2.set(gx, gy - 0.03, gz), _quat, _scale);
+      }
+      grassInst.setMatrixAt(i, _mat4);
+      grassInst.setColorAt(i, _color.setHex(rng.pick([0x4c9452, 0x5ea856, 0x3f8258, 0x70ad58])));
+    }
+    grassInst.computeBoundingSphere();
+    this.worldGroup.add(grassInst);
+
+    // Natural perimeter boulders framing the expanded valley horizon (warm mossy slate / earthy grey-brown!)
+    const rockCount = 72;
+    const rockGeo = new THREE.DodecahedronGeometry(3.4, 0);
+    this.worldDisposables.push(rockGeo);
+    const rockInst = new THREE.InstancedMesh(rockGeo, this.mats.mossyBoulderInstanced, rockCount);
+    rockInst.receiveShadow = true;
+    const boulderPalette = [0xb0a698, 0x9b9387, 0x8b847a, 0xb8ab97, 0x928b80];
+    for (let i = 0; i < rockCount; i++) {
+      const a = (i / rockCount) * Math.PI * 2 + rng.range(-0.04, 0.04);
+      const r = PLAYABLE_RADIUS + rng.range(2.5, 16.5);
+      const rx = Math.cos(a) * r;
+      const rz = Math.sin(a) * r;
+      const ry = groundHeightAt(rx, rz, seedNum);
+      _euler.set(rng.range(0, 2), rng.range(0, 6), rng.range(0, 2));
+      _quat.setFromEuler(_euler);
+      _scale.set(rng.range(0.9, 1.8), rng.range(0.7, 1.5), rng.range(0.9, 1.7));
+      _mat4.compose(_v2.set(rx, ry + 0.6, rz), _quat, _scale);
+      rockInst.setMatrixAt(i, _mat4);
+      rockInst.setColorAt(i, _color.setHex(rng.pick(boulderPalette)));
+    }
+    rockInst.computeBoundingSphere();
+    this.worldGroup.add(rockInst);
+
+    // 7. Build all Procedural QQs + their Hiding Props (Underneath / Behind / On Top Of)
+    for (const qq of this.layout.qqs) {
+      this.mountQQRuntime(qq, rng);
+    }
+
+    // 8. Build Interactive Hazards
+    const hazCull = this.perfBudget.propCullRadius + 6;
+    for (const hDef of this.layout.hazards) {
+      const rig = buildHazardRig(hDef, this.mats);
+      rig.root.position.set(hDef.x, hDef.y, hDef.z);
+      this.worldGroup.add(rig.root);
+      this.staticCullProps.push({ obj: rig.root, x: hDef.x, z: hDef.z, radiusSq: hazCull * hazCull });
+      this.hazardRuntimes.push({
+        def: hDef,
+        rig,
+        wasTelegraph: false,
+        wasActive: false,
+        calmTimer: 0,
+      });
+    }
+
+    // 9. Build Ancient Narrative Waystones
+    for (const ws of this.layout.waystones) {
+      const { root, glyph } = buildWaystoneRig(this.mats);
+      root.position.set(ws.x, ws.y, ws.z);
+      this.worldGroup.add(root);
+      this.waystoneGlyphs.push({ def: ws, glyph, visited: false });
+      this.solidColliders.push({ x: ws.x, z: ws.z, r: 0.85 });
+    }
+
+    // 9b. Build Collectible Wood (Campfire Fuel) & Stone (Sanctuary Expansion) Resource Nodes
+    for (const resNode of this.layout.resources) {
+      const { root, glowRing, intactGroup, buriedMound } = buildResourceNodeRig(resNode.kind, this.mats);
+      root.position.set(resNode.x, resNode.y, resNode.z);
+      root.rotation.y = resNode.rotationY;
+      this.worldGroup.add(root);
+      this.resourceRuntimes.push({
+        def: resNode,
+        root,
+        glowRing,
+        intactGroup,
+        buriedMound,
+        collected: false,
+        buried: false,
+        respawnTimer: 0,
+      });
+    }
+
+    // 9c. Build Distant Spooky Bandit Dungeon Jail & sync eerie spatial wind audio
+    this.banditJailRig = buildBanditJailRig(this.mats);
+    this.banditJailRig.root.position.set(
+      this.layout.banditJail.x,
+      this.layout.banditJail.y,
+      this.layout.banditJail.z,
+    );
+    this.jailGateOpenTimer = 0;
+    this.worldGroup.add(this.banditJailRig.root);
+    const jailCull = this.perfBudget.propCullRadius + 38;
+    this.staticCullProps.push({
+      obj: this.banditJailRig.root,
+      x: this.layout.banditJail.x,
+      z: this.layout.banditJail.z,
+      radiusSq: jailCull * jailCull,
+    });
+    this.audio.setJailPosition(
+      this.layout.banditJail.x,
+      this.layout.banditJail.y,
+      this.layout.banditJail.z,
+    );
+    this.solidColliders.push({ x: this.layout.banditJail.x, z: this.layout.banditJail.z, r: 2.75 });
+
+    // 10. Spawn the Prowling Bandit Thief QQ ("Umbra Snatch") outside the Safe Haven
+    this.thiefRig = buildThiefQQRig(this.mats);
+    this.thiefX = 28;
+    this.thiefZ = -24;
+    this.thiefYaw = 0;
+    this.thiefState = 'prowling';
+    this.thiefStateTimer = 0;
+    this.thiefStealGrace = 0;
+    this.thiefStolenQQ = null;
+    this.thiefPatrolAngle = 0.65;
+    this.thiefWarningCooldown = 0;
+    this.thiefCoverSpot = null;
+    this.thiefHideTimer = 0;
+    this.thiefBuryTargetId = null;
+    this.thiefBuryProgress = 0;
+    this.thiefBuryCooldown = 10;
+    this.thiefCoverCooldown = 6;
+    this.thiefShortcutDashTimer = 0;
+    this.thiefShortcutCooldown = 0;
+    this.thiefHuntDivineId = null;
+    this.thiefDivineAttackCooldown = 0;
+    this.thiefDigParticleTimer = 0;
+    this.thiefRig.root.position.set(
+      this.thiefX,
+      walkableHeightAt(this.thiefX, this.thiefZ, seedNum),
+      this.thiefZ,
+    );
+    this.worldGroup.add(this.thiefRig.root);
+
+    // 11. Spawn Player Keeper cleanly in Sanctuary Meadow facing the Glowing Campfire & Grand Lantern Arch
+    const localVariant = this.coopRole === 'guest' ? 'p2' : 'p1';
+    this.playerRig = buildPlayerRig(this.mats, localVariant, this.coopRole !== 'solo');
+    const spawn = getSpawnPoint(seedNum);
+    this.px = this.coopRole === 'guest' ? spawn.x + 1.9 : spawn.x;
+    this.pz = this.coopRole === 'guest' ? spawn.z + 0.3 : spawn.z;
+    this.py = walkableHeightAt(this.px, this.pz, seedNum);
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.playerYaw = spawn.yaw;
+    this.camYaw = 0;
+    this.camPitch = 0.32;
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.y = this.playerYaw;
+    this.worldGroup.add(this.playerRig.root);
+
+    // Optional Player 2 / Host remote rig (zero extra PointLights; only mounted in Co-op mode!)
+    this.remotePlayerRig = null;
+    if (this.coopRole !== 'solo') {
+      const remoteVariant = this.coopRole === 'guest' ? 'p1' : 'p2';
+      this.remotePlayerRig = buildPlayerRig(this.mats, remoteVariant, true);
+      const rx = this.coopRole === 'guest' ? spawn.x : spawn.x + 1.9;
+      const rz = this.coopRole === 'guest' ? spawn.z : spawn.z + 0.3;
+      const ry = walkableHeightAt(rx, rz, seedNum);
+      this.remotePose = { x: rx, y: ry, z: rz, yaw: spawn.yaw, speed: 0, jumping: false };
+      this.remoteTargetPose = { ...this.remotePose };
+      this.remotePlayerRig.root.position.set(rx, ry, rz);
+      this.remotePlayerRig.root.rotation.y = spawn.yaw;
+      this.remotePlayerRig.root.visible = this.coopPeerConnected;
+      this.worldGroup.add(this.remotePlayerRig.root);
+    }
+
+    // Pre-cache static obstacle list for zero-allocation Bandit cover AI & refresh landmark light anchors
+    this.cachedObstacleList = this.solidColliders.map((c) => ({ x: c.x, z: c.z, radius: c.r }));
+    this.landmarkLightAnchors = [
+      { id: 'arch', x: 0, y: 5.2, z: -5.6, color: 0xffcb77, intensity: 5.5, distance: 24 },
+      {
+        id: 'mushroom',
+        x: GIANT_MUSHROOM_GROVE_COORDS.x,
+        y: groundHeightAt(GIANT_MUSHROOM_GROVE_COORDS.x, GIANT_MUSHROOM_GROVE_COORDS.z, seedNum) + 5.2,
+        z: GIANT_MUSHROOM_GROVE_COORDS.z,
+        color: 0xf472b6,
+        intensity: 4.8,
+        distance: 32,
+      },
+      {
+        id: 'frostglen',
+        x: FROSTGLEN_KIOSK_COORDS.x,
+        y: groundHeightAt(FROSTGLEN_KIOSK_COORDS.x, FROSTGLEN_KIOSK_COORDS.z, seedNum) + 4.4,
+        z: FROSTGLEN_KIOSK_COORDS.z,
+        color: 0x9cecff,
+        intensity: 4.8,
+        distance: 34,
+      },
+      {
+        id: 'waterfall',
+        x: RAINBOW_WATERFALL_COVE_COORDS.x,
+        y: WATER_LEVEL + 4.8,
+        z: RAINBOW_WATERFALL_COVE_COORDS.z,
+        color: 0x67e8f9,
+        intensity: 5.0,
+        distance: 30,
+      },
+      {
+        id: 'shrine',
+        x: MOONLIT_SHRINE_COORDS.x,
+        y: groundHeightAt(MOONLIT_SHRINE_COORDS.x, MOONLIT_SHRINE_COORDS.z, seedNum) + 4.8,
+        z: MOONLIT_SHRINE_COORDS.z,
+        color: 0x7ee8fa,
+        intensity: 5.2,
+        distance: 28,
+      },
+      { id: 'ruins', x: 46, y: 5.2, z: -26, color: 0xffb46b, intensity: 4.0, distance: 26 },
+      {
+        id: 'jail',
+        x: this.layout.banditJail.x,
+        y: this.layout.banditJail.y + 3.2,
+        z: this.layout.banditJail.z + 1.6,
+        color: 0x8b5cf6,
+        intensity: 5.2,
+        distance: 22,
+      },
+    ];
+    if (this.perfBudget.shadowMapSize > 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    this.onQQsChanged?.([...this.layout.qqs]);
+  }
+
+  private syncSanctuaryUpgradePillars(): void {
+    const visibleCount = Math.min(
+      this.campfireUpgradePillars.length,
+      Math.max(0, (this.rules.sanctuaryLevel - 1) * 2),
+    );
+    this.campfireUpgradePillars.forEach((pillar, idx) => {
+      pillar.visible = idx < visibleCount;
+    });
+  }
+
+  private syncCampfireSecuredQQs(): void {
+    const securedSet = new Set(this.rules.securedIds);
+
+    // Remove any QQ rigs that were stolen during an unlit Sanctuary raid
+    for (let i = this.campSecuredRigs.length - 1; i >= 0; i--) {
+      if (!securedSet.has(this.campSecuredRigs[i].id)) {
+        this.worldGroup.remove(this.campSecuredRigs[i].rig.root);
+        this.campSecuredRigs.splice(i, 1);
+      }
+    }
+
+    const existingIds = new Set(this.campSecuredRigs.map((c) => c.id));
+    for (const id of this.rules.securedIds) {
+      if (existingIds.has(id)) continue;
+      if (this.campSecuredRigs.length >= 20) break;
+      const qq = this.layout.qqs.find((q) => q.id === id);
+      if (!qq) continue;
+
+      const idx = this.campSecuredRigs.length;
+      const angle = (idx / 14) * Math.PI * 1.75 - Math.PI * 0.85;
+      const ringRadius = idx < 8 ? 4.4 : 6.15;
+      const cx = Math.sin(angle) * ringRadius;
+      const cz = -Math.cos(angle) * ringRadius;
+      const cy = groundHeightAt(cx, cz, this.layout.seedNumber) + 0.22;
+
+      const rig = buildQQCreatureRig(qq, this.mats);
+      const homeYaw = computeCreatureForwardYaw(-cx, -cz);
+      rig.root.position.set(cx, cy, cz);
+      // Face warmly inward toward the central Campfire!
+      rig.root.rotation.y = homeYaw;
+      rig.beaconBeam.visible = false;
+      rig.auraRing.visible = false;
+      this.worldGroup.add(rig.root);
+      this.campSecuredRigs.push({
+        id,
+        qq,
+        rig,
+        phase: idx * 0.9,
+        homeX: cx,
+        homeY: cy,
+        homeZ: cz,
+        homeYaw,
+        curX: cx,
+        curY: cy,
+        curZ: cz,
+        curYaw: homeYaw,
+        foragerState: 'resting',
+        passiveCooldown: qq.divinePassive ? Math.round(qq.divinePassive.cooldownSec * 0.4) : 0,
+        targetResourceId: null,
+        carryingKind: null,
+        carriedMesh: null,
+      });
+    }
+  }
+
+  private syncDroppedQQs(): void {
+    const dropMap = new Map(this.rules.droppedQQs.map((d) => [d.qqId, d]));
+
+    for (let i = this.droppedQQRigs.length - 1; i >= 0; i--) {
+      if (!dropMap.has(this.droppedQQRigs[i].id)) {
+        this.worldGroup.remove(this.droppedQQRigs[i].rig.root);
+        this.droppedQQRigs.splice(i, 1);
+      }
+    }
+
+    const existing = new Set(this.droppedQQRigs.map((d) => d.id));
+    for (const rec of this.rules.droppedQQs) {
+      if (existing.has(rec.qqId)) continue;
+      const qq = this.layout.qqs.find((q) => q.id === rec.qqId);
+      if (!qq) continue;
+      const rig = buildQQCreatureRig(qq, this.mats);
+      const gy = Math.max(walkableHeightAt(rec.x, rec.z, this.layout.seedNumber), WATER_LEVEL + 0.08);
+      rig.root.position.set(rec.x, gy + 0.08, rec.z);
+      rig.beaconBeam.visible = true;
+      rig.auraRing.visible = true;
+      this.worldGroup.add(rig.root);
+      this.droppedQQRigs.push({ id: rec.qqId, rig, phase: Math.random() * Math.PI * 2 });
+    }
+  }
+
+  private syncJailedQQs(): void {
+    const jailedSet = new Set(this.rules.jailedIds);
+
+    for (let i = this.jailedQQRigs.length - 1; i >= 0; i--) {
+      if (!jailedSet.has(this.jailedQQRigs[i].id)) {
+        this.worldGroup.remove(this.jailedQQRigs[i].rig.root);
+        this.jailedQQRigs.splice(i, 1);
+      }
+    }
+
+    const existing = new Set(this.jailedQQRigs.map((j) => j.id));
+    for (const id of this.rules.jailedIds) {
+      if (existing.has(id)) continue;
+      const qq = this.layout.qqs.find((q) => q.id === id);
+      if (!qq) continue;
+      const idx = this.jailedQQRigs.length;
+      const a = (idx / 6) * Math.PI * 2 + 0.4;
+      const rad = idx === 0 ? 0.35 : Math.min(1.45, 0.8 + (idx % 3) * 0.25);
+      const jx = this.layout.banditJail.x + Math.cos(a) * rad;
+      const jz = this.layout.banditJail.z + Math.sin(a) * rad;
+      const jy = this.layout.banditJail.y + 0.38;
+
+      const rig = buildQQCreatureRig(qq, this.mats);
+      rig.root.position.set(jx, jy, jz);
+      rig.root.rotation.y = 0; // Face south toward the jail bars
+      rig.beaconBeam.visible = false;
+      rig.auraRing.visible = true;
+      this.worldGroup.add(rig.root);
+      this.jailedQQRigs.push({ id, rig, phase: idx * 1.1 });
+    }
+  }
+
+  public stokeCampfire(): void {
+    if (this.phase !== 'playing' || this.activeNarrative) return;
+    if (this.coopRole === 'guest') {
+      if (!isInsideSafeHaven(this.px, this.pz)) {
+        this.setStatusBanner(getUi(this.language).bannerReturnCampWood, 'gold');
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+        return;
+      }
+      this.audio.unlock();
+      this.sendCoopIntent({ kind: 'stokeFire' });
+      return;
+    }
+    this.performStokeCampfire(isInsideSafeHaven(this.px, this.pz));
+  }
+
+  private performStokeCampfire(inHaven: boolean): void {
+    const ui = getUi(this.language);
+    if (!inHaven) {
+      this.setStatusBanner(ui.bannerReturnCampWood, 'gold');
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return;
+    }
+    this.audio.unlock();
+    const res = stokeCampfireWithWood(this.rules);
+    if (!res.stoked) {
+      this.setStatusBanner(
+        this.rules.woodCount <= 0
+          ? ui.bannerNoWood
+          : ui.bannerFireAlreadyFull,
+        'gold',
+      );
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return;
+    }
+    this.rules = res.state;
+    this.audio.playHeal();
+    this.spawnBurst(0, 1.5, 0, 0xff9b38, 22, 4.2, 0.95, 1.15);
+    const msg = res.relit
+      ? ui.bannerFireRelit
+      : ui.bannerFireAdded(Math.round(this.rules.fireFuel));
+    const tone = res.relit ? 'emerald' : 'gold';
+    if (res.relit && this.thiefState === 'raiding_sanctuary') {
+      this.thiefState = 'prowling';
+    }
+    this.setStatusBanner(msg, tone);
+    this.broadcastCoopEvent({ kind: 'banner', text: msg, tone });
+    this.broadcastCoopEvent({ kind: 'sfx', sound: 'stoke' });
+    this.broadcastCoopSnapshotNow();
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public upgradeSanctuary(): void {
+    if (this.phase !== 'playing' || this.activeNarrative) return;
+    if (this.coopRole === 'guest') {
+      if (!isInsideSafeHaven(this.px, this.pz)) {
+        this.setStatusBanner(getUi(this.language).bannerReturnCampStone, 'gold');
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+        return;
+      }
+      this.audio.unlock();
+      this.sendCoopIntent({ kind: 'upgradeSanctuary' });
+      return;
+    }
+    this.performUpgradeSanctuary(isInsideSafeHaven(this.px, this.pz));
+  }
+
+  private performUpgradeSanctuary(inHaven: boolean): void {
+    const ui = getUi(this.language);
+    if (!inHaven) {
+      this.setStatusBanner(ui.bannerReturnCampStone, 'gold');
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return;
+    }
+    this.audio.unlock();
+    const tier = getSanctuaryTier(this.rules.sanctuaryLevel);
+    const res = upgradeSanctuaryWithStone(this.rules);
+    if (!res.upgraded) {
+      this.setStatusBanner(
+        tier.upgradeStoneCost === null
+          ? ui.bannerCampMax
+          : ui.bannerNeedStone(tier.upgradeStoneCost, this.rules.stoneCount),
+        'azure',
+      );
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return;
+    }
+    this.rules = res.state;
+    this.syncSanctuaryUpgradePillars();
+    this.audio.playCaptureFanfare('legendary');
+    this.spawnBurst(0, 2.0, 0, 0x93c5fd, 30, 5.2, 1.15, 1.3);
+    const msg = ui.bannerCampExpanded(this.rules.sanctuaryLevel, this.rules.sanctuaryCapacity);
+    this.setStatusBanner(msg, 'emerald');
+    // Automatically secure any carried QQs that now fit!
+    if (this.rules.carryingIds.length > 0) {
+      const sec = secureCarriedQQsAtCampfire(this.rules, this.layout.qqs);
+      this.rules = sec.state;
+      this.syncCampfireSecuredQQs();
+      if (sec.victory) {
+        this.startSanctuaryParty();
+        return;
+      }
+      if (sec.newlySecuredCount > 0) {
+        this.startMiniCelebration(sec.newlySecuredIds);
+      }
+    }
+    this.broadcastCoopEvent({ kind: 'banner', text: msg, tone: 'emerald' });
+    this.broadcastCoopEvent({ kind: 'sfx', sound: 'upgrade' });
+    this.broadcastCoopSnapshotNow();
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  private startMiniCelebration(qqIds: string[], leadId?: string | null, fromRemote = false): void {
+    if (this.partyActive || qqIds.length === 0) return;
+    this.miniCelebrationTimer = MINI_CELEBRATION_DURATION_SEC;
+    this.miniCelebrationElapsed = 0;
+    this.miniCelebrationQQIds = [...qqIds];
+    this.miniCelebrationLeadId = leadId ?? qqIds[0] ?? null;
+    this.miniCelebrationSparkleTimer = 0;
+    this.audio.playMiniCelebrationChime();
+
+    // Cheerful campfire confetti burst for the 5-second mini-celebration dance!
+    const groundY = groundHeightAt(0, 0, this.layout.seedNumber);
+    const confettiPalette = [0xfde047, 0xf9a8d4, 0x67e8f9, 0x86efac];
+    for (let i = 0; i < 3; i++) {
+      const ang = (i / 3) * Math.PI * 2 + 0.4;
+      this.spawnBurst(
+        Math.cos(ang) * 3.1,
+        groundY + 1.8,
+        Math.sin(ang) * 3.1,
+        confettiPalette[i % confettiPalette.length],
+        12,
+        3.6,
+        1.1,
+        0.95,
+      );
+    }
+
+    if (this.coopRole === 'host' && !fromRemote) {
+      this.broadcastCoopEvent({
+        kind: 'mini_celebration',
+        qqIds: [...qqIds],
+        leadQQId: this.miniCelebrationLeadId ?? qqIds[0],
+      });
+      this.broadcastCoopEvent({ kind: 'sfx', sound: 'celebrate' });
+    }
+    this.hudDirty = true;
+  }
+
+  private triggerMushroomBounceEffect(mushroomId: string, fromRemote = false): void {
+    const bm = this.bouncyMushrooms.find((m) => m.def.id === mushroomId);
+    if (!bm) return;
+    bm.squashElapsed = 0;
+    this.audio.playMushroomBounce();
+
+    const sporeHex = bm.def.color === 'pink' ? 0xf9a8d4 : 0x67e8f9;
+    const altHex = bm.def.color === 'pink' ? 0xfde047 : 0xa5f3fc;
+    this.spawnBurst(bm.def.x, bm.def.domeCrownY + 0.12, bm.def.z, sporeHex, 16, 4.2, 0.95, 0.95);
+    const count = this.mats.lightweightPbr ? 10 : 16;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 1.6 + Math.random() * 2.4;
+      this.spawnQQMagicParticle(
+        bm.def.x + Math.cos(ang) * bm.def.capRadius * 0.45,
+        bm.def.domeCrownY + 0.08,
+        bm.def.z + Math.sin(ang) * bm.def.capRadius * 0.45,
+        Math.cos(ang) * spd,
+        2.2 + Math.random() * 2.2,
+        Math.sin(ang) * spd,
+        i % 2 === 0 ? sporeHex : altHex,
+        0.38 + Math.random() * 0.22,
+        1.05 + Math.random() * 0.45,
+        1,
+        -1.2,
+      );
+    }
+
+    // Red Panda Bounce Mini-Game: stream golden guide sparkles arcing cleanly toward the NEXT staircase cap!
+    if (bm.def.courseStep && bm.def.courseStep >= 1 && bm.def.courseStep <= 4) {
+      const nextStepNum = bm.def.courseStep + 1;
+      const nextBm = this.bouncyMushrooms.find((m) => m.def.courseStep === nextStepNum);
+      if (nextBm) {
+        const gdx = nextBm.def.x - bm.def.x;
+        const gdz = nextBm.def.z - bm.def.z;
+        const gDist = Math.max(0.1, Math.hypot(gdx, gdz));
+        for (let g = 0; g < 7; g++) {
+          const frac = (g + 1) / 8;
+          const arcY =
+            THREE.MathUtils.lerp(bm.def.domeCrownY, nextBm.def.domeCrownY, frac) +
+            Math.sin(frac * Math.PI) * 3.8;
+          this.spawnQQMagicParticle(
+            bm.def.x + gdx * frac,
+            arcY,
+            bm.def.z + gdz * frac,
+            (gdx / gDist) * 1.4,
+            0.55,
+            (gdz / gDist) * 1.4,
+            0xfde047,
+            0.42,
+            1.15,
+            0,
+            -0.3,
+          );
+        }
+        if (bm.def.courseStep === 1 && !fromRemote) {
+          const redPandaStillWild = this.qqRuntimes.some(
+            (q) => !q.collected && q.def.dna.archetype === 'qq_red_panda',
+          );
+          if (redPandaStillWild) {
+            this.setStatusBanner(getUi(this.language).bannerMushroomChallenge, 'gold');
+          }
+        }
+      }
+    }
+
+    if (this.coopRole === 'host' && !fromRemote) {
+      this.broadcastCoopEvent({ kind: 'mushroom_bounce', mushroomId });
+      this.broadcastCoopEvent({ kind: 'sfx', sound: 'bounce' });
+    }
+  }
+
+  private secureAtCampfire(fromAutoStep = false): void {
+    const res = secureCarriedQQsAtCampfire(this.rules, this.layout.qqs);
+    this.rules = res.state;
+    this.syncCampfireSecuredQQs();
+
+    const ui = getUi(this.language);
+    const tier = getSanctuaryTier(this.rules.sanctuaryLevel);
+    if (res.newlySecuredCount > 0) {
+      this.audio.playCaptureFanfare('rare');
+      this.spawnBurst(0, 1.5, 0, 0xffb347, 26, 4.4, 1.1, 1.25);
+      this.setStatusBanner(
+        ui.bannerSecuredQQs(
+          res.newlySecuredCount,
+          this.rules.securedIds.length,
+          this.rules.sanctuaryCapacity,
+          res.remainingCarriedCount > 0 ? (tier.upgradeStoneCost ?? 3) : null,
+          this.rules.fireFuel <= 0,
+        ),
+        res.remainingCarriedCount > 0 || this.rules.fireFuel <= 0 ? 'crimson' : 'gold',
+      );
+      if (!res.victory) {
+        this.startMiniCelebration(res.newlySecuredIds);
+      }
+    } else if (res.remainingCarriedCount > 0 && !fromAutoStep) {
+      // Capacity is full! If player has enough Stone, offer instant upgrade on E; else explain
+      if (tier.upgradeStoneCost !== null && this.rules.stoneCount >= tier.upgradeStoneCost) {
+        this.upgradeSanctuary();
+        return;
+      }
+      this.setStatusBanner(
+        ui.bannerCampFull(
+          this.rules.securedIds.length,
+          this.rules.sanctuaryCapacity,
+          tier.upgradeStoneCost ?? 3,
+        ),
+        'crimson',
+      );
+    } else if (!fromAutoStep && this.rules.fireFuel < 85 && this.rules.woodCount > 0) {
+      this.stokeCampfire();
+      return;
+    } else if (!fromAutoStep && tier.upgradeStoneCost !== null && this.rules.stoneCount >= tier.upgradeStoneCost) {
+      this.upgradeSanctuary();
+      return;
+    } else if (res.healed) {
+      this.audio.playHeal();
+      this.spawnBurst(0, 1.4, 0, 0xffc86b, 18, 3.6, 0.9, 1.1);
+      this.setStatusBanner(ui.bannerCampHealed, 'gold');
+    } else if (!fromAutoStep) {
+      this.audio.playHeal();
+      this.setStatusBanner(
+        this.rules.fireFuel <= 0
+          ? ui.bannerCampFireOutWarn
+          : ui.bannerCampStatus(
+              this.rules.securedIds.length,
+              this.rules.sanctuaryCapacity,
+              Math.round(this.rules.fireFuel),
+            ),
+        this.rules.fireFuel <= 0 ? 'crimson' : 'gold',
+      );
+    }
+
+    if (res.victory) {
+      this.startSanctuaryParty();
+      return;
+    }
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  private reclaimFromThief(): void {
+    if (!this.thiefStolenQQ) return;
+    const recovered = this.thiefStolenQQ;
+    this.rules = reclaimStolenQQ(this.rules, recovered);
+    this.thiefStolenQQ = null;
+    this.thiefState = 'stunned';
+    this.thiefStateTimer = 5.5;
+    this.thiefRig.stolenOrb.visible = false;
+    this.thiefRig.lootSack.scale.set(1.05, 1.15, 0.95);
+
+    this.syncCompanionFollower();
+    this.audio.playCaptureFanfare(recovered.rarity);
+    this.hitstopTimer = 0.045;
+    this.spawnBurst(
+      this.thiefX,
+      walkableHeightAt(this.thiefX, this.thiefZ, this.layout.seedNumber) + 1.0,
+      this.thiefZ,
+      new THREE.Color(RARITY_META[recovered.rarity].color).getHex(),
+      26,
+      4.8,
+      1.05,
+      1.25,
+    );
+    this.setStatusBanner(
+      getUi(this.language).bannerReclaimedBandit(recovered.name),
+      'emerald',
+    );
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  private mountQQRuntime(qq: QQCreature, rng: SeededRNG): ActiveQQRuntime {
+    const isRedPandaSummit = qq.dna.archetype === 'qq_red_panda' && qq.hidePlacement === 'on_top';
+    const propRig = buildHidingProp(qq, this.mats);
+    propRig.root.position.set(qq.propPosition.x, qq.propPosition.y, qq.propPosition.z);
+    propRig.root.rotation.y = qq.propRotationY;
+    if (isRedPandaSummit) {
+      // Red Panda perches directly atop the tallest Giant Mushroom Grove toadstool — hide duplicate prop mesh!
+      propRig.root.visible = false;
+    }
+    this.worldGroup.add(propRig.root);
+
+    const qqRig = buildQQCreatureRig(qq, this.mats);
+    qqRig.root.position.set(qq.qqPosition.x, qq.qqPosition.y, qq.qqPosition.z);
+    qqRig.root.rotation.y = Math.atan2(-qq.qqPosition.x, -qq.qqPosition.z);
+
+    const startsVisible = qq.hidePlacement !== 'underneath';
+    qqRig.bodyGroup.visible = startsVisible;
+    qqRig.auraRing.visible = startsVisible;
+    qqRig.shadowDisc.visible = startsVisible;
+
+    this.worldGroup.add(qqRig.root);
+
+    if (qq.hidePlacement === 'on_top' && !isRedPandaSummit) {
+      this.solidColliders.push({
+        x: qq.propPosition.x,
+        z: qq.propPosition.z,
+        r: qq.rarity === 'divine' ? 1.85 : 1.35,
+        topY: qq.propPosition.y + (qq.propKind === 'stone_arch' ? 2.25 : 1.75),
+      });
+    }
+
+    const rt: ActiveQQRuntime = {
+      def: qq,
+      propRig,
+      qqRig,
+      revealed: qq.hidePlacement === 'on_top',
+      collected: false,
+      propOpened: isRedPandaSummit,
+      openProgress: isRedPandaSummit ? 1 : 0,
+      chirpCooldown: rng.range(1.5, 4.5),
+      hopPhase: rng.range(0, Math.PI * 2),
+      beckonedDown: false,
+      baseRootY: qq.qqPosition.y,
+      reactTimer: 0,
+      particleTimer: rng.range(0.05, 0.35),
+      greetedOnce: false,
+    };
+    this.qqRuntimes.push(rt);
+    return rt;
+  }
+
+  /**
+   * Procedurally synthesizes & spawns a fresh wild QQ into the live 3D valley,
+   * using player resonance luck to weight rarity, appearance DNA, and ability potency.
+   */
+  public spawnWildQQ(): QQCreature {
+    this.audio.unlock();
+    const occupied: { x: number; z: number }[] = [
+      ...this.layout.qqs.map((q) => ({ x: q.propPosition.x, z: q.propPosition.z })),
+      ...this.layout.hazards.map((h) => ({ x: h.x, z: h.z })),
+      ...this.layout.waystones.map((w) => ({ x: w.x, z: w.z })),
+    ];
+    const usedNames = new Set(this.layout.qqs.map((q) => q.name));
+    const usedArchetypes = new Set(this.layout.qqs.map((q) => q.dna.archetype));
+    const coords = findWildSpawnCoordinates(this.wildSpawnRng, occupied, {
+      x: this.px,
+      z: this.pz,
+    });
+    const luckBonus =
+      this.rules.resonance.harmony + this.rules.resonance.curiosity + this.rules.resonance.valor;
+
+    const qq = spawnProceduralQQ({
+      rng: this.wildSpawnRng,
+      seedNumber: this.layout.seedNumber,
+      spawnIndex: this.layout.qqs.length,
+      x: coords.x,
+      z: coords.z,
+      usedNames,
+      excludeArchetypes: usedArchetypes,
+      luckBonus,
+      isWildSpawn: true,
+    });
+
+    this.layout.qqs.push(qq);
+    if (!this.rules.unlockedRiddleIds.includes(qq.id)) {
+      this.rules = {
+        ...this.rules,
+        unlockedRiddleIds: [...this.rules.unlockedRiddleIds, qq.id],
+      };
+    }
+
+    const rt = this.mountQQRuntime(qq, this.wildSpawnRng);
+    this.seekerTargetId = qq.id;
+    this.spawnBurst(
+      qq.propPosition.x,
+      qq.propPosition.y + 1.2,
+      qq.propPosition.z,
+      new THREE.Color(RARITY_META[qq.rarity].color).getHex(),
+      24,
+      4.2,
+      1.1,
+      1.25,
+    );
+    this.audio.playAbilityCast();
+    this.audio.playSpatialQQChirp(
+      rt.def.qqPosition.x,
+      rt.def.qqPosition.y,
+      rt.def.qqPosition.z,
+      rt.def.rarity,
+    );
+    this.setStatusBanner(
+      getUi(this.language).bannerWildQQSpawned(
+        getLocalizedRarityLabel(qq.rarity, this.language),
+        qq.name,
+        getLocalizedQQAbility(qq, this.language).name,
+      ),
+      'gold',
+    );
+    this.onQQsChanged?.([...this.layout.qqs]);
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+    return qq;
+  }
+
+  private syncCompanionFollower(): void {
+    const slot0 = this.rules.equippedSlots[0];
+    if (slot0 === this.companionId) return;
+    if (this.companionRig) {
+      this.worldGroup.remove(this.companionRig.root);
+      this.companionRig = null;
+    }
+    this.companionId = slot0;
+    if (!slot0) return;
+
+    const qq = this.layout.qqs.find((q) => q.id === slot0);
+    if (!qq) return;
+    const rig = buildQQCreatureRig(qq, this.mats);
+    rig.root.scale.setScalar(0.76);
+    rig.auraRing.visible = false;
+    rig.beaconBeam.visible = false;
+    rig.root.position.set(this.px + 1.1, this.py + 0.5, this.pz + 0.6);
+    this.worldGroup.add(rig.root);
+    this.companionRig = rig;
+  }
+
+  // --- Public Game Lifecycle Controls ---
+
+  private clearTransientInputs(): void {
+    this.keys.clear();
+    this.touchMoveX = 0;
+    this.touchMoveZ = 0;
+    this.touchSprinting = false;
+    this.activeCanvasPointers.clear();
+    this.lastPinchDist = null;
+  }
+
+  public setTouchMove(x: number, z: number): void {
+    if (this.phase !== 'playing' || this.satchelOpen || this.activeNarrative) {
+      this.touchMoveX = 0;
+      this.touchMoveZ = 0;
+      return;
+    }
+    this.audio.unlock();
+    this.touchMoveX = Math.max(-1, Math.min(1, x));
+    this.touchMoveZ = Math.max(-1, Math.min(1, z));
+    if (this.windowPeekActive && Math.hypot(this.touchMoveX, this.touchMoveZ) > 0.2) {
+      this.setWindowPeek(false);
+    }
+  }
+
+  public setTouchSprint(active: boolean): void {
+    if (active) this.audio.unlock();
+    this.touchSprinting = active && this.phase === 'playing' && !this.satchelOpen && !this.activeNarrative;
+  }
+
+  public triggerJump(): void {
+    if (this.phase !== 'playing' || this.satchelOpen || this.activeNarrative) return;
+    if (this.windowPeekActive) this.setWindowPeek(false);
+    this.audio.unlock();
+    this.jumpBufferTimer = 0.14;
+  }
+
+  public releaseJump(): void {
+    if (this.vy > 2.2) {
+      this.vy *= 0.48;
+    }
+  }
+
+  public startGame(): void {
+    this.audio.unlock();
+    this.clearTransientInputs();
+    this.satchelOpen = false;
+    this.activeNarrative = null;
+    if (this.phase === 'gameover') {
+      this.buildWorld(this.layout.seed);
+    }
+    // Snap camera immediately behind player facing the Sanctuary Campfire & Lantern Arch
+    this.camYaw = 0;
+    this.camPitch = 0.32;
+    const horizDist = Math.cos(this.camPitch) * this.camDist;
+    const vertOffset = Math.sin(this.camPitch) * this.camDist + 1.85;
+    this.camera.position.set(
+      this.px + Math.sin(this.camYaw) * horizDist,
+      this.py + vertOffset,
+      this.pz + Math.cos(this.camYaw) * horizDist,
+    );
+    this.camera.lookAt(this.px, this.py + 1.4, this.pz - 1.5);
+    this.syncBodyState('playing');
+    this.pushHudSnapshot(true);
+  }
+
+  public pauseGame(): void {
+    if (this.phase !== 'playing') return;
+    this.clearTransientInputs();
+    this.syncBodyState('paused');
+    this.pushHudSnapshot(true);
+  }
+
+  public resumeGame(): void {
+    if (this.phase !== 'paused') return;
+    this.clearTransientInputs();
+    this.syncBodyState('playing');
+    this.pushHudSnapshot(true);
+  }
+
+  public returnToTitle(): void {
+    if (this.coopRole !== 'solo') {
+      this.coopNet.close();
+      this.coopRole = 'solo';
+      this.coopStatus = 'idle';
+      this.coopRoomCode = null;
+      this.coopPeerConnected = false;
+      this.coopError = null;
+      this.coopPreviewMode = false;
+    }
+    this.clearTransientInputs();
+    this.satchelOpen = false;
+    this.activeNarrative = null;
+    this.buildWorld(this.layout.seed);
+    this.syncBodyState('title');
+    this.pushHudSnapshot(true);
+  }
+
+  public regenerateSeed(newSeed: string, autoEnter = false): void {
+    this.clearTransientInputs();
+    this.satchelOpen = false;
+    this.activeNarrative = null;
+    this.buildWorld(newSeed);
+    if (autoEnter) {
+      this.startGame();
+    } else {
+      this.syncBodyState(this.phase === 'title' ? 'title' : 'playing');
+      this.pushHudSnapshot(true);
+    }
+  }
+
+  public setSatchelOpen(open: boolean): void {
+    this.satchelOpen = open;
+    if (open) this.clearTransientInputs();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public toggleMute(): void {
+    this.audio.unlock();
+    this.audio.setMuted(!this.audio.isMuted());
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public toggleMusic(): void {
+    this.audio.unlock();
+    this.audio.setMusicEnabled(!this.audio.isMusicEnabled());
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public getMusicDebugState(): { enabled: boolean; mood: string; step: number; active: boolean } {
+    return this.audio.getMusicState();
+  }
+
+  public getOtterCottageDebugInfo(): {
+    transform: CottageTransform | null;
+    windowGeom: WindowPeekGeometry | null;
+    windowPeekActive: boolean;
+    dinerCount: number;
+    interiorVisible: boolean;
+  } {
+    return {
+      transform: this.otterCottageTransform,
+      windowGeom: this.otterCottageWindowGeom,
+      windowPeekActive: this.windowPeekActive && this.activePeekCottageId === 'otter_family',
+      dinerCount: this.otterCottageRig?.diners.length ?? 0,
+      interiorVisible: this.otterCottageRig?.interiorGroup.visible ?? false,
+    };
+  }
+
+  public getCottagesDebugInfo(): {
+    cottages: {
+      id: CottageId;
+      name: string;
+      transform: CottageTransform;
+      windowGeom: WindowPeekGeometry;
+      interiorVisible: boolean;
+      lightVisible: boolean;
+      completed: boolean;
+      ready: boolean;
+    }[];
+    wildflowers: { id: string; kind: WildflowerKind; x: number; y: number; z: number; collected: boolean }[];
+    installedArtDecoIds: string[];
+    activePeekCottageId: CottageId | null;
+    windowPeekActive: boolean;
+  } {
+    return {
+      cottages: this.visibleCottages.map((c) => {
+        const quest = getCottageQuest(c.id);
+        return {
+          id: c.id,
+          name: c.name,
+          transform: c.transform,
+          windowGeom: c.windowGeom,
+          interiorVisible: c.interiorGroup.visible,
+          lightVisible: c.interiorLight.visible,
+          completed: this.rules.completedCottageQuests.includes(c.id),
+          ready: quest
+            ? isCottageQuestReady(quest, {
+                collectedWildflowers: this.rules.collectedWildflowers,
+                collectedIds: this.rules.collectedIds,
+                allQQs: this.layout.qqs,
+                completedCottageQuests: this.rules.completedCottageQuests,
+              })
+            : false,
+        };
+      }),
+      wildflowers: this.wildflowerRuntimes.map((w) => ({
+        id: w.id,
+        kind: w.kind,
+        x: w.x,
+        y: w.y,
+        z: w.z,
+        collected: w.collected,
+      })),
+      installedArtDecoIds: [...this.rules.installedArtDecoIds],
+      activePeekCottageId: this.activePeekCottageId,
+      windowPeekActive: this.windowPeekActive,
+    };
+  }
+
+  public getPerformanceDebugInfo(): {
+    tier: PerformanceBudget['tier'];
+    dpr: number;
+    drawCalls: number;
+    triangles: number;
+    pointLightCount: number;
+    shadowMapSize: number;
+    visibleWildQQs: number;
+    emaFrameMs: number;
+  } {
+    let pointLightCount = 0;
+    this.scene.traverse((obj) => {
+      if ((obj as THREE.PointLight).isPointLight && obj.visible) {
+        pointLightCount++;
+      }
+    });
+    const visibleWildQQs = this.qqRuntimes.filter((rt) => !rt.collected && rt.qqRig.bodyGroup.visible).length;
+    return {
+      tier: this.perfBudget.tier,
+      dpr: this.renderer.getPixelRatio(),
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      pointLightCount,
+      shadowMapSize: this.perfBudget.shadowMapSize,
+      visibleWildQQs,
+      emaFrameMs: Math.round(this.adaptivePerf.getEmaFrameMs() * 10) / 10,
+    };
+  }
+
+  private getActivePeekCottage() {
+    if (!this.windowPeekActive || !this.activePeekCottageId) return null;
+    return this.visibleCottages.find((c) => c.id === this.activePeekCottageId) ?? null;
+  }
+
+  private findNearbyWindowCottage() {
+    for (const c of this.visibleCottages) {
+      if (isPlayerNearCottageWindow(this.px, this.pz, c.windowGeom)) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  public setWindowPeek(active: boolean, cottageId?: CottageId): void {
+    if (!active) {
+      if (!this.windowPeekActive) return;
+      this.windowPeekActive = false;
+      this.activePeekCottageId = null;
+      this.peekYawOffset = 0;
+      this.peekPitchOffset = 0;
+      this.evaluateProximityPrompts();
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return;
+    }
+
+    if (this.phase !== 'playing') return;
+    const target =
+      (cottageId ? this.visibleCottages.find((c) => c.id === cottageId) : null) ??
+      this.findNearbyWindowCottage() ??
+      this.visibleCottages[0] ??
+      null;
+    if (!target) return;
+
+    this.windowPeekActive = true;
+    this.activePeekCottageId = target.id;
+    this.peekYawOffset = 0;
+    this.peekPitchOffset = 0;
+
+    this.clearTransientInputs();
+    const geom = target.windowGeom;
+    const standY = walkableHeightAt(geom.standPoint.x, geom.standPoint.z, this.layout.seedNumber);
+    this.px = geom.standPoint.x;
+    this.pz = geom.standPoint.z;
+    this.py = standY;
+    this.vx = 0;
+    this.vz = 0;
+    this.playerYaw = Math.atan2(
+      -(geom.windowCenter.x - this.px),
+      -(geom.windowCenter.z - this.pz),
+    );
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.y = this.playerYaw;
+    this.audio.playOtterFamilyChatter(
+      geom.tableTarget.x,
+      geom.tableTarget.y,
+      geom.tableTarget.z,
+    );
+
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public fulfillActiveCottageQuest(): boolean {
+    if (this.phase !== 'playing') return false;
+    const cottage = this.getActivePeekCottage() ?? this.findNearbyWindowCottage();
+    if (!cottage) return false;
+    if (this.coopRole === 'guest') {
+      this.sendCoopIntent({ kind: 'cottageInteract', cottageId: cottage.id });
+      return true;
+    }
+    return this.performFulfillCottageQuest(cottage.id);
+  }
+
+  private performFulfillCottageQuest(cottageId: CottageId): boolean {
+    const cottage = this.visibleCottages.find((c) => c.id === cottageId);
+    if (!cottage) return false;
+
+    // Special Otter Family Silver King Salmon Dinner Feast!
+    if (cottage.id === 'otter_family') {
+      const feast = completeOtterSalmonFeastInState(this.rules);
+      if (!feast.completed) return false;
+      this.rules = feast.state;
+      cottage.celebrateTimer = 7.0;
+      cottage.residentSubtitle = 'Feasting happily on your steaming Silver Salmon platter!';
+      this.otterCottageRig?.setSalmonFeastServed(true);
+      this.audio.playCaptureFanfare('legendary');
+      this.audio.playOtterFamilyChatter(
+        cottage.windowGeom.tableTarget.x,
+        cottage.windowGeom.tableTarget.y,
+        cottage.windowGeom.tableTarget.z,
+      );
+      this.spawnBurst(
+        cottage.windowGeom.tableTarget.x,
+        cottage.windowGeom.tableTarget.y + 0.35,
+        cottage.windowGeom.tableTarget.z,
+        0xfde047,
+        28,
+        4.2,
+        1.0,
+        1.2,
+      );
+      const feastMsg = getLocalizedCottageCopy('otter_family', this.language).completedMessage;
+      this.setStatusBanner(feastMsg, 'gold');
+      this.broadcastCoopEvent({ kind: 'banner', text: feastMsg, tone: 'gold' });
+      this.broadcastCoopEvent({ kind: 'sfx', sound: 'cottage' });
+      this.broadcastCoopSnapshotNow();
+      this.evaluateProximityPrompts();
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return true;
+    }
+
+    const result = evaluateCompleteCottageQuest(cottage.id, {
+      collectedWildflowers: this.rules.collectedWildflowers,
+      collectedIds: this.rules.collectedIds,
+      allQQs: this.layout.qqs,
+      completedCottageQuests: this.rules.completedCottageQuests,
+      installedArtDecoIds: this.rules.installedArtDecoIds,
+    });
+    if (!result.completed || !result.quest || !result.rewardId) {
+      return false;
+    }
+
+    this.rules = {
+      ...this.rules,
+      collectedWildflowers: result.nextWildflowers,
+      completedCottageQuests: result.nextCompletedQuests,
+      installedArtDecoIds: result.nextInstalledArtDecoIds,
+      score: this.rules.score + result.scoreDelta,
+    };
+
+    cottage.celebrateTimer = 4.5;
+    this.sanctuaryArtDecoRig?.setInstalled(this.rules.installedArtDecoIds);
+    this.audio.playCaptureFanfare('legendary');
+    this.spawnBurst(
+      cottage.windowGeom.tableTarget.x,
+      cottage.windowGeom.tableTarget.y + 0.3,
+      cottage.windowGeom.tableTarget.z,
+      0xfbbf24,
+      24,
+      3.8,
+      0.95,
+      1.15,
+    );
+    const sanctuaryY = groundHeightAt(0, 0, this.layout.seedNumber);
+    this.spawnBurst(0, sanctuaryY + 3.2, -3.5, 0xfde047, 28, 6.5, 1.35, 1.4);
+    const completedMsg = getLocalizedCottageCopy(cottage.id, this.language).completedMessage;
+    this.setStatusBanner(completedMsg, 'gold');
+    this.broadcastCoopEvent({ kind: 'banner', text: completedMsg, tone: 'gold' });
+    this.broadcastCoopEvent({ kind: 'sfx', sound: 'cottage' });
+    this.broadcastCoopSnapshotNow();
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+    return true;
+  }
+
+  public equipQQ(qqId: string, slotIndex: 0 | 1 | 2): void {
+    if (this.coopRole === 'guest') {
+      this.sendCoopIntent({ kind: 'equipSlot', qqId, slotIndex });
+      return;
+    }
+    this.rules = equipQQToSlot(this.rules, qqId, slotIndex);
+    this.syncCompanionFollower();
+    this.audio.playAbilityCast();
+    this.broadcastCoopSnapshotNow();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public toggleParadeWhistle(): void {
+    if (this.phase !== 'playing' || this.activeNarrative || this.satchelOpen) return;
+    this.audio.unlock();
+    if (this.coopRole === 'guest') {
+      this.sendCoopIntent({ kind: 'toggleParadeWhistle' });
+      return;
+    }
+    this.performToggleParadeWhistle('');
+  }
+
+  private performToggleParadeWhistle(actorPrefix = ''): void {
+    const ui = getUi(this.language);
+    const res = toggleParadeWhistleInState(this.rules);
+    if (!res.changed) {
+      if (res.reason === 'no_secured_qqs' && !actorPrefix) {
+        this.setStatusBanner(ui.bannerNeedSecureForParade, 'azure');
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      }
+      return;
+    }
+
+    this.rules = res.state;
+    this.audio.playParadeWhistle(res.paradeActive);
+    const activeParadeCount = this.getActiveParadeRigIds().length;
+    if (res.paradeActive) {
+      this.paradeTrail = [{ x: this.px, z: this.pz }];
+      this.spawnBurst(this.px, this.py + 1.15, this.pz, 0xfde047, 18, 3.8, 0.85, 1.0);
+    }
+    const isP2 = Boolean(actorPrefix);
+    const msg = res.paradeActive
+      ? isP2
+        ? ui.bannerP2ParadeCalled(activeParadeCount)
+        : ui.bannerParadeCalled(activeParadeCount)
+      : isP2
+        ? ui.bannerP2ParadeHome
+        : ui.bannerParadeHome;
+    this.setStatusBanner(msg, res.paradeActive ? 'gold' : 'emerald');
+    if (this.coopRole === 'host' && this.coopPeerConnected) {
+      this.broadcastCoopEvent({ kind: 'banner', text: msg, tone: res.paradeActive ? 'gold' : 'emerald' });
+      this.broadcastCoopEvent({ kind: 'sfx', sound: 'whistle' });
+      this.broadcastCoopSnapshotNow();
+    }
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  private getActiveParadeRigIds(): string[] {
+    if (!this.rules.paradeActive || this.partyActive) return [];
+    const resting = this.campSecuredRigs.filter((c) => c.foragerState === 'resting');
+    return resting.slice(0, 3).map((c) => c.id);
+  }
+
+  private performCatchSilverSalmon(actorPrefix = ''): boolean {
+    const res = catchSilverSalmonInState(this.rules);
+    if (!res.caught) return false;
+    this.rules = res.state;
+    const pose = sampleSilverSalmonPose(this.layout.seedNumber, this.elapsedSec);
+    this.silverSalmonLeapPose = { ...pose };
+    this.silverSalmonLeapTimer = 0;
+
+    this.audio.playWaterSplash();
+    this.spawnBurst(pose.x, WATER_LEVEL + 0.35, pose.z, 0x7dd3fc, 24, 4.6, 0.95, 1.1);
+    this.spawnBurst(pose.x, WATER_LEVEL + 0.55, pose.z, 0xff8da6, 12, 3.8, 0.85, 0.95);
+    const msg = getUi(this.language).bannerCaughtSalmon(Boolean(actorPrefix));
+    this.setStatusBanner(msg, 'azure');
+    if (this.coopRole === 'host' && this.coopPeerConnected) {
+      this.broadcastCoopEvent({ kind: 'banner', text: msg, tone: 'azure' });
+      this.broadcastCoopEvent({ kind: 'sfx', sound: 'splash' });
+      this.broadcastCoopSnapshotNow();
+    }
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+    return true;
+  }
+
+  private startSanctuaryParty(): void {
+    if (this.partyActive) return;
+    this.partyActive = true;
+    this.partyElapsedSec = 0;
+    this.partyFireworkTimer = 0.4;
+    this.partySpotlightIndex = 0;
+    this.partySpotlightTimer = 3.2;
+    this.activeNarrative = null;
+    this.windowPeekActive = false;
+    this.activePeekCottageId = null;
+
+    // Reunite all QQs safely at the glowing Sanctuary dance floor!
+    this.rules = gatherAllQQsForParty(this.rules, this.layout.qqs);
+    for (const rt of this.qqRuntimes) {
+      rt.collected = true;
+      rt.qqRig.root.visible = false;
+    }
+    this.thiefStolenQQ = null;
+    this.thiefRig.stolenOrb.visible = false;
+    this.thiefState = 'prowling';
+    this.thiefX = -26;
+    this.thiefZ = -22;
+    this.thiefRig.root.position.set(
+      this.thiefX,
+      groundHeightAt(this.thiefX, this.thiefZ, this.layout.seedNumber),
+      this.thiefZ,
+    );
+
+    this.syncSanctuaryUpgradePillars();
+    this.syncDroppedQQs();
+    this.syncJailedQQs();
+    this.syncCampfireSecuredQQs();
+    this.syncCompanionFollower();
+
+    // Arrange all reunited QQs cleanly on the illuminated concentric dance floor rings!
+    const danceSpots = computePartyDanceSpots(this.campSecuredRigs.length);
+    const seedNum = this.layout.seedNumber;
+    this.campSecuredRigs.forEach((c, idx) => {
+      const spot = danceSpots[idx] ?? danceSpots[idx % danceSpots.length];
+      if (!spot) return;
+      if (c.carriedMesh) {
+        c.rig.bodyGroup.remove(c.carriedMesh);
+        c.carriedMesh = null;
+      }
+      c.foragerState = 'resting';
+      c.targetResourceId = null;
+      c.carryingKind = null;
+      c.homeX = spot.x;
+      c.homeZ = spot.z;
+      c.homeY = groundHeightAt(spot.x, spot.z, seedNum) + 0.2;
+      c.homeYaw = spot.facingYaw;
+      c.curX = c.homeX;
+      c.curY = c.homeY;
+      c.curZ = c.homeZ;
+      c.curYaw = c.homeYaw;
+      c.rig.root.position.set(c.homeX, c.homeY, c.homeZ);
+      c.rig.root.rotation.set(0, c.homeYaw, 0);
+      c.rig.bodyGroup.rotation.set(0, 0, 0);
+      c.rig.bodyGroup.scale.setScalar(c.rig.baseScale);
+      c.rig.auraRing.visible = true;
+      c.rig.beaconBeam.visible = false;
+    });
+
+    // Activate festive 3D Sanctuary Party lights, bunting, dance floor & celebration cake!
+    this.sanctuaryPartyRig?.setActive(true);
+
+    // Whisk player(s) right to the welcoming southern Sanctuary plaza facing the Grand Party!
+    if (this.coopRole === 'host') {
+      this.px = -1.45;
+      this.pz = 11.2;
+      if (this.remotePlayerRig && this.coopPeerConnected) {
+        const p2y = groundHeightAt(1.45, 11.2, seedNum);
+        this.remotePose = { x: 1.45, y: p2y, z: 11.2, yaw: 0, speed: 0, jumping: false };
+        this.remoteTargetPose = { ...this.remotePose };
+        this.remotePlayerRig.root.position.set(1.45, p2y, 11.2);
+        this.remotePlayerRig.root.rotation.y = 0;
+      }
+    } else if (this.coopRole === 'guest') {
+      this.px = 1.45;
+      this.pz = 11.2;
+    } else {
+      this.px = 0;
+      this.pz = 11.2;
+    }
+    this.py = groundHeightAt(this.px, this.pz, seedNum);
+    this.vy = 0;
+    this.playerYaw = 0;
+    this.camYaw = 0;
+    this.camPitch = 0.24;
+    this.camDist = this.coopRole !== 'solo' ? 10.2 : 9.0;
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.y = this.playerYaw;
+
+    this.endRun = createEndRunSnapshot(
+      'victory',
+      this.rules,
+      this.layout.qqs,
+      this.elapsedSec,
+      this.layout.seed,
+    );
+    this.recentCapture = null;
+    this.syncBodyState('playing');
+    this.audio.playCaptureFanfare('divine');
+    this.launchPartyFireworks();
+    this.setStatusBanner(
+      getUi(this.language).bannerGrandParty(this.layout.qqs.length),
+      'gold',
+    );
+    if (this.coopRole === 'host') {
+      this.broadcastCoopEvent({ kind: 'party_start' });
+      this.broadcastCoopSnapshotNow();
+    }
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public launchPartyFireworks(fromRemote = false): void {
+    if (this.coopRole === 'guest' && !fromRemote) {
+      this.sendCoopIntent({ kind: 'launchFireworks' });
+    }
+    const fireworkColors = [0xfde047, 0xfb7185, 0x38bdf8, 0xe879f9, 0x34d399, 0xfbbf24];
+    const groundY = groundHeightAt(0, 0, this.layout.seedNumber);
+    for (let i = 0; i < 3; i++) {
+      const fx = (i - 1) * 5.2 + (Math.random() - 0.5) * 2.4;
+      const fy = groundY + 7.2 + Math.random() * 3.4;
+      const fz = -4.8 + (Math.random() - 0.5) * 4.5;
+      const col = fireworkColors[Math.floor(Math.random() * fireworkColors.length)];
+      this.spawnBurst(fx, fy, fz, col, 26, 6.2, 1.35, 1.45);
+      if (i === 1) {
+        this.audio.playFireworkPop(fx, fy, fz);
+      }
+    }
+    // Confetti sparkle shower right over the Sanctuary dance floor!
+    const confettiCol = fireworkColors[Math.floor(Math.random() * fireworkColors.length)];
+    this.spawnBurst(0, groundY + 4.4, -0.5, confettiCol, 22, 4.8, 1.4, 1.15);
+    if (this.coopRole === 'host' && !fromRemote) {
+      this.broadcastCoopEvent({ kind: 'fireworks' });
+    }
+  }
+
+  public triggerEncoreDance(fromRemote = false): void {
+    if (!this.partyActive) return;
+    if (this.coopRole === 'guest' && !fromRemote) {
+      this.sendCoopIntent({ kind: 'encoreDance' });
+    }
+    this.partyElapsedSec = 0;
+    this.partySpotlightTimer = 3.6;
+    if (this.campSecuredRigs.length > 0) {
+      this.partySpotlightIndex = (this.partySpotlightIndex + 1) % this.campSecuredRigs.length;
+    }
+    this.audio.resetMusicStep();
+    this.audio.playEncoreFanfare();
+    this.launchPartyFireworks(true);
+
+    const groundY = groundHeightAt(0, 0, this.layout.seedNumber);
+    const encoreColors = [0xfde047, 0xf9a8d4, 0x38bdf8, 0x34d399];
+    for (let i = 0; i < 4; i++) {
+      const ang = (i / 4) * Math.PI * 2;
+      this.spawnBurst(
+        Math.cos(ang) * 4.8,
+        groundY + 2.6,
+        Math.sin(ang) * 4.8,
+        encoreColors[i],
+        18,
+        5.2,
+        1.35,
+        1.25,
+      );
+    }
+    this.setStatusBanner(
+      getUi(this.language).bannerEncoreDance(this.layout.qqs.length),
+      'gold',
+    );
+    if (this.coopRole === 'host' && !fromRemote) {
+      this.broadcastCoopEvent({ kind: 'encore_dance' });
+    }
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public teleportPlayerDebug(x: number, z: number, camYaw?: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    const y = walkableHeightAt(x, z, this.layout.seedNumber);
+    this.px = x;
+    this.py = y;
+    this.pz = z;
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    if (camYaw !== undefined) {
+      this.camYaw = camYaw;
+      this.playerYaw = camYaw;
+    }
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.y = this.playerYaw;
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public triggerMiniCelebrationDebug(): void {
+    if (this.phase === 'title') {
+      this.startGame();
+    }
+    if (this.rules.securedIds.length === 0 && this.layout.qqs.length > 0) {
+      const firstQQ = this.layout.qqs[0];
+      this.rules = collectQQInState(this.rules, firstQQ, this.layout.qqs).state;
+      const sec = secureCarriedQQsAtCampfire(this.rules, this.layout.qqs);
+      this.rules = sec.state;
+      this.syncCampfireSecuredQQs();
+      this.startMiniCelebration(sec.newlySecuredIds);
+    } else if (this.rules.securedIds.length > 0) {
+      this.startMiniCelebration([this.rules.securedIds[0]]);
+    }
+    this.teleportPlayerDebug(0, 9.2, 0);
+  }
+
+  public openVictorySummary(): void {
+    if (!this.endRun) {
+      this.endRun = createEndRunSnapshot(
+        'victory',
+        this.rules,
+        this.layout.qqs,
+        this.elapsedSec,
+        this.layout.seed,
+      );
+    }
+    this.syncBodyState('gameover');
+    this.pushHudSnapshot(true);
+  }
+
+  public resumePartyFromSummary(): void {
+    if (!this.partyActive) return;
+    this.syncBodyState('playing');
+    this.launchPartyFireworks();
+    this.pushHudSnapshot(true);
+  }
+
+  public triggerSanctuaryPartyDebug(installAllArtDeco = true): void {
+    if (this.phase === 'title') {
+      this.startGame();
+    }
+    if (installAllArtDeco) {
+      this.rules = {
+        ...this.rules,
+        completedCottageQuests: ['puffer_apothecary', 'croc_workshop', 'cat_conservatory'],
+        installedArtDecoIds: ['deco_sunburst_arch', 'deco_obelisk_lanterns', 'deco_ziggurat_brazier'],
+      };
+      this.sanctuaryArtDecoRig?.setInstalled(this.rules.installedArtDecoIds);
+    }
+    this.startSanctuaryParty();
+  }
+
+  public getPartyDebugInfo(): {
+    partyActive: boolean;
+    musicMood: string;
+    totalQQs: number;
+    dancingQQCount: number;
+    danceStyles: string[];
+    artDecoInstalled: number;
+    pointLightCount: number;
+    spotlight: { qqName: string; danceLabel: string } | null;
+  } {
+    let pointLightCount = 0;
+    this.scene.traverse((obj) => {
+      if ((obj as THREE.PointLight).isPointLight && obj.visible) {
+        pointLightCount++;
+      }
+    });
+    const activeRig =
+      this.partyActive && this.campSecuredRigs.length > 0
+        ? this.campSecuredRigs[this.partySpotlightIndex % this.campSecuredRigs.length]
+        : null;
+    const spotlight = activeRig
+      ? { qqName: activeRig.qq.name, danceLabel: getQQDanceMove(activeRig.qq).label }
+      : null;
+    return {
+      partyActive: this.partyActive,
+      musicMood: selectMusicMood(this.timeOfDay, this.thiefState, this.partyActive),
+      totalQQs: this.layout.qqs.length,
+      dancingQQCount: this.campSecuredRigs.length,
+      danceStyles: Array.from(new Set(this.campSecuredRigs.map((c) => getQQDanceMove(c.qq).style))),
+      artDecoInstalled: this.rules.installedArtDecoIds.length,
+      pointLightCount,
+      spotlight,
+    };
+  }
+
+  public activateSlot(slotIndex: 0 | 1 | 2): void {
+    if (this.phase !== 'playing' || this.activeNarrative) return;
+    this.audio.unlock();
+    if (this.coopRole === 'guest') {
+      this.sendCoopIntent({ kind: 'useCompanionAbility', slotIndex });
+      return;
+    }
+    const res = activateSlotAbility(this.rules, slotIndex, this.layout.qqs);
+    if (!res.activatedQQ) return;
+
+    this.rules = res.state;
+    const qq = res.activatedQQ;
+    const potency = qq.ability.potency;
+    this.audio.playAbilityCast();
+    this.spawnBurst(this.px, this.py + 1.1, this.pz, new THREE.Color(qq.dna.accentColor).getHex(), 18, 4.4, 0.9, 1.15);
+    if (qq.ability.type === 'bandit_stun') {
+      this.broadcastCoopEvent({ kind: 'sfx', sound: 'stun' });
+    }
+    this.broadcastCoopSnapshotNow();
+
+    const ui = getUi(this.language);
+    if (qq.ability.type === 'swift_paws') {
+      this.stamina = 100;
+      this.activePotency.swift = potency;
+      this.setStatusBanner(ui.bannerSwiftPaws(qq.name, potency.toFixed(2)), 'emerald');
+    } else if (qq.ability.type === 'seeker_pulse') {
+      this.activePotency.seeker = potency;
+      const target = this.findNearestUncollectedQQ();
+      if (target) {
+        this.seekerTargetId = target.def.id;
+        this.seekerTrailTimer = 0;
+        this.spawnSeekerFireflyTrail(target.def.qqPosition);
+        this.setStatusBanner(ui.bannerSensesNear(qq.name, target.def.name), 'gold');
+      } else {
+        this.setStatusBanner(ui.bannerAllFound, 'emerald');
+      }
+    } else if (qq.ability.type === 'true_sight') {
+      const isLegendarySolarStag =
+        qq.dna.archetype === 'star_fawn' && qq.rarity === 'legendary';
+      this.activePotency.sight = potency;
+      const uncoverRadius = (isLegendarySolarStag ? 18 : 13) * potency;
+      let uncovered = 0;
+      for (const rt of this.qqRuntimes) {
+        if (rt.collected || rt.revealed) continue;
+        const d = Math.hypot(rt.def.propPosition.x - this.px, rt.def.propPosition.z - this.pz);
+        if (d < uncoverRadius) {
+          rt.revealed = true;
+          rt.propOpened = true;
+          rt.propRig.rustlePhase = 1.0;
+          rt.qqRig.bodyGroup.visible = true;
+          rt.qqRig.auraRing.visible = true;
+          rt.qqRig.shadowDisc.visible = true;
+          uncovered++;
+        }
+      }
+      if (isLegendarySolarStag) {
+        this.stamina = 100;
+        this.activePotency.swift = Math.max(this.activePotency.swift, potency);
+        this.spawnBurst(this.px, this.py + 1.15, this.pz, 0xff7b00, 22, 5.2, 0.95, 1.3);
+        this.setStatusBanner(ui.bannerSolarBlaze(qq.name, uncovered), 'gold');
+      } else {
+        this.setStatusBanner(ui.bannerLanternSight(qq.name, uncovered), 'azure');
+      }
+    } else if (qq.ability.type === 'gale_leap') {
+      this.activePotency.gale = potency;
+      this.airJumpsRemaining = 1;
+      const gustRadius = 9.5 * potency;
+      let gusted = 0;
+      for (const rt of this.qqRuntimes) {
+        if (rt.collected || rt.revealed) continue;
+        const d = Math.hypot(rt.def.propPosition.x - this.px, rt.def.propPosition.z - this.pz);
+        if (d < gustRadius) {
+          rt.revealed = true;
+          rt.propOpened = true;
+          rt.propRig.rustlePhase = 1.0;
+          rt.qqRig.bodyGroup.visible = true;
+          rt.qqRig.auraRing.visible = true;
+          rt.qqRig.shadowDisc.visible = true;
+          gusted++;
+        }
+      }
+      this.setStatusBanner(ui.bannerUpdraftLeap(qq.name, potency.toFixed(2), gusted), 'emerald');
+    } else if (qq.ability.type === 'hazard_ward') {
+      this.activePotency.ward = potency;
+      const calmRadius = 14 * potency;
+      let calmed = 0;
+      for (const h of this.hazardRuntimes) {
+        const d = Math.hypot(h.def.x - this.px, h.def.z - this.pz);
+        if (d < calmRadius) {
+          h.calmTimer = Math.max(h.calmTimer, 8.5 * potency);
+          calmed++;
+        }
+      }
+      this.setStatusBanner(ui.bannerAegisCast(qq.name, potency.toFixed(2), calmed), 'azure');
+    } else if (qq.ability.type === 'harmony_call') {
+      this.activePotency.harmony = potency;
+      const callRadius = 16 * potency + this.rules.seekerRangeBonus * 0.5;
+      let coaxed = 0;
+      for (const rt of this.qqRuntimes) {
+        if (rt.collected) continue;
+        const d = Math.hypot(rt.def.propPosition.x - this.px, rt.def.propPosition.z - this.pz);
+        if (d < callRadius) {
+          rt.revealed = true;
+          rt.propOpened = true;
+          rt.qqRig.bodyGroup.visible = true;
+          rt.qqRig.auraRing.visible = true;
+          rt.qqRig.shadowDisc.visible = true;
+          if (rt.def.hidePlacement === 'on_top') {
+            rt.beckonedDown = true;
+          }
+          rt.reactTimer = 1.1;
+          coaxed++;
+        }
+      }
+      this.setStatusBanner(ui.bannerHarmonyCast(qq.name, coaxed), 'gold');
+    } else if (qq.ability.type === 'bandit_stun') {
+      // Hero Otter's signature power: stuns Bandit QQ for an exact 3.0 seconds + swirling wet-droplet ripple burst!
+      this.thiefState = 'stunned';
+      this.thiefStateTimer = HERO_OTTER_STUN_SEC;
+      this.thiefRig.stunStarsGroup.visible = true;
+      const ty = Math.max(
+        walkableHeightAt(this.thiefX, this.thiefZ, this.layout.seedNumber),
+        WATER_LEVEL + 0.08,
+      );
+      this.spawnBurst(this.thiefX, ty + 1.1, this.thiefZ, 0x38bdf8, 24, 4.6, 0.95, 1.2);
+      const otterOrigin = this.companionRig ? this.companionRig.root.position : _v1.set(this.px, this.py + 0.6, this.pz);
+      this.spawnOtterDropletSwirl(otterOrigin.x, otterOrigin.y, otterOrigin.z, 18);
+      this.spawnOtterDropletSwirl(this.thiefX, ty + 0.45, this.thiefZ, 16);
+      this.setStatusBanner(ui.bannerBanditStunCast(qq.name), 'azure');
+    } else if (qq.ability.type === 'ribbon_swim') {
+      this.stamina = 100;
+      this.activePotency.swift = potency;
+      this.spawnOtterDropletSwirl(this.px, this.py + 0.65, this.pz, 14);
+      this.setStatusBanner(ui.bannerRibbonSwim(qq.name, potency.toFixed(2)), 'azure');
+    } else if (qq.ability.type === 'somersault_dash') {
+      this.stamina = 100;
+      this.activePotency.swift = potency;
+      this.playerSomersaultTimer = 0.68;
+      this.vx -= Math.sin(this.playerYaw) * 9.5;
+      this.vz -= Math.cos(this.playerYaw) * 9.5;
+      this.spawnBurst(this.px, this.py + 0.7, this.pz, 0xfb923c, 18, 4.6, 0.85, 1.1);
+      this.setStatusBanner(ui.bannerSomersaultDash(qq.name, potency.toFixed(2)), 'gold');
+    } else {
+      this.setStatusBanner(
+        ui.bannerAbilityGeneric(qq.name, getLocalizedQQAbility(qq, this.language).name),
+        'emerald',
+      );
+    }
+
+    this.evaluateProximityPrompts();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public selectNarrativeChoice(choice: NarrativeChoice): void {
+    if (!this.activeNarrative) return;
+    const evId = this.activeNarrative.id;
+    const prevRiddleCount = this.rules.unlockedRiddleIds.length;
+    const res = applyNarrativeChoice(this.rules, evId, choice, this.layout.qqs);
+    const newlyUnlocked = Math.max(0, res.state.unlockedRiddleIds.length - prevRiddleCount);
+    this.rules = res.state;
+    this.activeNarrative = null;
+    this.audio.playHeal();
+    this.spawnBurst(this.px, this.py + 1.3, this.pz, 0xffe082, 22, 4.2, 1.0, 1.2);
+    this.setStatusBanner(
+      getLocalizedNarrativeRewardBanner(choice.effect, newlyUnlocked, this.language),
+      'gold',
+    );
+
+    // If seeker pulse granted, fire a trail immediately
+    if (choice.effect === 'boost_ability_range') {
+      const target = this.findNearestUncollectedQQ();
+      if (target) {
+        this.seekerTargetId = target.def.id;
+        this.spawnSeekerFireflyTrail(target.def.qqPosition);
+      }
+    }
+
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public triggerInteract(): void {
+    if (this.phase !== 'playing' || this.activeNarrative || this.satchelOpen) return;
+    this.audio.unlock();
+    this.evaluateProximityPrompts();
+    const prompt = this.activePrompt;
+    if (!prompt) return;
+
+    // Guest sends discrete action intents to Host for authoritative execution (cottage window peek stays local!)
+    if (this.coopRole === 'guest') {
+      if (prompt.kind === 'cottage_window') {
+        if (this.windowPeekActive) {
+          this.setWindowPeek(false);
+        } else {
+          const targetId = prompt.id.replace('cottage-window:', '') as CottageId;
+          this.setWindowPeek(true, targetId);
+        }
+        return;
+      }
+      if (prompt.kind === 'prop_hide') {
+        this.sendCoopIntent({ kind: 'liftProp', qqId: prompt.id });
+        return;
+      }
+      if (prompt.kind === 'qq_collect') {
+        this.sendCoopIntent({ kind: 'befriendQQ', qqId: prompt.id });
+        return;
+      }
+      if (prompt.kind === 'campfire') {
+        this.sendCoopIntent({ kind: 'depositCampfire' });
+        return;
+      }
+      this.sendCoopIntent({ kind: 'interact', x: this.px, y: this.py, z: this.pz });
+      return;
+    }
+
+    if (prompt.kind === 'reclaim_thief') {
+      this.reclaimFromThief();
+      return;
+    }
+
+    if (prompt.kind === 'dropped_qq') {
+      const qq = this.layout.qqs.find((q) => q.id === prompt.id);
+      if (qq) {
+        this.rules = pickupDroppedQQ(this.rules, qq);
+        this.syncDroppedQQs();
+        this.syncCompanionFollower();
+        this.audio.playCaptureFanfare(qq.rarity);
+        this.spawnBurst(
+          this.px,
+          this.py + 0.9,
+          this.pz,
+          new THREE.Color(RARITY_META[qq.rarity].color).getHex(),
+          20,
+          4.2,
+          0.95,
+          1.15,
+        );
+        this.setStatusBanner(
+          getUi(this.language).bannerPickedDroppedQQ(qq.name),
+          'emerald',
+        );
+        this.evaluateProximityPrompts();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      }
+      return;
+    }
+
+    if (prompt.kind === 'bandit_jail') {
+      const res = rescueAllJailedQQs(this.rules, this.layout.qqs);
+      if (res.rescuedQQs.length > 0) {
+        this.rules = res.state;
+        this.jailGateOpenTimer = 4.2;
+        this.syncJailedQQs();
+        this.syncCompanionFollower();
+        this.audio.playCaptureFanfare('legendary');
+        this.spawnBurst(
+          this.layout.banditJail.x,
+          this.layout.banditJail.y + 1.5,
+          this.layout.banditJail.z,
+          0xfbbf24,
+          30,
+          5.0,
+          1.15,
+          1.3,
+        );
+        this.setStatusBanner(
+          getUi(this.language).bannerRescuedJail(res.rescuedQQs.length),
+          'emerald',
+        );
+        this.evaluateProximityPrompts();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      }
+      return;
+    }
+
+    if (prompt.kind === 'dropped_resource') {
+      const idx = this.droppedResources.findIndex((r) => r.id === prompt.id);
+      if (idx >= 0) {
+        const drop = this.droppedResources[idx];
+        this.worldGroup.remove(drop.root);
+        this.droppedResources.splice(idx, 1);
+        this.rules = collectResourceInState(this.rules, drop.kind, 1);
+        this.audio.playPropRustle();
+        this.spawnBurst(
+          drop.x,
+          drop.y + 0.6,
+          drop.z,
+          drop.kind === 'wood' ? 0xf59e0b : 0x93c5fd,
+          16,
+          3.6,
+          0.75,
+          0.95,
+        );
+        this.setStatusBanner(
+          getUi(this.language).bannerRecoveredDrop(
+            drop.kind === 'wood',
+            drop.kind === 'wood' ? this.rules.woodCount : this.rules.stoneCount,
+          ),
+          drop.kind === 'wood' ? 'gold' : 'azure',
+        );
+        this.evaluateProximityPrompts();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      }
+      return;
+    }
+
+    if (prompt.kind === 'resource_node') {
+      const node = this.resourceRuntimes.find((r) => r.def.id === prompt.id && !r.collected);
+      if (node) {
+        const wasBuried = node.buried;
+        node.collected = true;
+        node.buried = false;
+        node.intactGroup.visible = true;
+        node.buriedMound.visible = false;
+        node.respawnTimer = node.def.kind === 'wood' ? 95 : 125;
+        node.root.visible = false;
+        this.rules = collectResourceInState(this.rules, node.def.kind, 1);
+        this.audio.playPropRustle();
+        if (wasBuried) {
+          this.spawnBurst(node.def.x, node.def.y + 0.5, node.def.z, 0x6b4c30, 14, 3.8, 0.7, 1.0);
+        }
+        this.spawnBurst(
+          node.def.x,
+          node.def.y + 0.6,
+          node.def.z,
+          node.def.kind === 'wood' ? 0xf59e0b : 0x93c5fd,
+          14,
+          3.4,
+          0.75,
+          0.95,
+        );
+        this.setStatusBanner(
+          getUi(this.language).bannerGatheredResource(
+            node.def.kind === 'wood',
+            wasBuried,
+            node.def.kind === 'wood' ? this.rules.woodCount : this.rules.stoneCount,
+          ),
+          node.def.kind === 'wood' ? 'gold' : 'azure',
+        );
+        this.evaluateProximityPrompts();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      }
+      return;
+    }
+
+    if (prompt.kind === 'campfire') {
+      this.secureAtCampfire(false);
+      return;
+    }
+
+    if (prompt.kind === 'wildflower') {
+      const wf = this.wildflowerRuntimes.find((w) => w.id === prompt.id && !w.collected);
+      if (wf) {
+        wf.collected = true;
+        wf.rig.root.visible = false;
+        if (!this.rules.collectedWildflowers.includes(wf.kind)) {
+          this.rules = {
+            ...this.rules,
+            collectedWildflowers: [...this.rules.collectedWildflowers, wf.kind],
+            score: this.rules.score + 50,
+          };
+        }
+        this.audio.playAbilityCast();
+        this.spawnBurst(wf.x, wf.y + 0.75, wf.z, wf.kind === 'moonpetal_lily' ? 0x67e8f9 : 0xfde047, 18, 3.4, 0.85, 1.0);
+        this.setStatusBanner(
+          getUi(this.language).bannerPickedWildflower(
+            getLocalizedWildflowerName(wf.kind, this.language),
+          ),
+          wf.kind === 'moonpetal_lily' ? 'azure' : 'gold',
+        );
+        this.evaluateProximityPrompts();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      }
+      return;
+    }
+
+    if (prompt.kind === 'cottage_window') {
+      if (this.windowPeekActive) {
+        this.setWindowPeek(false);
+      } else {
+        const targetId = prompt.id.replace('cottage-window:', '') as CottageId;
+        this.setWindowPeek(true, targetId);
+      }
+      return;
+    }
+
+    if (prompt.kind === 'waystone') {
+      const ws = this.waystoneGlyphs.find((w) => w.def.id === prompt.id);
+      if (ws) {
+        ws.visited = true;
+        const ev = buildAdaptiveNarrativeEvent(
+          ws.def.eventId,
+          this.rules.resonance,
+          this.rules.collectedIds.length,
+          this.rules.chosenChoices,
+        );
+        if (ev) {
+          this.clearTransientInputs();
+          this.activeNarrative = ev;
+          this.audio.playAbilityCast();
+          this.evaluateProximityPrompts();
+          this.hudDirty = true;
+          this.pushHudSnapshot(true);
+        }
+      }
+      return;
+    }
+
+    if (prompt.kind === 'prop_hide') {
+      const rt = this.qqRuntimes.find((q) => q.def.id === prompt.id);
+      if (rt && !rt.collected) {
+        if (
+          rt.def.dna.archetype === 'qq_red_panda' &&
+          Math.abs(rt.def.qqPosition.y - this.py) >= 2.6
+        ) {
+          // Point players straight toward Step 1 of the glowing golden mushroom staircase!
+          const step1 = this.bouncyMushrooms.find((m) => m.def.courseStep === 1);
+          if (step1) {
+            this.spawnSeekerFireflyTrail({ x: step1.def.x, y: step1.def.domeCrownY, z: step1.def.z });
+          }
+          this.audio.playSpatialQQChirp(
+            rt.def.qqPosition.x,
+            rt.def.qqPosition.y,
+            rt.def.qqPosition.z,
+            rt.def.rarity,
+          );
+          this.setStatusBanner(
+            getUi(this.language).bannerRedPandaBounceTip(rt.def.name),
+            'gold',
+          );
+          this.hudDirty = true;
+          this.pushHudSnapshot(true);
+          return;
+        }
+        rt.propOpened = true;
+        rt.revealed = true;
+        rt.reactTimer = 1.15;
+        rt.propRig.rustlePhase = 1.0;
+        rt.qqRig.bodyGroup.visible = true;
+        rt.qqRig.auraRing.visible = true;
+        rt.qqRig.shadowDisc.visible = true;
+        this.audio.playPropRustle();
+        this.audio.playSpatialQQChirp(
+          rt.def.qqPosition.x,
+          rt.def.qqPosition.y,
+          rt.def.qqPosition.z,
+          rt.def.rarity,
+        );
+        this.spawnBurst(
+          rt.def.propPosition.x,
+          rt.def.propPosition.y + 0.9,
+          rt.def.propPosition.z,
+          new THREE.Color(rt.def.dna.accentColor).getHex(),
+          14,
+          3.4,
+          0.75,
+          0.95,
+        );
+        this.setStatusBanner(getUi(this.language).bannerFoundHiding(rt.def.name), 'emerald');
+        this.evaluateProximityPrompts();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      }
+      return;
+    }
+
+    if (prompt.kind === 'silver_salmon') {
+      this.performCatchSilverSalmon('');
+      return;
+    }
+
+    if (prompt.kind === 'penguin_kiosk') {
+      const ui = getUi(this.language);
+      if (this.penguinKioskCooldown > 0) {
+        const secs = Math.ceil(this.penguinKioskCooldown);
+        this.setStatusBanner(ui.bannerPenguinChilling(secs), 'azure');
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+        return;
+      }
+      const flavorIdx = this.penguinFlavorIndex++;
+      const res = applyPenguinIceCreamTreat(this.rules, flavorIdx);
+      this.rules = res.state;
+      this.stamina = 100;
+      this.activePotency.swift = Math.max(this.activePotency.swift, 1.25);
+      this.penguinKioskCooldown = 25;
+      if (this.frostglenRig) {
+        this.frostglenRig.penguin.celebrateTimer = 2.6;
+        const sp = this.frostglenRig.kioskServePoint;
+        this.spawnBurst(sp.x, sp.y + 1.5, sp.z, 0x7fe5d8, 16, 4.2, 0.9, 1.1);
+        this.spawnBurst(sp.x, sp.y + 1.65, sp.z, 0xff99b8, 12, 3.6, 0.85, 1.0);
+      }
+      this.audio.playAbilityCast();
+      this.broadcastCoopEvent({ kind: 'sfx', sound: 'cottage' });
+      this.broadcastCoopSnapshotNow();
+      this.setStatusBanner(
+        ui.bannerPenguinServed(
+          getLocalizedIceCreamFlavor(flavorIdx, this.language),
+          res.healed,
+        ),
+        'azure',
+      );
+      this.evaluateProximityPrompts();
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return;
+    }
+
+    if (prompt.kind === 'field_shrine') {
+      const shrine = this.fieldShrines.find((s) => s.id === prompt.id);
+      if (shrine) {
+        this.activateFieldShrine(shrine);
+        this.evaluateProximityPrompts();
+      }
+      return;
+    }
+
+    if (prompt.kind === 'qq_collect') {
+      const rt = this.qqRuntimes.find((q) => q.def.id === prompt.id);
+      if (rt && !rt.collected) {
+        this.collectQQ(rt);
+        this.evaluateProximityPrompts();
+      }
+    }
+  }
+
+  private activateFieldShrine(
+    shrine: (typeof this.fieldShrines)[number],
+    actorPrefix = '',
+  ): boolean {
+    const meta = FIELD_SHRINE_META[shrine.kind];
+    const localizedShrine = getLocalizedFieldShrine(shrine.kind, this.language);
+    if (shrine.cooldownRemaining > 0) {
+      const secs = Math.ceil(shrine.cooldownRemaining);
+      if (!actorPrefix) {
+        this.setStatusBanner(
+          getUi(this.language).bannerShrineWait(localizedShrine.name, secs),
+          'azure',
+        );
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      }
+      return false;
+    }
+
+    const prevHearts = this.rules.hearts;
+    const res = applyFieldShrineBlessing(this.rules, shrine.kind, undefined, actorPrefix);
+    const healed = res.state.hearts > prevHearts;
+    this.rules = res.state;
+    if (res.refillStamina && !actorPrefix) {
+      this.stamina = 100;
+    }
+    shrine.cooldownRemaining = meta.cooldownSec;
+    shrine.ringBoost = 1.0;
+    shrine.rig.setCharged(false);
+
+    if (res.triggerSeeker) {
+      const target = this.findNearestUncollectedQQ();
+      if (target) {
+        this.seekerTargetId = target.def.id;
+        this.seekerTrailTimer = 0;
+        this.spawnSeekerFireflyTrail(target.def.qqPosition);
+      }
+    }
+
+    const burstHex =
+      shrine.kind === 'healing_spring'
+        ? 0x38bdf8
+        : shrine.kind === 'chime_arch'
+          ? 0xfde047
+          : res.grantedResource === 'stone'
+            ? 0x93c5fd
+            : 0xf59e0b;
+    this.spawnBurst(shrine.x, shrine.y + 1.85, shrine.z, burstHex, 24, 4.4, 0.95, 1.15);
+    this.audio.playAbilityCast();
+    const localizedBanner = getLocalizedFieldShrineBanner(
+      shrine.kind,
+      res.grantedResource ?? null,
+      healed,
+      this.language,
+    );
+    this.setStatusBanner(localizedBanner, res.bannerTone);
+
+    if (this.coopRole === 'host' && this.coopPeerConnected) {
+      this.broadcastCoopEvent({ kind: 'banner', text: localizedBanner, tone: res.bannerTone });
+      this.broadcastCoopEvent({ kind: 'sfx', sound: shrine.kind === 'supply_hearth' ? 'resource' : 'cottage' });
+      this.broadcastCoopSnapshotNow();
+    }
+
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+    return true;
+  }
+
+  private collectQQ(rt: ActiveQQRuntime): void {
+    const res = collectQQInState(this.rules, rt.def, this.layout.qqs);
+    if (!res.isNew) return;
+    this.rules = res.state;
+    rt.collected = true;
+    rt.qqRig.root.visible = false;
+    if (this.seekerTargetId === rt.def.id) {
+      this.seekerTargetId = null;
+    }
+
+    this.syncCompanionFollower();
+    this.audio.playCaptureFanfare(rt.def.rarity);
+    this.hitstopTimer = rt.def.rarity === 'divine' || rt.def.rarity === 'legendary' ? 0.065 : 0.032;
+    this.spawnBurst(
+      rt.def.qqPosition.x,
+      rt.def.qqPosition.y + 0.6,
+      rt.def.qqPosition.z,
+      new THREE.Color(RARITY_META[rt.def.rarity].color).getHex(),
+      rt.def.rarity === 'divine' ? 32 : 20,
+      4.6,
+      1.05,
+      1.25,
+    );
+
+    this.recentCapture = { qq: rt.def, timestamp: performance.now() };
+
+    if (res.victory) {
+      this.startSanctuaryParty();
+      return;
+    }
+
+    // Check adaptive milestone narrative triggers
+    const count = this.rules.collectedIds.length;
+    let milestoneId: string | null = null;
+    if (count === 1 && !this.rules.triggeredEvents.includes('milestone_first_qq')) {
+      milestoneId = 'milestone_first_qq';
+    } else if (count === 4 && !this.rules.triggeredEvents.includes('milestone_four_qq')) {
+      milestoneId = 'milestone_four_qq';
+    } else if (count === 8 && !this.rules.triggeredEvents.includes('milestone_eight_qq')) {
+      milestoneId = 'milestone_eight_qq';
+    }
+
+    if (milestoneId) {
+      const ev = buildAdaptiveNarrativeEvent(
+        milestoneId,
+        this.rules.resonance,
+        count,
+        this.rules.chosenChoices,
+      );
+      if (ev) {
+        this.clearTransientInputs();
+        this.activeNarrative = ev;
+      }
+    }
+
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  private setStatusBanner(text: string, tone: 'gold' | 'emerald' | 'crimson' | 'azure'): void {
+    this.statusBanner = { text, tone, timestamp: performance.now() };
+  }
+
+  private findNearestUncollectedQQ(): ActiveQQRuntime | null {
+    let best: ActiveQQRuntime | null = null;
+    let bestDist = Infinity;
+    for (const rt of this.qqRuntimes) {
+      if (rt.collected) continue;
+      const d = Math.hypot(rt.def.qqPosition.x - this.px, rt.def.qqPosition.z - this.pz);
+      if (d < bestDist) {
+        bestDist = d;
+        best = rt;
+      }
+    }
+    return best;
+  }
+
+  private spawnSeekerFireflyTrail(target: { x: number; y: number; z: number }): void {
+    const steps = 16;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = THREE.MathUtils.lerp(this.px, target.x, t);
+      const z = THREE.MathUtils.lerp(this.pz, target.z, t);
+      const y =
+        THREE.MathUtils.lerp(this.py + 1.2, target.y + 0.8, t) + Math.sin(t * Math.PI) * 2.4;
+      const p = this.burstPool[this.burstCursor];
+      this.burstCursor = (this.burstCursor + 1) % this.MAX_BURST;
+      p.active = true;
+      p.age = 0;
+      p.maxAge = 1.65 + t * 0.4;
+      p.px = x;
+      p.py = y;
+      p.pz = z;
+      p.vx = (Math.random() - 0.5) * 0.25;
+      p.vy = 0.28;
+      p.vz = (Math.random() - 0.5) * 0.25;
+      p.size = 1.25;
+      p.r = 1.0;
+      p.g = 0.88;
+      p.b = 0.35;
+    }
+  }
+
+  // --- Event Listeners ---
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.disposed) return;
+    const code = e.code;
+
+    if (this.phase === 'title') {
+      if (code === 'Enter' || code === 'Space') {
+        e.preventDefault();
+        this.startGame();
+      }
+      return;
+    }
+
+    if (code === 'Escape' || code === 'KeyP') {
+      e.preventDefault();
+      if (this.windowPeekActive) {
+        this.setWindowPeek(false);
+        return;
+      }
+      if (this.satchelOpen) {
+        this.setSatchelOpen(false);
+        return;
+      }
+      if (this.phase === 'playing' && !this.activeNarrative) {
+        this.pauseGame();
+      } else if (this.phase === 'paused') {
+        this.resumeGame();
+      }
+      return;
+    }
+
+    if (code === 'KeyM') {
+      this.toggleMute();
+      return;
+    }
+
+    if (this.phase !== 'playing' || this.activeNarrative) return;
+
+    if (code === 'KeyI' || code === 'Tab') {
+      e.preventDefault();
+      if (this.windowPeekActive) this.setWindowPeek(false);
+      this.setSatchelOpen(!this.satchelOpen);
+      return;
+    }
+
+    if (this.satchelOpen) return;
+
+    // Moving or jumping smoothly steps back from peeking in the cottage window
+    if (
+      this.windowPeekActive &&
+      (code === 'KeyW' ||
+        code === 'KeyA' ||
+        code === 'KeyS' ||
+        code === 'KeyD' ||
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight' ||
+        code === 'Space')
+    ) {
+      this.setWindowPeek(false);
+    }
+
+    // Edge-triggered one-shot actions
+    if (!e.repeat) {
+      if (code === 'Space') {
+        e.preventDefault();
+        this.jumpBufferTimer = 0.13;
+      } else if (code === 'KeyE') {
+        e.preventDefault();
+        this.triggerInteract();
+      } else if (code === 'KeyF') {
+        e.preventDefault();
+        if (this.fulfillActiveCottageQuest()) {
+          // Fulfilled riverside cottage request!
+        } else if (isInsideSafeHaven(this.px, this.pz)) {
+          this.stokeCampfire();
+        } else {
+          this.triggerInteract();
+        }
+      } else if (code === 'KeyU') {
+        e.preventDefault();
+        this.upgradeSanctuary();
+      } else if (code === 'KeyG') {
+        e.preventDefault();
+        if (this.rules.paradeWhistleUnlocked) {
+          this.toggleParadeWhistle();
+        }
+      } else if (code === 'Digit1' || code === 'KeyQ') {
+        this.activateSlot(0);
+      } else if (code === 'Digit2') {
+        this.activateSlot(1);
+      } else if (code === 'Digit3') {
+        this.activateSlot(2);
+      }
+    }
+
+    this.keys.add(code);
+  };
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+    // Variable jump height cut when Space released early while ascending
+    if (e.code === 'Space' && this.vy > 2.2) {
+      this.vy *= 0.48;
+    }
+  };
+
+  private onBlur = (): void => {
+    this.clearTransientInputs();
+  };
+
+  private computeActivePinchDist(): number | null {
+    if (this.activeCanvasPointers.size !== 2) return null;
+    const pts = Array.from(this.activeCanvasPointers.values());
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  }
+
+  private onPointerDown = (e: PointerEvent): void => {
+    if (this.phase !== 'playing' || this.satchelOpen || this.activeNarrative) return;
+    this.audio.unlock();
+    this.activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    this.lastPinchDist = this.computeActivePinchDist();
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    const prev = this.activeCanvasPointers.get(e.pointerId);
+    if (!prev) return;
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    prev.x = e.clientX;
+    prev.y = e.clientY;
+
+    if (this.activeCanvasPointers.size === 1) {
+      if (this.windowPeekActive) {
+        const clamped = clampPeekLookOffset(
+          this.peekYawOffset - dx * 0.0042,
+          this.peekPitchOffset - dy * 0.0032,
+        );
+        this.peekYawOffset = clamped.yaw;
+        this.peekPitchOffset = clamped.pitch;
+      } else {
+        const yawSens = e.pointerType === 'touch' ? 0.0076 : 0.0065;
+        const pitchSens = e.pointerType === 'touch' ? 0.0052 : 0.0045;
+        this.camYaw -= dx * yawSens;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * pitchSens, 0.12, 0.92);
+      }
+    } else if (this.activeCanvasPointers.size === 2) {
+      const nextDist = this.computeActivePinchDist();
+      if (nextDist !== null && this.lastPinchDist !== null) {
+        const delta = computePinchZoomDelta(this.lastPinchDist, nextDist);
+        this.camDist = THREE.MathUtils.clamp(this.camDist + delta, 5.5, 14.5);
+      }
+      this.lastPinchDist = nextDist;
+    }
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    if (!this.activeCanvasPointers.has(e.pointerId)) return;
+    this.activeCanvasPointers.delete(e.pointerId);
+    this.lastPinchDist = this.computeActivePinchDist();
+  };
+
+  private onPointerCancel = (e: PointerEvent): void => {
+    this.onPointerUp(e);
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    if (this.phase !== 'playing' || this.satchelOpen || this.activeNarrative) return;
+    this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.006, 5.5, 14.5);
+  };
+
+  private handleResize = (): void => {
+    if (this.disposed) return;
+    const w = Math.max(this.container.clientWidth, 320);
+    const h = Math.max(this.container.clientHeight, 240);
+    const aspect = w / h;
+    this.camera.fov = aspect < 0.85 ? 64 : 56;
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.adaptivePerf.resetToMax(window.devicePixelRatio || 1));
+    this.renderer.setSize(w, h);
+    if (!this.isSoftwareGl) {
+      if (this.skyDome) this.skyDome.position.copy(this.camera.position);
+      this.renderer.render(this.scene, this.camera);
+    }
+  };
+
+  private bindEvents(): void {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerCancel);
+    window.addEventListener('pointermove', this.onPointerMove);
+    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.addEventListener('wheel', this.onWheel, { passive: true });
+    window.addEventListener('resize', this.handleResize);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
+  }
+
+  // --- Main Simulation & Rendering Loop ---
+
+  private afterDraw(cb: () => void): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed) {
+        if (sync) gl.deleteSync(sync);
+        return;
+      }
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
+  private tick = (): void => {
+    if (this.disposed) return;
+
+    const now = performance.now();
+    const rawMs = now - this.lastTickMs;
+    const rawDt = Math.max(0.001, rawMs / 1000);
+    this.lastTickMs = now;
+    const dt = Math.min(rawDt, 0.05);
+    this.frameCounter++;
+
+    if (this.phase === 'playing') {
+      const nextDpr = this.adaptivePerf.sampleFrame(rawMs);
+      if (nextDpr !== null) {
+        this.renderer.setPixelRatio(nextDpr);
+      }
+    }
+
+    this.stepScene(dt, now);
+
+    // Paced shadow map updates on tablet/mobile (30Hz shadows while main view stays silky 60fps!)
+    if (
+      this.perfBudget.shadowMapSize > 0 &&
+      this.perfBudget.shadowUpdateInterval > 1 &&
+      this.frameCounter % this.perfBudget.shadowUpdateInterval === 0
+    ) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    if (this.skyDome) this.skyDome.position.copy(this.camera.position);
+    this.renderer.render(this.scene, this.camera);
+
+    if (this.isSoftwareGl) {
+      this.afterDraw(this.tick);
+    } else {
+      this.frameId = requestAnimationFrame(this.tick);
+    }
+  };
+
+  private stepScene(dt: number, nowMs: number): void {
+    const timeSec = nowMs * 0.001;
+
+    // Hitstop pauses gameplay physics briefly while visual particles/shake continue
+    const simPaused =
+      this.phase !== 'playing' || this.satchelOpen || this.activeNarrative !== null;
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+    }
+    const simDt = simPaused || this.hitstopTimer > 0 ? 0 : dt;
+
+    // Decay trauma shake
+    this.trauma = Math.max(0, this.trauma - dt * 1.8);
+
+    // Animate Sanctuary Campfire Safe Haven flames, fuel-scaled hearth light, ember bed, & rising embers
+    const fuelRatio = Math.max(0, Math.min(1, this.rules.fireFuel / MAX_FIRE_FUEL));
+    const fireLit = this.rules.fireFuel > 0;
+    const flicker = 1 + Math.sin(timeSec * 11.5) * 0.1 + Math.cos(timeSec * 17.3) * 0.06;
+
+    this.campfireFlameGroup.visible = fireLit;
+    if (fireLit) {
+      const fScale = 0.32 + fuelRatio * 0.78;
+      this.campfireFlameGroup.scale.set(
+        fScale * (1 + Math.sin(timeSec * 8.4) * 0.07),
+        fScale * flicker,
+        fScale * (1 + Math.cos(timeSec * 9.2) * 0.07),
+      );
+      this.campfireFlameGroup.rotation.y = Math.sin(timeSec * 2.2) * 0.18;
+      this.campfireLight.intensity = (1.6 + fuelRatio * 4.4) + Math.sin(timeSec * 12.2) * (0.35 + fuelRatio * 0.6);
+      const emberMat = this.campfireEmberBed.material as THREE.MeshStandardMaterial;
+      emberMat.emissiveIntensity = 0.4 + fuelRatio * 1.1;
+      const ringMat = this.campfireSafeRing.material as THREE.MeshBasicMaterial;
+      ringMat.color.setHex(fuelRatio < 0.22 ? 0xf97316 : 0xf5b352);
+      ringMat.opacity = 0.22 + fuelRatio * 0.22 + Math.sin(timeSec * (fuelRatio < 0.22 ? 6.0 : 2.1)) * 0.1;
+
+      this.campfireEmberTimer += dt;
+      if (this.campfireEmberTimer > 0.26 + (1 - fuelRatio) * 0.35) {
+        this.campfireEmberTimer = 0;
+        const p = this.burstPool[this.burstCursor];
+        this.burstCursor = (this.burstCursor + 1) % this.MAX_BURST;
+        p.active = true;
+        p.age = 0;
+        p.maxAge = 1.6;
+        p.px = (Math.random() - 0.5) * 1.1;
+        p.py = 1.4;
+        p.pz = (Math.random() - 0.5) * 1.1;
+        p.vx = (Math.random() - 0.5) * 0.45;
+        p.vy = 2.1 + fuelRatio * 1.4 + Math.random() * 0.8;
+        p.vz = (Math.random() - 0.5) * 0.45;
+        p.size = 0.5 + fuelRatio * 0.25;
+        p.r = 1.0;
+        p.g = 0.64;
+        p.b = 0.18;
+      }
+    } else {
+      this.campfireLight.intensity = 0.15;
+      const emberMat = this.campfireEmberBed.material as THREE.MeshStandardMaterial;
+      emberMat.emissiveIntensity = 0.05;
+      const ringMat = this.campfireSafeRing.material as THREE.MeshBasicMaterial;
+      ringMat.color.setHex(0xdc2626);
+      ringMat.opacity = 0.25 + Math.sin(timeSec * 5.2) * 0.15;
+    }
+
+    // Animate soft radial-faded chimney smoke puffs & rising additive ember sparks above the Campfire
+    const glowBoost =
+      this.timeOfDay === 'starlit_dusk'
+        ? 1.42
+        : this.timeOfDay === 'golden_hour'
+          ? 1.12
+          : 0.86;
+    this.campfireGlowSprites.forEach((sprite, idx) => {
+      sprite.visible = fireLit;
+      if (fireLit) {
+        const mat = sprite.material as THREE.SpriteMaterial;
+        const baseOp = idx === 0 ? 0.42 : 0.52;
+        mat.opacity = Math.min(0.88, baseOp * glowBoost * (0.65 + fuelRatio * 0.45) * flicker);
+      }
+    });
+    this.archLanternGlowSprites.forEach((sprite, idx) => {
+      const mat = sprite.material as THREE.SpriteMaterial;
+      const baseOp = (sprite.userData.baseOpacity as number) ?? 0.46;
+      const baseScale = (sprite.userData.baseScale as number) ?? 2.0;
+      const pulse = 1 + Math.sin(timeSec * 2.4 + idx * 1.35) * 0.07;
+      mat.opacity = Math.min(0.85, baseOp * glowBoost * pulse);
+      sprite.scale.setScalar(baseScale * (0.96 + 0.08 * glowBoost) * pulse);
+    });
+
+    this.campfireSmokePuffs.forEach((puff, idx) => {
+      puff.visible = fireLit;
+      if (fireLit) {
+        const cycle = (timeSec * 0.24 + idx / this.campfireSmokePuffs.length) % 1;
+        const st = computeSmokePuffState(cycle, idx, timeSec, fuelRatio);
+        puff.position.set(st.x, st.y, st.z);
+        puff.scale.setScalar(st.scale);
+        const mat = puff.material as THREE.SpriteMaterial;
+        mat.opacity = st.opacity;
+      }
+    });
+
+    this.campfireEmberSparks.forEach((ember, idx) => {
+      ember.visible = fireLit;
+      if (fireLit) {
+        const cycle = (timeSec * (0.48 + (idx % 3) * 0.09) + idx / this.campfireEmberSparks.length) % 1;
+        const em = computeEmberSparkState(cycle, idx, timeSec, fuelRatio);
+        ember.position.set(em.x, em.y, em.z);
+        ember.scale.setScalar(em.scale);
+        const mat = ember.material as THREE.SpriteMaterial;
+        mat.opacity = Math.min(0.95, em.opacity * glowBoost);
+      }
+    });
+
+    // Animate interactive Woodland Field Shrines (lantern/bell sway, healing crystals & recharge timers)
+    for (let i = 0; i < this.fieldShrines.length; i++) {
+      const sh = this.fieldShrines[i];
+      if (this.coopRole !== 'guest' && sh.cooldownRemaining > 0) {
+        const wasRecharging = sh.cooldownRemaining > 0;
+        sh.cooldownRemaining = Math.max(0, sh.cooldownRemaining - dt);
+        if (wasRecharging && sh.cooldownRemaining <= 0) {
+          sh.rig.setCharged(true);
+        }
+      }
+      if (sh.ringBoost > 0) {
+        sh.ringBoost = Math.max(0, sh.ringBoost - dt * 0.45);
+      }
+      if (sh.rig.root.visible) {
+        sh.rig.animate(timeSec, sh.ringBoost);
+      }
+    }
+
+    // Animate Spooky Bandit Jail gate swing, swaying soul-lanterns, spectral mist & beacon pulse
+    if (this.banditJailRig) {
+      if (this.jailGateOpenTimer > 0) {
+        this.jailGateOpenTimer = Math.max(0, this.jailGateOpenTimer - dt);
+      }
+      const targetGateYaw = this.jailGateOpenTimer > 0 ? -Math.PI * 0.65 : 0;
+      this.banditJailRig.gatePivot.rotation.y = THREE.MathUtils.lerp(
+        this.banditJailRig.gatePivot.rotation.y,
+        targetGateYaw,
+        1 - Math.exp(-6.5 * dt),
+      );
+      const hasPrisoners = this.rules.jailedIds.length > 0;
+      this.banditJailRig.lockMesh.visible = hasPrisoners && this.jailGateOpenTimer <= 0;
+      this.banditJailRig.beaconLight.visible = true;
+      const pulseSpeed = hasPrisoners || this.thiefStolenQQ !== null ? 5.5 : 2.1;
+      this.banditJailRig.beaconLight.scale.setScalar(1 + Math.sin(timeSec * pulseSpeed) * 0.18);
+      this.banditJailRig.beaconLight.rotation.y += dt * 1.4;
+
+      this.banditJailRig.eerieLanterns.forEach((lantern, idx) => {
+        lantern.rotation.z = Math.sin(timeSec * 1.7 + idx * 1.8) * 0.14;
+        lantern.rotation.x = Math.cos(timeSec * 1.3 + idx) * 0.08;
+      });
+      this.banditJailRig.mistRing.rotation.z += dt * 0.22;
+      const mistMat = this.banditJailRig.mistRing.material as THREE.MeshBasicMaterial;
+      mistMat.opacity = 0.16 + Math.sin(timeSec * 1.8) * 0.08;
+    }
+
+    if (this.mats.crystalWater.map) {
+      this.mats.crystalWater.map.offset.x = (timeSec * 0.03) % 1;
+      this.mats.crystalWater.map.offset.y = (timeSec * 0.022) % 1;
+    }
+
+    // Animate Ambient Fireflies / Golden Pollen (frame-paced on tablets, paused during interior peek)
+    if (
+      !this.windowPeekActive &&
+      this.frameCounter % this.perfBudget.ambientUpdateInterval === 0
+    ) {
+      const posAttr = this.ambientPoints.geometry.attributes.position as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i] = this.ambientBasePos[i] + Math.sin(timeSec * 0.6 + i) * 0.85;
+        arr[i + 1] = this.ambientBasePos[i + 1] + Math.sin(timeSec * 0.9 + i * 0.3) * 0.55;
+        arr[i + 2] = this.ambientBasePos[i + 2] + Math.cos(timeSec * 0.55 + i) * 0.85;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // Update Pooled Burst & Mystical QQ GPU Particles
+    this.updateBurstParticles(dt);
+    this.updateQQMagicParticles(dt);
+
+    // Animate Waystones & Resource Node Glow Rings (distance-culled outside fog horizon!)
+    const propCullSq = this.perfBudget.propCullRadius * this.perfBudget.propCullRadius;
+    for (const ws of this.waystoneGlyphs) {
+      const dx = ws.def.x - this.px;
+      const dz = ws.def.z - this.pz;
+      if (dx * dx + dz * dz > propCullSq) continue;
+      ws.glyph.rotation.y += dt * 1.1;
+      ws.glyph.position.y = 3.25 + Math.sin(timeSec * 2.2 + ws.def.x) * 0.16;
+    }
+    for (const res of this.resourceRuntimes) {
+      if (res.collected) {
+        if (simDt > 0) {
+          res.respawnTimer -= simDt;
+          if (res.respawnTimer <= 0) {
+            res.collected = false;
+            res.buried = false;
+            res.intactGroup.visible = true;
+            res.buriedMound.visible = false;
+            res.root.visible = true;
+          }
+        }
+      } else {
+        const dx = res.def.x - this.px;
+        const dz = res.def.z - this.pz;
+        const inRange = dx * dx + dz * dz <= propCullSq;
+        res.root.visible = inRange;
+        if (inRange) {
+          const gMat = res.glowRing.material as THREE.MeshBasicMaterial;
+          gMat.opacity = res.buried
+            ? 0.1 + Math.sin(timeSec * 1.8 + res.def.x) * 0.04
+            : 0.24 + Math.sin(timeSec * 2.6 + res.def.x) * 0.1;
+        }
+      }
+    }
+    for (const drop of this.droppedResources) {
+      const gMat = drop.glowRing.material as THREE.MeshBasicMaterial;
+      gMat.opacity = 0.52 + Math.sin(timeSec * 4.5 + drop.x) * 0.24;
+      drop.root.rotation.y += dt * 0.6;
+    }
+
+    // Distance-cull distant static huts, ruins & hazards well outside fog horizon (every 4th frame)
+    if (this.frameCounter % 4 === 0) {
+      for (const sp of this.staticCullProps) {
+        const sdx = sp.x - this.px;
+        const sdz = sp.z - this.pz;
+        sp.obj.visible = sdx * sdx + sdz * sdz <= sp.radiusSq;
+      }
+    }
+
+    // Animate & distance-cull ALL visible-interior cottages while keeping AT MOST ONE interior PointLight active (<= 3 total!)
+    const cullR = this.perfBudget.cottageInteriorCullRadius;
+    const cullRSq = cullR * cullR;
+    let activeLightCottageId: CottageId | null = this.windowPeekActive ? this.activePeekCottageId : null;
+    if (!activeLightCottageId) {
+      let bestDistSq = cullRSq;
+      for (const c of this.visibleCottages) {
+        const cdx = c.transform.x - this.px;
+        const cdz = c.transform.z - this.pz;
+        const dSq = cdx * cdx + cdz * cdz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          activeLightCottageId = c.id;
+        }
+      }
+    }
+
+    for (const c of this.visibleCottages) {
+      if (c.celebrateTimer > 0) {
+        c.celebrateTimer = Math.max(0, c.celebrateTimer - dt);
+      }
+      const cdx = c.transform.x - this.px;
+      const cdz = c.transform.z - this.pz;
+      const isPeeked = this.windowPeekActive && this.activePeekCottageId === c.id;
+      const nearCottage = isPeeked || cdx * cdx + cdz * cdz <= cullRSq;
+      c.interiorGroup.visible = nearCottage;
+      c.interiorLight.visible = nearCottage && c.id === activeLightCottageId;
+      if (nearCottage) {
+        if (c.otterRig) {
+          animateOtterFamilyCottage(c.otterRig, dt, timeSec, c.celebrateTimer);
+        } else if (c.riversideRig) {
+          c.riversideRig.animate(dt, timeSec, Math.min(1, c.celebrateTimer / 1.2));
+        }
+      }
+    }
+
+    // Animate collectible specialty wildflowers & installed Art Deco Sanctuary decorations
+    for (const wf of this.wildflowerRuntimes) {
+      if (wf.collected) continue;
+      wf.rig.blossomGroup.rotation.y = Math.sin(timeSec * 0.9 + wf.x) * 0.14;
+      wf.rig.haloRing.scale.setScalar(1 + Math.sin(timeSec * 3.1 + wf.z) * 0.1);
+    }
+    if (this.rainbowWaterfallCoveRig) {
+      this.rainbowWaterfallCoveRig.animate(timeSec, this.px, this.pz);
+    }
+    if (this.penguinKioskCooldown > 0) {
+      this.penguinKioskCooldown = Math.max(0, this.penguinKioskCooldown - dt);
+    }
+    if (this.frostglenRig) {
+      animateFrostglenRig(this.frostglenRig, dt, timeSec, this.px, this.pz);
+    }
+    if (this.creekFishRig) {
+      // Crystal Creek lives strictly in the southern half (z > 8) — pause & hide completely in the northern half!
+      const nearCrystalCreek = this.pz > 8;
+      this.creekFishRig.mesh.visible = nearCrystalCreek;
+      if (nearCrystalCreek) {
+        this.creekFishRig.animate(timeSec);
+      }
+    }
+    if (this.silverSalmonRig) {
+      if (this.silverSalmonLeapTimer >= 0) {
+        this.silverSalmonLeapTimer += dt;
+        const progress = Math.min(1, this.silverSalmonLeapTimer / 0.58);
+        this.silverSalmonRig.root.visible = true;
+        this.silverSalmonRig.animate(timeSec, this.silverSalmonLeapPose, progress);
+        if (progress >= 1) {
+          this.silverSalmonLeapTimer = -1;
+          this.silverSalmonRig.root.visible = false;
+        }
+      } else if (!this.rules.hasSilverSalmon && !this.rules.otterFeastCompleted) {
+        const nearCrystalCreek = this.pz > 8;
+        this.silverSalmonRig.root.visible = nearCrystalCreek;
+        if (nearCrystalCreek) {
+          const pose = sampleSilverSalmonPose(this.layout.seedNumber, timeSec);
+          this.silverSalmonRig.animate(timeSec, pose, 0);
+        }
+      } else {
+        this.silverSalmonRig.root.visible = false;
+      }
+    }
+    for (let i = 0; i < this.bouncyMushrooms.length; i++) {
+      const bm = this.bouncyMushrooms[i];
+      if (bm.squashElapsed >= 0) {
+        bm.squashElapsed += dt;
+        const sq = sampleMushroomSquash(bm.squashElapsed);
+        bm.group.scale.set(
+          bm.def.scale * sq.scaleXZ,
+          bm.def.scale * sq.scaleY,
+          bm.def.scale * sq.scaleXZ,
+        );
+        if (bm.squashElapsed >= MUSHROOM_SQUASH_DURATION_SEC) {
+          bm.squashElapsed = -1;
+          bm.group.scale.setScalar(bm.def.scale);
+        }
+      }
+    }
+    if (this.sanctuaryArtDecoRig) {
+      this.sanctuaryArtDecoRig.animate(dt, timeSec);
+    }
+    if (this.sanctuaryPartyRig && this.partyActive) {
+      const partyBeat = getDanceBeat(this.partyElapsedSec);
+      this.sanctuaryPartyRig.animate(dt, timeSec, partyBeat);
+    }
+
+    // Smoothly glide the single roving landmark accent PointLight (or pulse warm party disco glow during Grand Party!)
+    if (this.partyActive) {
+      const lt = 1 - Math.exp(-5.0 * dt);
+      const groundY = groundHeightAt(0, 0, this.layout.seedNumber);
+      this.accentLight.position.x = THREE.MathUtils.lerp(this.accentLight.position.x, Math.sin(timeSec * 1.4) * 2.2, lt);
+      this.accentLight.position.y = THREE.MathUtils.lerp(this.accentLight.position.y, groundY + 4.8, lt);
+      this.accentLight.position.z = THREE.MathUtils.lerp(this.accentLight.position.z, -0.8 + Math.cos(timeSec * 1.4) * 1.8, lt);
+      _color.setHSL((timeSec * 0.18) % 1, 0.82, 0.65);
+      this.accentLight.color.lerp(_color, lt);
+      const beatPulse = 0.5 + 0.5 * Math.sin(getDanceBeat(this.partyElapsedSec) * Math.PI * 2);
+      this.accentLight.intensity = THREE.MathUtils.lerp(this.accentLight.intensity, 6.4 + beatPulse * 2.4, lt);
+      this.accentLight.distance = THREE.MathUtils.lerp(this.accentLight.distance, 26, lt);
+    } else {
+      const nearestLight = selectNearestLandmarkLight(this.px, this.pz, this.landmarkLightAnchors);
+      if (nearestLight) {
+        const lt = 1 - Math.exp(-3.5 * dt);
+        this.accentLight.position.x = THREE.MathUtils.lerp(this.accentLight.position.x, nearestLight.x, lt);
+        this.accentLight.position.y = THREE.MathUtils.lerp(this.accentLight.position.y, nearestLight.y, lt);
+        this.accentLight.position.z = THREE.MathUtils.lerp(this.accentLight.position.z, nearestLight.z, lt);
+        _color.setHex(nearestLight.color);
+        this.accentLight.color.lerp(_color, lt);
+        this.accentLight.intensity = THREE.MathUtils.lerp(this.accentLight.intensity, nearestLight.intensity, lt);
+        this.accentLight.distance = THREE.MathUtils.lerp(this.accentLight.distance, nearestLight.distance, lt);
+      }
+    }
+
+    // Keep directional sun shadow frustum tightly centered on the player (snapped to texels for zero shimmer!)
+    if (this.perfBudget.shadowMapSize > 0) {
+      const snapped = computeSnappedShadowOrigin(
+        this.px,
+        this.pz,
+        this.perfBudget.shadowFrustumHalf,
+        this.perfBudget.shadowMapSize,
+      );
+      this.sunLight.target.position.set(snapped.x, 0, snapped.z);
+      this.sunLight.position.set(
+        snapped.x + this.sunBaseOffset.x,
+        this.sunBaseOffset.y,
+        snapped.z + this.sunBaseOffset.z,
+      );
+    }
+
+    if (this.phase === 'title') {
+      // Gentle front-three-quarter sway (never clips behind Grand Lantern Arch!) framing
+      // Campfire, Player Keeper, and two nearby meadow QQs cleanly in the center-right.
+      this.titleOrbitAngle += dt;
+      const titlePose = computeTitleCameraPose(this.titleOrbitAngle);
+      this.camera.position.set(titlePose.pos.x, titlePose.pos.y, titlePose.pos.z);
+      this.camera.lookAt(titlePose.lookAt.x, titlePose.lookAt.y, titlePose.lookAt.z);
+      // Shimmer player crown sparks & gentle cheerful idle sway on title screen
+      this.animatePlayerCrownAndIdle(timeSec, 0);
+      this.animateQQs(dt, timeSec, false);
+      this.audio.tickMusic(selectMusicMood(this.timeOfDay, null, false), true);
+      return;
+    }
+
+    if (simDt > 0) {
+      if (this.coopRole !== 'guest') {
+        this.elapsedSec += simDt;
+        if (this.partyActive) {
+          this.partyElapsedSec += simDt;
+          this.rules.fireFuel = MAX_FIRE_FUEL;
+          this.partyFireworkTimer -= simDt;
+          if (this.partyFireworkTimer <= 0) {
+            this.partyFireworkTimer = 2.35;
+            this.launchPartyFireworks();
+          }
+          this.partySpotlightTimer -= simDt;
+          if (this.partySpotlightTimer <= 0 && this.campSecuredRigs.length > 0) {
+            this.partySpotlightTimer = 3.4;
+            this.partySpotlightIndex = (this.partySpotlightIndex + 1) % this.campSecuredRigs.length;
+            this.hudDirty = true;
+          }
+        } else {
+          const fuelTick = tickCampfireFuel(this.rules, simDt);
+          this.rules = fuelTick.state;
+          if (fuelTick.justExtinguished) {
+            this.audio.playDamage();
+            const msg = getUi(this.language).bannerFireWentOut;
+            this.setStatusBanner(msg, 'crimson');
+            this.broadcastCoopEvent({ kind: 'banner', text: msg, tone: 'crimson' });
+            this.hudDirty = true;
+          }
+        }
+        this.updateBuffsAndCooldowns(simDt);
+        this.updatePlayerPhysics(simDt);
+        if (!this.partyActive) {
+          this.updateHazards(simDt, timeSec);
+          this.updateDivineForagers(simDt, timeSec);
+          this.updateThiefAI(simDt, timeSec);
+        }
+      } else {
+        // Guest: responsive local movement + smooth Host-Authoritative interpolation (no independent Bandit/Divine AI)
+        this.elapsedSec += simDt;
+        if (this.partyActive) {
+          this.partyElapsedSec += simDt;
+        }
+        this.updatePlayerPhysics(simDt);
+        this.interpolateGuestWorldEntities(simDt, timeSec);
+      }
+
+      if (this.miniCelebrationTimer > 0 && !this.partyActive) {
+        this.miniCelebrationTimer = Math.max(0, this.miniCelebrationTimer - simDt);
+        this.miniCelebrationElapsed += simDt;
+        this.miniCelebrationSparkleTimer -= simDt;
+        if (this.miniCelebrationSparkleTimer <= 0) {
+          this.miniCelebrationSparkleTimer = this.mats.lightweightPbr ? 0.28 : 0.18;
+          const groundY = groundHeightAt(0, 0, this.layout.seedNumber);
+          const ang = Math.random() * Math.PI * 2;
+          const rad = 1.6 + Math.random() * 2.8;
+          const cols = [0xfde047, 0xf9a8d4, 0x67e8f9, 0x86efac];
+          this.spawnQQMagicParticle(
+            Math.cos(ang) * rad,
+            groundY + 0.9 + Math.random() * 1.2,
+            Math.sin(ang) * rad,
+            (Math.random() - 0.5) * 0.6,
+            1.25 + Math.random() * 0.9,
+            (Math.random() - 0.5) * 0.6,
+            cols[Math.floor(Math.random() * cols.length)],
+            0.34,
+            1.15,
+            0,
+            -0.25,
+          );
+        }
+        if (this.miniCelebrationTimer <= 0) {
+          this.miniCelebrationQQIds = [];
+          this.miniCelebrationLeadId = null;
+          this.hudDirty = true;
+        }
+      }
+
+      if (this.coopRole !== 'solo') {
+        this.updateCoopSyncAndRemoteRig(simDt, timeSec);
+      }
+      this.updateCompanionFollower(simDt, timeSec);
+      // Throttle passive prompt proximity scans to ~12Hz (discrete actions still evaluate synchronously!)
+      if (nowMs - this.lastPromptEvalMs >= 85) {
+        this.lastPromptEvalMs = nowMs;
+        this.evaluateProximityPrompts();
+      }
+    }
+
+    this.animateQQs(dt, timeSec, simDt > 0);
+    this.updateGameplayCamera(dt);
+
+    // Sync 3D Spatial Audio Listener, woodland atmosphere, & adaptive QQ Land music
+    this.camera.getWorldDirection(_v1);
+    this.audio.updateListener(this.px, this.py + 1.4, this.pz, _v1.x, _v1.y, _v1.z);
+    this.audio.tickAtmosphere(dt, this.timeOfDay, this.px, this.pz, fuelRatio);
+    this.audio.tickMusic(selectMusicMood(this.timeOfDay, this.thiefState, this.partyActive), false);
+
+    // Throttled HUD snapshot push (cadence scaled per device tier unless dirty)
+    if (this.hudDirty || nowMs - this.lastHudPushMs >= this.perfBudget.hudPushIntervalMs) {
+      this.pushHudSnapshot(false, nowMs);
+    }
+  }
+
+  private updateBuffsAndCooldowns(dt: number): void {
+    const cd = this.rules.slotCooldowns;
+    cd[0] = Math.max(0, cd[0] - dt);
+    cd[1] = Math.max(0, cd[1] - dt);
+    cd[2] = Math.max(0, cd[2] - dt);
+
+    const b = this.rules.activeBuffs;
+    b.trueSightSec = Math.max(0, b.trueSightSec - dt);
+    b.galeLeapSec = Math.max(0, b.galeLeapSec - dt);
+    b.hazardWardSec = Math.max(0, b.hazardWardSec - dt);
+    b.harmonyCallSec = Math.max(0, b.harmonyCallSec - dt);
+    b.swiftPawsSec = Math.max(0, b.swiftPawsSec - dt);
+    b.seekerPulseSec = Math.max(0, b.seekerPulseSec - dt);
+    b.banditStunSec = Math.max(0, b.banditStunSec - dt);
+    b.ribbonSwimSec = Math.max(0, b.ribbonSwimSec - dt);
+    b.somersaultDashSec = Math.max(0, b.somersaultDashSec - dt);
+
+    this.playerRig.wardDome.visible = b.hazardWardSec > 0;
+    if (b.hazardWardSec > 0) {
+      this.playerRig.wardDome.rotation.y += dt * 1.4;
+    }
+
+    if (b.seekerPulseSec > 0 && this.seekerTargetId) {
+      this.seekerTrailTimer += dt;
+      if (this.seekerTrailTimer > 1.35) {
+        this.seekerTrailTimer = 0;
+        const target = this.qqRuntimes.find((r) => r.def.id === this.seekerTargetId && !r.collected);
+        if (target) {
+          this.spawnSeekerFireflyTrail(target.def.qqPosition);
+        }
+      }
+    }
+  }
+
+  private updatePlayerPhysics(dt: number): void {
+    // Keyboard camera yaw assist ([ / ])
+    if (this.keys.has('BracketLeft')) this.camYaw += dt * 1.8;
+    if (this.keys.has('BracketRight')) this.camYaw -= dt * 1.8;
+
+    let kbX = 0;
+    let kbZ = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kbZ -= 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kbZ += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kbX -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kbX += 1;
+
+    const combined = combineMovementInput(
+      { x: kbX, z: kbZ },
+      { x: this.touchMoveX, z: this.touchMoveZ },
+    );
+    const moving = combined.magnitude > 0.01;
+    const sprinting =
+      moving &&
+      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprinting) &&
+      this.stamina > 2;
+
+    const freeStamina =
+      this.rules.activeBuffs.swiftPawsSec > 0 ||
+      this.rules.activeBuffs.ribbonSwimSec > 0 ||
+      this.rules.activeBuffs.somersaultDashSec > 0;
+    if (sprinting && !freeStamina) {
+      this.stamina = Math.max(0, this.stamina - dt * 24);
+    } else {
+      this.stamina = Math.min(100, this.stamina + dt * (freeStamina ? 45 : 22));
+    }
+
+    const baseSpeed = 8.6;
+    const sprintMult = sprinting ? 1.46 : 1.0;
+    const swiftMult =
+      this.rules.activeBuffs.swiftPawsSec > 0
+        ? 1.28 + (this.activePotency.swift - 1) * 0.28
+        : 1.0;
+    const ribbonMult =
+      this.rules.activeBuffs.ribbonSwimSec > 0
+        ? 1.24 + (this.activePotency.swift - 1) * 0.24
+        : 1.0;
+    const somersaultMult =
+      this.rules.activeBuffs.somersaultDashSec > 0
+        ? 1.34 + (this.activePotency.swift - 1) * 0.28
+        : 1.0;
+    const maxSpeed = baseSpeed * sprintMult * Math.max(swiftMult, ribbonMult, somersaultMult);
+
+    let targetVx = 0;
+    let targetVz = 0;
+    if (moving) {
+      const nx = combined.x / combined.magnitude;
+      const nz = combined.z / combined.magnitude;
+      const sinY = Math.sin(this.camYaw);
+      const cosY = Math.cos(this.camYaw);
+      // Camera-relative world XZ movement (scaled by analog stick magnitude)
+      const wx = nx * cosY + nz * sinY;
+      const wz = -nx * sinY + nz * cosY;
+      const analogSpeed = maxSpeed * combined.magnitude;
+      targetVx = wx * analogSpeed;
+      targetVz = wz * analogSpeed;
+
+      // Smoothly turn player toward movement vector (facing -Z in local rig)
+      const desiredYaw = Math.atan2(-wx, -wz);
+      let diff = desiredYaw - this.playerYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.playerYaw += diff * (1 - Math.exp(-14 * dt));
+    }
+
+    const accel = this.grounded ? 16 : 6.5;
+    const dampT = 1 - Math.exp(-accel * dt);
+    this.vx = THREE.MathUtils.lerp(this.vx, targetVx, dampT);
+    this.vz = THREE.MathUtils.lerp(this.vz, targetVz, dampT);
+
+    // Coyote time, jump buffer, & Gale Leap mid-air double-jump
+    if (this.grounded) {
+      this.coyoteTimer = 0.11;
+      this.airJumpsRemaining = this.rules.activeBuffs.galeLeapSec > 0 ? 1 : 0;
+    } else {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    }
+    this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+
+    if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
+      const boosted = this.rules.activeBuffs.galeLeapSec > 0;
+      this.vy = boosted ? 12.2 + (this.activePotency.gale - 1) * 2.6 : 8.8;
+      this.grounded = false;
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.squashX = 0.84;
+      this.squashY = 1.2;
+      this.audio.playJump(boosted);
+      this.spawnBurst(this.px, this.py + 0.12, this.pz, boosted ? 0x99f6e4 : 0xe9e2cc, boosted ? 10 : 5, 2.2, 0.45, 0.75);
+    } else if (
+      this.jumpBufferTimer > 0 &&
+      this.rules.activeBuffs.galeLeapSec > 0 &&
+      this.airJumpsRemaining > 0
+    ) {
+      // Mid-air wind double-jump powered by Gale Leap
+      this.airJumpsRemaining -= 1;
+      this.vy = 10.8 + (this.activePotency.gale - 1) * 2.2;
+      this.jumpBufferTimer = 0;
+      this.squashX = 0.8;
+      this.squashY = 1.24;
+      this.audio.playJump(true);
+      this.spawnBurst(this.px, this.py + 0.15, this.pz, 0x6ee7b7, 14, 3.0, 0.55, 0.9);
+    }
+
+    // Gravity
+    this.vy -= 23.5 * dt;
+
+    // Integrate XZ & apply circular playable boundary + solid colliders
+    let nextX = this.px + this.vx * dt;
+    let nextZ = this.pz + this.vz * dt;
+
+    // Keep inside natural valley perimeter
+    const radial = Math.hypot(nextX, nextZ);
+    const maxR = PLAYABLE_RADIUS - 2.0;
+    if (radial > maxR) {
+      const s = maxR / radial;
+      nextX *= s;
+      nextZ *= s;
+    }
+
+    // Resolve horizontal colliders & check standable perched platform topY (squared-distance fast reject!)
+    let platformY = -999;
+    const playerRadius = 0.45;
+    for (let i = 0; i < this.solidColliders.length; i++) {
+      const col = this.solidColliders[i];
+      if (col.maxY !== undefined && this.py >= col.maxY) continue;
+      const dx = nextX - col.x;
+      const dz = nextZ - col.z;
+      const maxCheckR = col.r + playerRadius;
+      const dSq = dx * dx + dz * dz;
+      if (dSq >= maxCheckR * maxCheckR) continue;
+      const dist = Math.sqrt(dSq);
+
+      if (col.topY !== undefined && dist < col.r + 0.35 && this.py >= col.topY - 0.55) {
+        platformY = Math.max(platformY, col.topY);
+      } else if (dist < maxCheckR && dist > 0.0001) {
+        const push = (maxCheckR - dist) / dist;
+        nextX += dx * push;
+        nextZ += dz * push;
+      }
+    }
+
+    // Keep player neatly inside the wooden railings while crossing the Crystal Creek Footbridge
+    const bridgeClamp = constrainToBridgeRails(nextX, nextZ, this.py, playerRadius);
+    nextX = bridgeClamp.x;
+    nextZ = bridgeClamp.z;
+
+    this.px = nextX;
+    this.pz = nextZ;
+    this.py += this.vy * dt;
+
+    const terrainY = walkableHeightAt(this.px, this.pz, this.layout.seedNumber);
+    // Cushioned standable summit dome atop the tallest Red Panda Giant Mushroom!
+    const summitCheck = checkSummitMushroomPlatform(
+      this.px,
+      this.py,
+      this.pz,
+      this.vy,
+      this.bouncyMushroomDefs,
+    );
+    if (summitCheck.onSummit) {
+      platformY = Math.max(platformY, summitCheck.surfaceY);
+    }
+    // Swift Paws & QQ Axolotl's Ribbon-Swim allow skimming smoothly across Crystal Creek & Rainbow Waterfall Cove!
+    const ribbonActive = this.rules.activeBuffs.ribbonSwimSec > 0;
+    const skimmingWater =
+      (ribbonActive && terrainY < WATER_LEVEL + 0.08) ||
+      (this.rules.activeBuffs.swiftPawsSec > 0 && this.pz > 14 && terrainY < WATER_LEVEL + 0.05);
+    const waterSurfaceY = skimmingWater ? WATER_LEVEL + 0.06 : -999;
+    const floorY = Math.max(terrainY, platformY, waterSurfaceY);
+
+    if (skimmingWater && Math.hypot(this.vx, this.vz) > 1.5) {
+      this.waterSkimSprayTimer += dt;
+      if (this.waterSkimSprayTimer > 0.11) {
+        this.waterSkimSprayTimer = 0;
+        this.spawnBurst(
+          this.px,
+          WATER_LEVEL + 0.12,
+          this.pz,
+          ribbonActive ? 0xf9a8d4 : 0x7dd3fc,
+          3,
+          1.8,
+          0.35,
+          0.65,
+        );
+      }
+    }
+
+    // Giant pink & cyan bouncy mushroom trampolines across the valley!
+    this.mushroomBounceCooldown = Math.max(0, this.mushroomBounceCooldown - dt);
+    const mushroomBounce = checkMushroomTrampolineBounce({
+      playerX: this.px,
+      playerY: this.py,
+      playerZ: this.pz,
+      playerVy: this.vy,
+      mushrooms: this.bouncyMushroomDefs,
+      cooldownSec: this.mushroomBounceCooldown,
+    });
+    if (mushroomBounce.bounced && mushroomBounce.mushroom) {
+      this.py = mushroomBounce.landingY;
+      this.vy = mushroomBounce.launchVy;
+      this.grounded = false;
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.squashX = 0.78;
+      this.squashY = 1.28;
+      this.mushroomBounceCooldown = 0.28;
+      this.playerIdleSec = 0;
+      this.triggerMushroomBounceEffect(mushroomBounce.mushroom.id, false);
+      if (this.coopRole === 'guest') {
+        this.sendCoopIntent({ kind: 'mushroomBounce', mushroomId: mushroomBounce.mushroom.id });
+      }
+    }
+
+    const wasGrounded = this.grounded;
+    if (this.py <= floorY) {
+      this.py = floorY;
+      if (!wasGrounded && this.vy < -3.5) {
+        this.squashX = 1.22;
+        this.squashY = 0.78;
+        if (summitCheck.onSummit && summitCheck.mushroom) {
+          const summitBm = this.bouncyMushrooms.find((m) => m.def.id === summitCheck.mushroom!.id);
+          if (summitBm) summitBm.squashElapsed = 0.14;
+          this.audio.playAbilityCast();
+          this.spawnBurst(this.px, this.py + 0.15, this.pz, 0xfde047, 14, 3.6, 0.75, 0.95);
+        } else {
+          this.audio.playFootstep(isOnCreekBridge(this.px, this.pz) || distanceToTrail(this.px, this.pz) < 2.6);
+          this.spawnBurst(this.px, this.py + 0.08, this.pz, 0xded4bc, 4, 1.6, 0.35, 0.65);
+        }
+      }
+      this.vy = 0;
+      this.grounded = true;
+    } else {
+      this.grounded = false;
+    }
+
+    // Invulnerability flicker decay
+    if (this.invulnTimer > 0) {
+      this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+      this.playerRig.bodyPivot.visible = Math.floor(this.invulnTimer * 18) % 2 === 0;
+    } else {
+      this.playerRig.bodyPivot.visible = true;
+    }
+
+    // Distance-synced walk gait & squash-and-stretch damping
+    const horizSpeed = Math.hypot(this.vx, this.vz);
+    if (this.grounded && horizSpeed > 0.35) {
+      this.walkDistance += horizSpeed * dt;
+      if (this.walkDistance - this.lastStepDist > 2.05) {
+        this.lastStepDist = this.walkDistance;
+        this.audio.playFootstep(
+          isOnCreekBridge(this.px, this.pz) ||
+            distanceToTrail(this.px, this.pz) < 2.6 ||
+            Math.hypot(this.px, this.pz) < 9,
+        );
+      }
+    }
+
+    // Gentle Wayfinding Assist: standing still >= 2.5s emits glowing golden sparkles drifting toward nearest unfound QQ
+    if (!moving && this.grounded && horizSpeed < 0.25 && !this.windowPeekActive && !this.partyActive) {
+      this.playerIdleSec += dt;
+      const assist = evaluateWayfindingAssist(
+        this.px,
+        this.pz,
+        this.playerIdleSec,
+        this.layout.qqs,
+        this.rules.collectedIds,
+      );
+      if (assist.active) {
+        this.wayfindingSparkleTimer -= dt;
+        if (this.wayfindingSparkleTimer <= 0) {
+          this.wayfindingSparkleTimer = this.mats.lightweightPbr ? 0.24 : 0.16;
+          for (let i = 0; i < 2; i++) {
+            const perpX = -assist.dirZ;
+            const perpZ = assist.dirX;
+            const lateral = (Math.random() - 0.5) * 0.55;
+            const lead = 0.55 + i * 0.45;
+            this.spawnQQMagicParticle(
+              this.px + assist.dirX * lead + perpX * lateral,
+              this.py + 1.05 + Math.random() * 0.45,
+              this.pz + assist.dirZ * lead + perpZ * lateral,
+              assist.dirX * (2.6 + Math.random() * 1.1) + perpX * lateral * 0.4,
+              0.38 + Math.random() * 0.35,
+              assist.dirZ * (2.6 + Math.random() * 1.1) + perpZ * lateral * 0.4,
+              i === 0 ? 0xfde047 : 0xffd166,
+              0.32 + Math.random() * 0.12,
+              1.35 + Math.random() * 0.35,
+              0,
+              0.08,
+            );
+          }
+        }
+      }
+    } else {
+      this.playerIdleSec = 0;
+      this.wayfindingSparkleTimer = 0;
+    }
+
+    const gait = Math.sin(this.walkDistance * 3.1);
+    const swing = this.grounded ? Math.min(1, horizSpeed / 6.5) * 0.65 : 0.25;
+    this.playerRig.leftLeg.rotation.x = gait * swing;
+    this.playerRig.rightLeg.rotation.x = -gait * swing;
+    this.playerRig.leftArm.rotation.x = -gait * swing * 0.65;
+    this.playerRig.rightArm.rotation.x = gait * swing * 0.65;
+    this.animatePlayerCrownAndIdle(this.elapsedSec, horizSpeed);
+    if (this.playerSomersaultTimer > 0) {
+      this.playerSomersaultTimer = Math.max(0, this.playerSomersaultTimer - dt);
+      const t = 1 - this.playerSomersaultTimer / 0.68;
+      this.playerRig.bodyPivot.rotation.x = -t * Math.PI * 2;
+    } else {
+      this.playerRig.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.playerRig.bodyPivot.rotation.x, 0, 0.25);
+    }
+    this.playerRig.scarfTail.rotation.x = 0.25 + Math.min(0.6, horizSpeed * 0.05) + Math.sin(this.elapsedSec * 6) * 0.08;
+
+    const sqDamp = 1 - Math.exp(-12 * dt);
+    this.squashX = THREE.MathUtils.lerp(this.squashX, 1, sqDamp);
+    this.squashY = THREE.MathUtils.lerp(this.squashY, 1, sqDamp);
+    this.playerRig.bodyPivot.scale.set(this.squashX, this.squashY, this.squashX);
+
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.y = this.playerYaw;
+    // Keep contact shadow flush with ground below player even while jumping
+    const heightAboveFloor = Math.max(0, this.py - floorY);
+    this.playerRig.shadowDisc.position.y = -heightAboveFloor + 0.03;
+    const shadowScale = Math.max(0.45, 1 - heightAboveFloor * 0.14);
+    this.playerRig.shadowDisc.scale.setScalar(shadowScale);
+  }
+
+  private animatePlayerCrownAndIdle(timeSec: number, horizSpeed: number): void {
+    const miniDancing =
+      !this.partyActive &&
+      this.miniCelebrationTimer > 0 &&
+      isInsideSafeHaven(this.px, this.pz) &&
+      horizSpeed < 0.45;
+    if ((this.partyActive && horizSpeed < 0.45) || miniDancing) {
+      const beat = getDanceBeat(this.partyActive ? this.partyElapsedSec : this.miniCelebrationElapsed);
+      const bounce = Math.abs(Math.sin(beat * Math.PI)) * (this.partyActive ? 0.16 : 0.12);
+      const sway = Math.sin(beat * Math.PI) * (this.partyActive ? 0.14 : 0.1);
+      this.playerRig.bodyPivot.position.y = bounce;
+      this.playerRig.bodyPivot.rotation.z = sway;
+      this.playerRig.leftArm.rotation.z = 0.45 + Math.sin(beat * Math.PI * 2) * 0.45;
+      this.playerRig.rightArm.rotation.z = -0.45 + Math.sin(beat * Math.PI * 2) * 0.45;
+    } else {
+      const cheerBob = Math.sin(timeSec * 3.6) * (horizSpeed < 0.4 ? 0.12 : 0.05);
+      this.playerRig.bodyPivot.position.y = THREE.MathUtils.lerp(this.playerRig.bodyPivot.position.y, 0, 0.2);
+      this.playerRig.bodyPivot.rotation.z = THREE.MathUtils.lerp(this.playerRig.bodyPivot.rotation.z, 0, 0.2);
+      this.playerRig.leftArm.rotation.z = cheerBob;
+      this.playerRig.rightArm.rotation.z = -cheerBob;
+    }
+    for (let i = 0; i < this.playerRig.crownSparks.length; i++) {
+      const spark = this.playerRig.crownSparks[i];
+      const baseY = (spark.userData.baseY as number) ?? spark.position.y;
+      const phase = timeSec * (this.partyActive ? 6.5 : 4.2) + i * 1.15;
+      spark.position.y = baseY + Math.sin(phase) * (this.partyActive ? 0.06 : 0.032);
+      const pulse = 0.88 + Math.sin(phase * 1.4) * (this.partyActive ? 0.34 : 0.2);
+      spark.scale.x = 0.55 * pulse;
+      spark.scale.z = 0.55 * pulse;
+    }
+  }
+
+  private updateCompanionFollower(dt: number, timeSec: number): void {
+    if (!this.companionRig) return;
+    // Hover gently beside player's right shoulder
+    const sideAngle = this.playerYaw + Math.PI * 0.35;
+    const targetX = this.px + Math.cos(sideAngle) * 1.15;
+    const targetZ = this.pz - Math.sin(sideAngle) * 1.15;
+    const floorUnderCompanion = walkableHeightAt(targetX, targetZ, this.layout.seedNumber);
+    const targetY =
+      Math.max(this.py + 0.55, floorUnderCompanion + 0.48) + Math.sin(timeSec * 3.4) * 0.14;
+
+    const d = 1 - Math.exp(-6.5 * dt);
+    this.companionRig.root.position.x = THREE.MathUtils.lerp(this.companionRig.root.position.x, targetX, d);
+    const lerpedY = THREE.MathUtils.lerp(this.companionRig.root.position.y, targetY, d);
+    const liveFloor = walkableHeightAt(
+      this.companionRig.root.position.x,
+      this.companionRig.root.position.z,
+      this.layout.seedNumber,
+    );
+    this.companionRig.root.position.y = Math.max(lerpedY, liveFloor + 0.35);
+    this.companionRig.root.position.z = THREE.MathUtils.lerp(this.companionRig.root.position.z, targetZ, d);
+    this.companionRig.root.rotation.y = this.playerYaw;
+    if (this.companionRig.haloMesh) {
+      this.companionRig.haloMesh.rotation.y += dt * 1.8;
+    }
+
+    const compQQ = this.companionId ? this.layout.qqs.find((q) => q.id === this.companionId) : null;
+    if (compQQ) {
+      const playerSpeed = Math.hypot(this.vx, this.vz);
+      const isPreparingStun =
+        compQQ.dna.archetype === 'hero_otter' &&
+        (this.rules.activeBuffs.banditStunSec > 0 || this.thiefState === 'stunned');
+      this.applyQQRigPersonality(
+        this.companionRig,
+        compQQ,
+        dt,
+        timeSec,
+        0.5,
+        isPreparingStun ? 'scramble_react' : 'happy_camp',
+        1.8,
+        0,
+        isPreparingStun ? 0.65 : 0,
+      );
+      if (this.companionRig.capeMesh) {
+        this.companionRig.capeMesh.rotation.x =
+          0.12 + Math.min(0.45, playerSpeed * 0.06) + Math.sin(timeSec * 8.5) * (0.06 + playerSpeed * 0.015);
+      }
+
+      const profile = selectQQParticleProfile(compQQ.dna.archetype, compQQ.rarity, compQQ.dna.divineFinish);
+      const perfMult = this.mats.lightweightPbr ? 1.45 : 1.0;
+      const speedFactor = playerSpeed > 0.8 || isPreparingStun ? 1 / profile.trailBoost : 1.0;
+      this.companionParticleTimer -= dt;
+      if (this.companionParticleTimer <= 0) {
+        this.companionParticleTimer = profile.emitIntervalSec * perfMult * speedFactor;
+        this.emitSpeciesAmbientParticle(
+          compQQ,
+          this.companionRig.root.position.x,
+          this.companionRig.root.position.y,
+          this.companionRig.root.position.z,
+          playerSpeed > 0.8,
+        );
+      }
+    }
+    this.animateDivineFinishRig(this.companionRig, timeSec, 0.5);
+  }
+
+  /**
+   * Drives expressive eyes (blinks, "^ ^" happy squints, curious darting pupils),
+   * gentle breathing scale pulses, asymmetric ear twitches, Pufferfish internal
+   * bioluminescence, and Hero Otter explorer cape flutter on any QQ rig.
+   */
+  private applyQQRigPersonality(
+    rig: QQVisualRig,
+    qq: QQCreature,
+    dt: number,
+    timeSec: number,
+    phaseOffset: number,
+    behavior: QQBehaviorMode,
+    playerDist: number,
+    relativeYaw: number,
+    reactTimer: number,
+    skipBodyScale = false,
+  ): ReturnType<typeof evaluateCreatureIdleMotion> {
+    const motion = evaluateCreatureIdleMotion({
+      timeSec,
+      phaseOffset,
+      behavior,
+      reactTimer,
+      archetype: qq.dna.archetype,
+    });
+
+    if (!skipBodyScale) {
+      const s = rig.baseScale;
+      rig.bodyGroup.scale.set(
+        s * motion.breathScaleXZ,
+        s * motion.breathScaleY,
+        s * motion.breathScaleXZ,
+      );
+    }
+
+    // Asymmetric natural ear twitches
+    if (rig.ears.length >= 2) {
+      const baseL = (rig.ears[0].userData.baseRotZ as number | undefined) ?? 0;
+      const baseR = (rig.ears[1].userData.baseRotZ as number | undefined) ?? 0;
+      rig.ears[0].rotation.z = baseL + motion.earTwitchL;
+      rig.ears[1].rotation.z = baseR + motion.earTwitchR;
+    }
+
+    // Hero Otter weathered cape gentle upward breeze flutter (never dips through torso)
+    if (rig.capeMesh) {
+      const flutter = Math.abs(Math.sin(timeSec * 3.8 + phaseOffset)) * 0.085;
+      rig.capeMesh.rotation.x = -(flutter + (behavior === 'scramble_react' ? 0.18 : 0));
+    }
+
+    // Pufferfish soft pulsing internal bioluminescent core
+    if (rig.innerGlowCore) {
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 3.1 + phaseOffset * 1.4);
+      rig.innerGlowCore.scale.setScalar(0.94 + pulse * 0.12);
+      const coreMat = rig.innerGlowCore.material as THREE.MeshStandardMaterial;
+      coreMat.emissiveIntensity = 0.85 + pulse * 0.55;
+    }
+
+    // Orbiting translucent water bubbles / floating ambient orbs (zero per-frame allocations!)
+    if (rig.ambientOrbs) {
+      for (let i = 0; i < rig.ambientOrbs.length; i++) {
+        const orb = rig.ambientOrbs[i];
+        const baseAngle = (orb.userData.baseAngle as number) ?? i * 1.05;
+        const orbitRadius = (orb.userData.orbitRadius as number) ?? 0.55;
+        const baseY = (orb.userData.baseY as number) ?? 0.7;
+        const bobSpeed = (orb.userData.bobSpeed as number) ?? 2.0;
+        const ang = baseAngle + timeSec * 0.42 + phaseOffset * 0.5;
+        orb.position.set(
+          Math.cos(ang) * orbitRadius,
+          baseY + Math.sin(timeSec * bobSpeed + i * 1.3 + phaseOffset) * 0.075,
+          Math.sin(ang) * orbitRadius,
+        );
+      }
+    }
+
+    // Hypnotic 8-arm ocean-wave undulation for QQ Octopus tentacles (zero allocations!)
+    if (rig.tentacles) {
+      const excited =
+        behavior === 'party_dance' || behavior === 'scramble_react'
+          ? 1.85
+          : behavior === 'happy_camp'
+            ? 1.3
+            : behavior === 'sleeping_curled'
+              ? 0.35
+              : 1.0;
+      const waveFreq = 2.65 * (behavior === 'party_dance' ? 1.5 : 1.0);
+      for (let i = 0; i < rig.tentacles.length; i++) {
+        const arm = rig.tentacles[i];
+        const armPhase = timeSec * waveFreq + i * 0.785 + phaseOffset * 1.4;
+        arm.rotation.x = Math.sin(armPhase) * 0.14 * excited;
+        arm.rotation.z = Math.cos(armPhase * 0.82 + i * 0.5) * 0.09 * excited;
+      }
+    }
+
+    // Living solar-fire animation for Legendary Star Fawn's Tail of Fire (plumes + rising embers!)
+    if (rig.flamePlumes || rig.flameEmbers) {
+      const flameExcited =
+        behavior === 'party_dance' || behavior === 'scramble_react'
+          ? 1.65
+          : behavior === 'happy_camp'
+            ? 1.15
+            : behavior === 'sleeping_curled'
+              ? 0.62
+              : 1.0;
+      if (rig.flamePlumes) {
+        for (let i = 0; i < rig.flamePlumes.length; i++) {
+          const plume = rig.flamePlumes[i];
+          const flick = evaluateFlameTailFlicker(timeSec, i, phaseOffset, flameExcited);
+          plume.rotation.set(flick.rotX, flick.rotY, flick.rotZ);
+          plume.scale.set(flick.scaleX, flick.scaleY, flick.scaleZ);
+        }
+      }
+      if (rig.flameEmbers) {
+        for (let i = 0; i < rig.flameEmbers.length; i++) {
+          const ember = rig.flameEmbers[i];
+          const pose = evaluateFlameEmberCycle(
+            timeSec,
+            (ember.userData.phase as number | undefined) ?? i / 6,
+            (ember.userData.speed as number | undefined) ?? 0.75,
+            (ember.userData.spreadX as number | undefined) ?? 0.06,
+            (ember.userData.baseZ as number | undefined) ?? 0.24,
+            (ember.userData.riseH as number | undefined) ?? 0.68,
+            flameExcited,
+          );
+          ember.position.set(pose.x, pose.y, pose.z);
+          ember.scale.set(0.85 * pose.scale, 1.35 * pose.scale, 0.85 * pose.scale);
+          ember.rotation.y = timeSec * 2.8 + i;
+        }
+      }
+    }
+
+    // Expressive animated eyes (blinks, "^ ^" happy squints, concentric spherical gaze tracking)
+    if (rig.eyes) {
+      const eyeExpr = evaluateEyeExpression({
+        timeSec,
+        phaseOffset,
+        behavior,
+        playerDist,
+        relativeYaw,
+        reactTimer,
+      });
+
+      const showHappy = eyeExpr.isHappySquint;
+      rig.eyes.leftOpenGroup.visible = !showHappy;
+      rig.eyes.rightOpenGroup.visible = !showHappy;
+      rig.eyes.leftHappyArc.visible = showHappy;
+      rig.eyes.rightHappyArc.visible = showHappy;
+
+      if (!showHappy) {
+        // Eyelid stays completely hidden when open and sweeps smoothly from +0.48*PI (top-back)
+        // down across +Y to -0.48*PI (front -Z) during blinks or peaceful sleep!
+        const showLid = eyeExpr.blinkAmount > 0.03;
+        rig.eyes.leftLid.visible = showLid;
+        rig.eyes.rightLid.visible = showLid;
+        if (showLid) {
+          const lidRotX = THREE.MathUtils.lerp(Math.PI * 0.48, -Math.PI * 0.48, eyeExpr.blinkAmount);
+          rig.eyes.leftLid.rotation.x = lidRotX;
+          rig.eyes.rightLid.rotation.x = lidRotX;
+        }
+
+        // Rotate pupilGroup concentrically around eyeball center so iris/pupil/glints
+        // glide flush across the sphere with zero clipping or edge distortion
+        const targetRotY = -eyeExpr.pupilOffsetX * 0.24;
+        const targetRotX = eyeExpr.pupilOffsetY * 0.2;
+        const lerpF = 1 - Math.exp(-10 * dt);
+        rig.eyes.leftPupilGroup.rotation.y = THREE.MathUtils.lerp(rig.eyes.leftPupilGroup.rotation.y, targetRotY, lerpF);
+        rig.eyes.leftPupilGroup.rotation.x = THREE.MathUtils.lerp(rig.eyes.leftPupilGroup.rotation.x, targetRotX, lerpF);
+        rig.eyes.rightPupilGroup.rotation.y = THREE.MathUtils.lerp(rig.eyes.rightPupilGroup.rotation.y, targetRotY, lerpF);
+        rig.eyes.rightPupilGroup.rotation.x = THREE.MathUtils.lerp(rig.eyes.rightPupilGroup.rotation.x, targetRotX, lerpF);
+      }
+    }
+
+    return motion;
+  }
+
+  private animateDivineFinishRig(rig: QQVisualRig, timeSec: number, phaseOffset: number): void {
+    if (rig.divineFinish === 'rainbow' && rig.animatedCoatMat) {
+      const hue = ((timeSec * 0.22 + phaseOffset * 0.13) % 1 + 1) % 1;
+      rig.animatedCoatMat.color.setHSL(hue, 0.84, 0.62);
+      rig.animatedCoatMat.emissive.setHSL(hue, 0.9, 0.45);
+      if (rig.animatedBellyMat) {
+        const bellyHue = (hue + 0.33) % 1;
+        rig.animatedBellyMat.color.setHSL(bellyHue, 0.78, 0.78);
+        rig.animatedBellyMat.emissive.setHSL(bellyHue, 0.85, 0.48);
+      }
+      if (rig.animatedAccentMat) {
+        const accentHue = (hue + 0.66) % 1;
+        rig.animatedAccentMat.color.setHSL(accentHue, 0.95, 0.6);
+        rig.animatedAccentMat.emissive.setHSL(accentHue, 0.98, 0.52);
+      }
+      const auraMat = rig.auraRing.material as THREE.MeshBasicMaterial;
+      auraMat.color.setHSL(hue, 0.92, 0.64);
+    } else if (rig.divineFinish === 'fire' && rig.animatedCoatMat) {
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5.2 + phaseOffset);
+      rig.animatedCoatMat.emissiveIntensity = 0.58 + pulse * 0.42;
+      if (rig.animatedBellyMat) {
+        rig.animatedBellyMat.emissiveIntensity = 0.42 + pulse * 0.32;
+      }
+      if (rig.animatedAccentMat) {
+        rig.animatedAccentMat.emissiveIntensity = 0.95 + pulse * 0.55;
+      }
+    }
+  }
+
+  private updateHazards(dt: number, timeSec: number): void {
+    for (const h of this.hazardRuntimes) {
+      h.calmTimer = Math.max(0, h.calmTimer - dt);
+      const isCalmed = h.calmTimer > 0;
+
+      const cyclePos = (timeSec + h.def.phaseOffset) % h.def.cycleSec;
+      const norm = cyclePos / h.def.cycleSec;
+
+      // Clear telegraph phase (0.55..0.76) -> Active burst phase (0.76..0.94)
+      const isTelegraph = !isCalmed && norm >= 0.55 && norm < 0.76;
+      const isActive = !isCalmed && norm >= 0.76 && norm < 0.94;
+      const playerDist = Math.hypot(this.px - h.def.x, this.pz - h.def.z);
+
+      if (isTelegraph && !h.wasTelegraph && playerDist < 24) {
+        this.audio.playSpatialHazard(h.def.x, h.def.y + 0.8, h.def.z, h.def.kind, true);
+      }
+      if (isActive && !h.wasActive && playerDist < 26) {
+        this.audio.playSpatialHazard(h.def.x, h.def.y + 1.0, h.def.z, h.def.kind, false);
+        const burstCol =
+          h.def.kind === 'steam_geyser' ? 0xe0f2fe : h.def.kind === 'spore_bloom' ? 0xc084fc : 0x38bdf8;
+        this.spawnBurst(h.def.x, h.def.y + 1.0, h.def.z, burstCol, 10, 3.2, 0.7, 0.95);
+      }
+      h.wasTelegraph = isTelegraph;
+      h.wasActive = isActive;
+
+      // Visual telegraph feedback (dimmed calmly when suppressed by Aegis Dew)
+      const ringMat = h.rig.telegraphRing.material as THREE.MeshBasicMaterial;
+      if (isCalmed) {
+        ringMat.opacity = 0.08;
+        h.rig.telegraphRing.scale.setScalar(0.75);
+        h.rig.coreMesh.scale.setScalar(0.85);
+      } else if (isTelegraph) {
+        const pulse = (norm - 0.55) / 0.21;
+        ringMat.opacity = 0.35 + pulse * 0.55;
+        h.rig.telegraphRing.scale.setScalar(0.85 + pulse * 0.22);
+        h.rig.coreMesh.scale.setScalar(1 + pulse * 0.32);
+      } else if (isActive) {
+        ringMat.opacity = 0.85;
+        h.rig.telegraphRing.scale.setScalar(1.06);
+        h.rig.coreMesh.scale.setScalar(1.2);
+      } else {
+        ringMat.opacity = 0.16;
+        h.rig.telegraphRing.scale.setScalar(0.85);
+        h.rig.coreMesh.scale.setScalar(1.0);
+      }
+
+      h.rig.activeMesh.visible = isActive;
+      if (isActive) {
+        const activeT = (norm - 0.76) / 0.18;
+        if (h.def.kind === 'arc_crystal') {
+          h.rig.activeMesh.scale.setScalar(0.4 + activeT * 0.85);
+        } else {
+          h.rig.activeMesh.rotation.y += dt * 4.5;
+        }
+
+        // Player damage & knockback check (jump over arc_crystal rings!)
+        const canJumpOver = h.def.kind === 'arc_crystal' && this.py > h.def.y + 1.05;
+        if (playerDist < h.def.radius * 0.92 && !canJumpOver && this.invulnTimer <= 0) {
+          const dmgRes = applyHazardDamage(this.rules, 1);
+          if (dmgRes.blockedByWard) {
+            this.invulnTimer = 0.9;
+            this.audio.playAbilityCast();
+            this.spawnBurst(this.px, this.py + 0.9, this.pz, 0x80f0e6, 12, 3.4, 0.6, 0.9);
+            this.setStatusBanner(getUi(this.language).bannerAegisAbsorbed, 'azure');
+          } else {
+            this.rules = dmgRes.state;
+            this.invulnTimer = 1.65;
+            this.hitstopTimer = 0.055;
+            this.trauma = 0.65;
+            this.audio.playDamage();
+            // Directional knockback away from hazard
+            const kx = this.px - h.def.x;
+            const kz = this.pz - h.def.z;
+            const kLen = Math.hypot(kx, kz) || 1;
+            this.vx = (kx / kLen) * 10.5;
+            this.vz = (kz / kLen) * 10.5;
+            this.vy = 5.4;
+            this.grounded = false;
+            this.spawnBurst(this.px, this.py + 0.9, this.pz, 0xf87171, 16, 4.2, 0.7, 1.0);
+            const ui = getUi(this.language);
+            this.setStatusBanner(
+              dmgRes.defeated ? ui.bannerHeartsFaded : ui.bannerHazardOuch,
+              'crimson',
+            );
+
+            if (dmgRes.defeated) {
+              this.endRun = createEndRunSnapshot(
+                'defeat',
+                this.rules,
+                this.layout.qqs,
+                this.elapsedSec,
+                this.layout.seed,
+              );
+              this.syncBodyState('gameover');
+            }
+          }
+          this.hudDirty = true;
+          this.pushHudSnapshot(true);
+        }
+      }
+    }
+  }
+
+  private spawnDroppedResource(kind: ResourceKind, x: number, z: number): void {
+    const id = `drop-res-${++this.droppedResourceSeq}-${kind}`;
+    const y = Math.max(walkableHeightAt(x, z, this.layout.seedNumber), WATER_LEVEL + 0.08);
+    const { root, glowRing } = buildResourceNodeRig(kind, this.mats);
+    root.position.set(x, y, z);
+    this.worldGroup.add(root);
+    this.droppedResources.push({ id, kind, x, y, z, root, glowRing });
+  }
+
+  /**
+   * Autonomous Sanctuary Passive Abilities for secured Divine QQs:
+   * - Timber Whisper leaves Sanctuary on cooldown to collect Wood on its own.
+   * - Quarry Astral leaves Sanctuary on cooldown to collect Stone on its own.
+   */
+  private updateDivineForagers(dt: number, timeSec: number): void {
+    // Fast zero-allocation exit when no secured Divine QQ has a foraging passive
+    let hasAnyDivine = false;
+    for (let i = 0; i < this.campSecuredRigs.length; i++) {
+      if (this.campSecuredRigs[i].qq.divinePassive) {
+        hasAnyDivine = true;
+        break;
+      }
+    }
+    if (!hasAnyDivine) return;
+
+    let resourceCandidates:
+      | { id: string; kind: ResourceKind; x: number; z: number; collected: boolean; buried: boolean }[]
+      | null = null;
+    const getResourceCandidates = () => {
+      if (!resourceCandidates) {
+        resourceCandidates = this.resourceRuntimes.map((r) => ({
+          id: r.def.id,
+          kind: r.def.kind,
+          x: r.def.x,
+          z: r.def.z,
+          collected: r.collected,
+          buried: r.buried,
+        }));
+      }
+      return resourceCandidates;
+    };
+
+    for (const c of this.campSecuredRigs) {
+      const passive = c.qq.divinePassive;
+      if (!passive) continue;
+
+      if (c.foragerState === 'resting') {
+        c.passiveCooldown = Math.max(0, c.passiveCooldown - dt);
+        if (c.passiveCooldown <= 0) {
+          const target = findResourceForDivine(
+            passive.kind,
+            { x: c.homeX, z: c.homeZ },
+            getResourceCandidates(),
+          );
+          if (target) {
+            c.foragerState = 'foraging';
+            c.targetResourceId = target.id;
+            c.rig.root.visible = true;
+            c.rig.auraRing.visible = true;
+            this.audio.playAbilityCast();
+            this.spawnBurst(c.curX, c.curY + 0.7, c.curZ, 0xfef08a, 10, 2.8, 0.6, 0.85);
+            const ui = getUi(this.language);
+            const label = passive.kind === 'gather_wood' ? ui.woodShort : ui.stoneShort;
+            this.setStatusBanner(
+              ui.bannerDivineOut(
+                c.qq.name,
+                getLocalizedDivinePassive(passive.kind, this.language).name,
+                label,
+              ),
+              'gold',
+            );
+            this.hudDirty = true;
+          } else {
+            // All nodes of this kind are currently collected or buried by the Bandit
+            c.passiveCooldown = 5.5;
+          }
+        }
+        continue;
+      }
+
+      if (c.foragerState === 'foraging') {
+        let targetNode = this.resourceRuntimes.find(
+          (r) => r.def.id === c.targetResourceId && !r.collected && !r.buried,
+        );
+        if (!targetNode) {
+          const fallback = findResourceForDivine(
+            passive.kind,
+            { x: c.curX, z: c.curZ },
+            getResourceCandidates(),
+          );
+          if (fallback) {
+            c.targetResourceId = fallback.id;
+            targetNode = this.resourceRuntimes.find((r) => r.def.id === fallback.id);
+          } else {
+            c.targetResourceId = null;
+            c.foragerState = 'returning';
+            continue;
+          }
+        }
+        if (!targetNode) continue;
+
+        const dx = targetNode.def.x - c.curX;
+        const dz = targetNode.def.z - c.curZ;
+        const dist = Math.hypot(dx, dz) || 1;
+        const speed = 7.4;
+        const step = Math.min(dist, speed * dt);
+        c.curX += (dx / dist) * step;
+        c.curZ += (dz / dist) * step;
+        const groundY = Math.max(
+          walkableHeightAt(c.curX, c.curZ, this.layout.seedNumber),
+          WATER_LEVEL + 0.25,
+        );
+        c.curY = groundY + 1.05 + Math.sin(timeSec * 4.2 + c.phase) * 0.16;
+        const desiredYaw = computeCreatureForwardYaw(dx, dz);
+        c.curYaw = lerpAngle(c.curYaw, desiredYaw, 1 - Math.exp(-10 * dt));
+
+        c.rig.root.position.set(c.curX, c.curY, c.curZ);
+        c.rig.root.rotation.y = c.curYaw;
+        c.rig.bodyGroup.position.y = 0;
+        c.rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(
+          c.rig.bodyGroup.rotation.x,
+          -0.14,
+          1 - Math.exp(-8 * dt),
+        );
+        c.rig.wings.forEach((w, idx) => {
+          const dir = idx === 0 ? 1 : -1;
+          w.rotation.z = dir * (0.35 + Math.sin(timeSec * 8.5 + c.phase) * 0.34);
+        });
+        c.rig.legs.forEach((leg) => {
+          leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, 0.58, 1 - Math.exp(-8 * dt));
+        });
+        if (c.rig.tail) c.rig.tail.rotation.y = Math.sin(timeSec * 7.2 + c.phase) * 0.3;
+        if (c.rig.haloMesh) c.rig.haloMesh.rotation.y += dt * 2.2;
+        this.animateDivineFinishRig(c.rig, timeSec, c.phase);
+
+        if (dist < 1.85) {
+          targetNode.collected = true;
+          targetNode.respawnTimer = targetNode.def.kind === 'wood' ? 95 : 125;
+          targetNode.root.visible = false;
+          c.carryingKind = targetNode.def.kind;
+          c.targetResourceId = null;
+          c.foragerState = 'returning';
+
+          if (c.carriedMesh) {
+            c.rig.root.remove(c.carriedMesh);
+          }
+          c.carriedMesh = buildCarriedResourceVisual(targetNode.def.kind, this.mats);
+          // Carry cleanly underneath front chest/claws along -Z forward direction
+          c.carriedMesh.position.set(0, -0.26, -0.34);
+          c.rig.root.add(c.carriedMesh);
+
+          this.spawnBurst(
+            targetNode.def.x,
+            targetNode.def.y + 0.7,
+            targetNode.def.z,
+            targetNode.def.kind === 'wood' ? 0xf59e0b : 0x93c5fd,
+            12,
+            3.0,
+            0.7,
+            0.9,
+          );
+          this.hudDirty = true;
+        }
+        continue;
+      }
+
+      // 'returning' or 'fleeing_home'
+      const dxH = c.homeX - c.curX;
+      const dzH = c.homeZ - c.curZ;
+      const distH = Math.hypot(dxH, dzH) || 1;
+      const retSpeed = c.foragerState === 'fleeing_home' ? 11.4 : 7.6;
+      const stepH = Math.min(distH, retSpeed * dt);
+      c.curX += (dxH / distH) * stepH;
+      c.curZ += (dzH / distH) * stepH;
+      const groundY = Math.max(
+        walkableHeightAt(c.curX, c.curZ, this.layout.seedNumber),
+        WATER_LEVEL + 0.25,
+      );
+      c.curY = groundY + 1.05 + Math.sin(timeSec * 5.0 + c.phase) * 0.16;
+      const desiredHomeYaw = computeCreatureForwardYaw(dxH, dzH);
+      c.curYaw = lerpAngle(c.curYaw, desiredHomeYaw, 1 - Math.exp(-10 * dt));
+
+      c.rig.root.position.set(c.curX, c.curY, c.curZ);
+      c.rig.root.rotation.y = c.curYaw;
+      c.rig.bodyGroup.position.y = 0;
+      c.rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(
+        c.rig.bodyGroup.rotation.x,
+        -0.16,
+        1 - Math.exp(-8 * dt),
+      );
+      c.rig.wings.forEach((w, idx) => {
+        const dir = idx === 0 ? 1 : -1;
+        const flapFreq = c.foragerState === 'fleeing_home' ? 13.0 : 8.5;
+        w.rotation.z = dir * (0.38 + Math.sin(timeSec * flapFreq + c.phase) * 0.38);
+      });
+      c.rig.legs.forEach((leg) => {
+        leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, 0.58, 1 - Math.exp(-8 * dt));
+      });
+      if (c.rig.tail) c.rig.tail.rotation.y = Math.sin(timeSec * 8.2 + c.phase) * 0.34;
+      if (c.rig.haloMesh) c.rig.haloMesh.rotation.y += dt * 2.5;
+      this.animateDivineFinishRig(c.rig, timeSec, c.phase);
+
+      if (distH < 1.6) {
+        c.curX = c.homeX;
+        c.curY = c.homeY;
+        c.curZ = c.homeZ;
+        c.curYaw = c.homeYaw;
+        c.rig.root.position.set(c.homeX, c.homeY, c.homeZ);
+        c.rig.root.rotation.y = c.homeYaw;
+        c.rig.bodyGroup.rotation.x = 0;
+        c.rig.legs.forEach((leg) => {
+          leg.rotation.x = 0;
+        });
+        c.rig.auraRing.visible = false;
+
+        if (c.carryingKind) {
+          const deliveredKind = c.carryingKind;
+          this.rules = collectResourceInState(this.rules, deliveredKind, 1);
+          if (c.carriedMesh) {
+            c.rig.root.remove(c.carriedMesh);
+            c.carriedMesh = null;
+          }
+          c.carryingKind = null;
+          this.audio.playCaptureFanfare('uncommon');
+          this.spawnBurst(
+            c.homeX,
+            c.homeY + 0.8,
+            c.homeZ,
+            deliveredKind === 'wood' ? 0xf59e0b : 0x93c5fd,
+            16,
+            3.5,
+            0.85,
+            1.0,
+          );
+          const ui = getUi(this.language);
+          this.setStatusBanner(
+            ui.bannerDivineReturned(
+              c.qq.name,
+              deliveredKind === 'wood' ? ui.woodShort : ui.stoneShort,
+            ),
+            deliveredKind === 'wood' ? 'gold' : 'azure',
+          );
+        }
+
+        c.foragerState = 'resting';
+        c.targetResourceId = null;
+        c.passiveCooldown = passive.cooldownSec;
+        this.hudDirty = true;
+      }
+    }
+  }
+
+  private updateThiefAI(dt: number, timeSec: number): void {
+    const playerInSafeHaven = isInsideSafeHaven(this.px, this.pz);
+    const distToCamp = Math.hypot(this.px, this.pz);
+    const fireLit = this.rules.fireFuel > 0;
+    const tyNow = Math.max(
+      walkableHeightAt(this.thiefX, this.thiefZ, this.layout.seedNumber),
+      WATER_LEVEL + 0.05,
+    );
+
+    // Auto-secure carried QQs when stepping close to the Sanctuary Campfire hearth (if space remains)
+    if (
+      distToCamp < 4.4 &&
+      this.rules.carryingIds.length > 0 &&
+      this.rules.securedIds.length < this.rules.sanctuaryCapacity
+    ) {
+      this.secureAtCampfire(true);
+    }
+
+    this.thiefStealGrace = Math.max(0, this.thiefStealGrace - dt);
+    this.thiefWarningCooldown = Math.max(0, this.thiefWarningCooldown - dt);
+    this.thiefAmbushCooldown = Math.max(0, this.thiefAmbushCooldown - dt);
+    this.thiefBuryCooldown = Math.max(0, this.thiefBuryCooldown - dt);
+    this.thiefCoverCooldown = Math.max(0, this.thiefCoverCooldown - dt);
+    this.thiefShortcutDashTimer = Math.max(0, this.thiefShortcutDashTimer - dt);
+    this.thiefShortcutCooldown = Math.max(0, this.thiefShortcutCooldown - dt);
+    this.thiefDivineAttackCooldown = Math.max(0, this.thiefDivineAttackCooldown - dt);
+
+    // Reset default upright posture (overridden below while crouched in hiding or digging)
+    this.thiefRig.bodyGroup.scale.set(1, 1, 1);
+
+    // Close-range Divine detection check: Bandit detects a foraging Divine ONLY if outside Sanctuary & very close!
+    if (
+      this.thiefState !== 'stunned' &&
+      this.thiefState !== 'fleeing' &&
+      !this.thiefStolenQQ &&
+      this.thiefDivineAttackCooldown <= 0
+    ) {
+      for (const c of this.campSecuredRigs) {
+        if (c.foragerState !== 'foraging' && c.foragerState !== 'returning') continue;
+        const divineSafe = isInsideSafeHaven(c.curX, c.curZ);
+        if (
+          canBanditDetectDivine(
+            { x: this.thiefX, z: this.thiefZ },
+            { x: c.curX, z: c.curZ },
+            divineSafe,
+          )
+        ) {
+          if (this.thiefHuntDivineId !== c.id) {
+            this.thiefHuntDivineId = c.id;
+            this.thiefState = 'hunting_divine';
+            this.thiefBuryTargetId = null;
+            this.thiefCoverSpot = null;
+            this.audio.playBanditAmbushStinger(this.thiefX, tyNow, this.thiefZ);
+            this.setStatusBanner(
+              getUi(this.language).bannerBanditSpottedDivine(c.qq.name),
+              'crimson',
+            );
+            this.hudDirty = true;
+          }
+          break;
+        }
+      }
+    }
+
+    let speed = 6.4;
+    let moveX = 0;
+    let moveZ = 0;
+    let stationaryPose = false;
+
+    if (this.thiefState === 'stunned') {
+      this.thiefStateTimer -= dt;
+      this.thiefRig.stunStarsGroup.visible = true;
+      this.thiefRig.stunStarsGroup.rotation.y += dt * 5.2;
+      this.thiefRig.bodyGroup.rotation.y = Math.sin(timeSec * 14) * 0.28;
+
+      // Easy reclaim while Bandit is stunned!
+      if (this.thiefStolenQQ) {
+        const distPlayer = Math.hypot(this.thiefX - this.px, this.thiefZ - this.pz);
+        if (distPlayer < 2.65) {
+          this.reclaimFromThief();
+          return;
+        }
+      }
+
+      if (this.thiefStateTimer <= 0) {
+        this.thiefRig.bodyGroup.rotation.y = 0;
+        this.thiefRig.stunStarsGroup.visible = false;
+        this.thiefState = this.thiefStolenQQ ? 'fleeing' : 'prowling';
+      }
+    } else if (this.thiefState === 'fleeing' && this.thiefStolenQQ) {
+      this.thiefRig.stunStarsGroup.visible = false;
+      // Use flanking shortcuts around a blocking player on the sprint to NE Bandit Jail!
+      const jail = this.layout.banditJail;
+      const flank = computeFlankingEscapeTarget(
+        { x: this.thiefX, z: this.thiefZ },
+        { x: jail.x, z: jail.z },
+        { x: this.px, z: this.pz },
+      );
+      if (flank.isFlanking && this.thiefShortcutCooldown <= 0) {
+        this.thiefShortcutDashTimer = 1.4;
+        this.thiefShortcutCooldown = 5.5;
+      }
+      speed = this.thiefShortcutDashTimer > 0 ? 9.5 : 8.5;
+      const dxJ = flank.target.x - this.thiefX;
+      const dzJ = flank.target.z - this.thiefZ;
+      const distGoal = Math.hypot(dxJ, dzJ) || 1;
+      moveX = dxJ / distGoal;
+      moveZ = dzJ / distGoal;
+
+      const distJail = Math.hypot(jail.x - this.thiefX, jail.z - this.thiefZ);
+
+      // Spin glowing stolen orb above its loot sack
+      this.thiefRig.stolenOrb.visible = true;
+      this.thiefRig.stolenOrb.rotation.y += dt * 4.2;
+      this.thiefRig.stolenOrb.position.y = 1.05 + Math.sin(timeSec * 6.5) * 0.1;
+
+      // Auto-tag reclaim if player catches up after steal grace period!
+      const distPlayer = Math.hypot(this.thiefX - this.px, this.thiefZ - this.pz);
+      if (this.thiefStealGrace <= 0 && distPlayer < 2.4) {
+        this.reclaimFromThief();
+        return;
+      }
+
+      // Arrived at Bandit Jail: deposit the stolen QQ inside!
+      if (distJail < 3.2) {
+        const deposited = this.thiefStolenQQ;
+        this.rules = depositStolenQQInJail(this.rules, deposited.id);
+        this.thiefStolenQQ = null;
+        this.thiefRig.stolenOrb.visible = false;
+        this.thiefRig.lootSack.scale.set(1.05, 1.15, 0.95);
+        this.thiefState = 'prowling';
+        this.syncJailedQQs();
+        this.audio.playDamage();
+        this.spawnBurst(jail.x, jail.y + 1.4, jail.z, 0xef4444, 18, 3.8, 0.9, 1.1);
+        this.setStatusBanner(
+          getUi(this.language).bannerBanditJailed(deposited.name),
+          'crimson',
+        );
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      }
+    } else if (this.thiefState === 'hunting_divine' && this.thiefHuntDivineId) {
+      this.thiefRig.stunStarsGroup.visible = false;
+      const targetDivine = this.campSecuredRigs.find(
+        (c) =>
+          c.id === this.thiefHuntDivineId &&
+          (c.foragerState === 'foraging' || c.foragerState === 'returning'),
+      );
+      if (!targetDivine || isInsideSafeHaven(targetDivine.curX, targetDivine.curZ)) {
+        this.thiefHuntDivineId = null;
+        this.thiefState = 'prowling';
+      } else {
+        const dxD = targetDivine.curX - this.thiefX;
+        const dzD = targetDivine.curZ - this.thiefZ;
+        const distD = Math.hypot(dxD, dzD) || 1;
+        if (distD > 16.5) {
+          // Lost track of the fast-gliding Divine
+          this.thiefHuntDivineId = null;
+          this.thiefState = 'prowling';
+        } else {
+          speed = 9.3;
+          moveX = dxD / distD;
+          moveZ = dzD / distD;
+
+          if (distD <= DIVINE_ATTACK_RADIUS) {
+            const outcome = resolveDivineBanditAttack(
+              targetDivine.carryingKind,
+              targetDivine.qq.divinePassive?.cooldownSec ?? 26,
+            );
+            if (outcome.droppedKind) {
+              this.spawnDroppedResource(outcome.droppedKind, targetDivine.curX, targetDivine.curZ);
+              if (targetDivine.carriedMesh) {
+                targetDivine.rig.root.remove(targetDivine.carriedMesh);
+                targetDivine.carriedMesh = null;
+              }
+              targetDivine.carryingKind = null;
+            }
+            targetDivine.foragerState = outcome.nextState;
+            targetDivine.passiveCooldown = outcome.nextCooldown;
+            targetDivine.targetResourceId = null;
+
+            this.thiefHuntDivineId = null;
+            this.thiefDivineAttackCooldown = 7.5;
+            this.thiefState = 'prowling';
+            this.audio.playDamage();
+            this.spawnBurst(targetDivine.curX, targetDivine.curY, targetDivine.curZ, 0xf87171, 18, 4.4, 0.8, 1.05);
+            const ui = getUi(this.language);
+            const droppedRes = outcome.droppedKind
+              ? outcome.droppedKind === 'wood'
+                ? ui.woodShort
+                : ui.stoneShort
+              : null;
+            this.setStatusBanner(
+              ui.bannerBanditAttackedDivine(targetDivine.qq.name, droppedRes),
+              'crimson',
+            );
+            this.hudDirty = true;
+            this.pushHudSnapshot(true);
+          }
+        }
+      }
+    } else if (!fireLit && this.rules.securedIds.length > 0 && !this.thiefStolenQQ) {
+      // Campfire is OUT! Bandit raids the unprotected Sanctuary to steal secured QQs!
+      this.thiefRig.stunStarsGroup.visible = false;
+      if (this.thiefState !== 'raiding_sanctuary') {
+        this.thiefState = 'raiding_sanctuary';
+        if (this.thiefWarningCooldown <= 0) {
+          this.thiefWarningCooldown = 12;
+          this.audio.playSpatialHazard(this.thiefX, 1.0, this.thiefZ, 'spore_bloom', true);
+          this.setStatusBanner(getUi(this.language).bannerBanditFireOutRaid, 'crimson');
+          this.hudDirty = true;
+        }
+      }
+
+      speed = 7.8;
+      const dxC = -this.thiefX;
+      const dzC = -this.thiefZ;
+      const distC = Math.hypot(dxC, dzC) || 1;
+      moveX = dxC / distC;
+      moveZ = dzC / distC;
+
+      if (distC < 3.4) {
+        const res = stealQQsFromTarget(this.rules, this.layout.qqs, {
+          source: 'sanctuary',
+          inSafeHaven: false,
+          dropPosition: { x: this.thiefX, y: tyNow, z: this.thiefZ },
+          maxSteal: 2,
+        });
+        if (res.carriedByBandit) {
+          this.rules = res.state;
+          this.thiefStolenQQ = res.carriedByBandit;
+          this.thiefState = 'fleeing';
+          this.thiefStealGrace = 1.1;
+          this.trauma = 0.5;
+          this.audio.playDamage();
+          this.syncCampfireSecuredQQs();
+          this.syncDroppedQQs();
+          this.syncCompanionFollower();
+
+          const orbMat = this.thiefRig.stolenOrb.material as THREE.MeshBasicMaterial;
+          orbMat.color.set(RARITY_META[res.carriedByBandit.rarity].color);
+          this.thiefRig.stolenOrb.visible = true;
+          this.thiefRig.lootSack.scale.set(1.38, 1.48, 1.25);
+
+          this.spawnBurst(0, 1.2, 0, 0xf87171, 22, 4.6, 0.9, 1.15);
+          const droppedNames =
+            res.droppedHere.length > 0
+              ? res.droppedHere.map((q) => q.name).join(', ')
+              : null;
+          this.setStatusBanner(
+            getUi(this.language).bannerBanditRaided(res.carriedByBandit.name, droppedNames),
+            'crimson',
+          );
+          this.hudDirty = true;
+          this.pushHudSnapshot(true);
+        }
+      }
+    } else if (this.rules.droppedQQs.length > 0 && !this.thiefStolenQQ) {
+      // Bandit goes back to scoop up any dropped stolen QQ still sitting on the ground!
+      this.thiefRig.stunStarsGroup.visible = false;
+      this.thiefState = 'retrieving_drop';
+      const drop = this.rules.droppedQQs[0];
+      speed = 7.6;
+      const dxD = drop.x - this.thiefX;
+      const dzD = drop.z - this.thiefZ;
+      const distD = Math.hypot(dxD, dzD) || 1;
+      moveX = dxD / distD;
+      moveZ = dzD / distD;
+
+      if (distD < 2.0) {
+        const qq = this.layout.qqs.find((q) => q.id === drop.qqId) ?? null;
+        this.rules = banditGrabDroppedQQ(this.rules, drop.qqId);
+        this.syncDroppedQQs();
+        if (qq) {
+          this.thiefStolenQQ = qq;
+          this.thiefState = 'fleeing';
+          this.thiefStealGrace = 0.8;
+          const orbMat = this.thiefRig.stolenOrb.material as THREE.MeshBasicMaterial;
+          orbMat.color.set(RARITY_META[qq.rarity].color);
+          this.thiefRig.stolenOrb.visible = true;
+          this.thiefRig.lootSack.scale.set(1.38, 1.48, 1.25);
+          this.setStatusBanner(
+            getUi(this.language).bannerBanditScoopedDrop(qq.name),
+            'crimson',
+          );
+          this.hudDirty = true;
+          this.pushHudSnapshot(true);
+        }
+      }
+    } else if (
+      !(playerInSafeHaven && fireLit) &&
+      this.rules.carryingIds.length > 0 &&
+      !this.thiefStolenQQ
+    ) {
+      this.thiefRig.stunStarsGroup.visible = false;
+      const distPlayer = Math.hypot(this.px - this.thiefX, this.pz - this.thiefZ);
+
+      // If Bandit was crouched in cover, spring out only when player enters ambush range!
+      if (this.thiefState === 'hiding' && this.thiefCoverSpot && distPlayer > BANDIT_AMBUSH_TRIGGER_RADIUS && this.thiefHideTimer > 0) {
+        this.thiefHideTimer -= dt;
+        const dxC = this.thiefCoverSpot.x - this.thiefX;
+        const dzC = this.thiefCoverSpot.z - this.thiefZ;
+        const distC = Math.hypot(dxC, dzC);
+        if (distC > 0.75) {
+          speed = 8.0;
+          moveX = dxC / distC;
+          moveZ = dzC / distC;
+        } else {
+          stationaryPose = true;
+          this.thiefRig.bodyGroup.scale.set(1.06, 0.72, 1.06);
+          this.thiefRig.bodyGroup.position.y = -0.14;
+          this.thiefRig.headGroup.rotation.y = Math.sin(timeSec * 2.1) * 0.42;
+        }
+      } else {
+        const wasHiding = this.thiefState === 'hiding';
+        if (this.thiefState !== 'stalking') {
+          this.thiefState = 'stalking';
+          this.thiefCoverSpot = null;
+          this.thiefBuryTargetId = null;
+          if (wasHiding) {
+            // Explosive ambush sprint from cover!
+            this.thiefShortcutDashTimer = 1.65;
+            this.trauma = Math.max(this.trauma, 0.32);
+            this.audio.playBanditAmbushStinger(this.thiefX, tyNow, this.thiefZ);
+            this.setStatusBanner(getUi(this.language).bannerBanditAmbush, 'crimson');
+            this.hudDirty = true;
+          } else if (this.thiefWarningCooldown <= 0) {
+            this.thiefWarningCooldown = 14;
+            this.audio.playSpatialHazard(this.thiefX, 1.0, this.thiefZ, 'spore_bloom', true);
+            this.setStatusBanner(getUi(this.language).bannerBanditSpottedYou, 'crimson');
+            this.hudDirty = true;
+          }
+        }
+
+        // Predictive intercept & Campfire cut-off shortcut steering!
+        const intercept = computeInterceptTarget(
+          { x: this.thiefX, z: this.thiefZ },
+          { x: this.px, z: this.pz },
+          { x: this.vx, z: this.vz },
+          { x: 0, z: 0 },
+        );
+        const isCreekShortcut =
+          walkableHeightAt(this.thiefX, this.thiefZ, this.layout.seedNumber) < WATER_LEVEL + 0.05;
+        if (
+          (isCreekShortcut || (distPlayer > 11 && distPlayer < 26)) &&
+          this.thiefShortcutCooldown <= 0
+        ) {
+          this.thiefShortcutDashTimer = 1.45;
+          this.thiefShortcutCooldown = 6.5;
+        }
+
+        speed = this.thiefShortcutDashTimer > 0 ? 9.7 : 8.6;
+        const dx = intercept.x - this.thiefX;
+        const dz = intercept.z - this.thiefZ;
+        const dist = Math.hypot(dx, dz) || 1;
+        moveX = dx / dist;
+        moveZ = dz / dist;
+
+        // Surprise jump-scare ambush stinger when darting out from trees/huts within 13.5m!
+        if (distPlayer > 22) {
+          this.thiefAmbushArmed = true;
+        } else if (distPlayer < BANDIT_AMBUSH_TRIGGER_RADIUS && this.thiefAmbushArmed && this.thiefAmbushCooldown <= 0) {
+          this.thiefAmbushArmed = false;
+          this.thiefAmbushCooldown = 16;
+          this.trauma = Math.max(this.trauma, 0.28);
+          this.audio.playBanditAmbushStinger(this.thiefX, tyNow, this.thiefZ);
+          this.setStatusBanner(getUi(this.language).bannerBanditAmbush, 'crimson');
+          this.hudDirty = true;
+        }
+
+        // Multi-QQ theft on contact: Bandit carries 1 to Jail & leaves additional stolen QQs dropped here!
+        if (distPlayer < 2.15) {
+          const res = stealQQsFromTarget(this.rules, this.layout.qqs, {
+            source: 'player',
+            inSafeHaven: playerInSafeHaven,
+            dropPosition: { x: this.px, y: this.py, z: this.pz },
+            maxSteal: 2,
+          });
+          if (res.blockedByWard) {
+            this.thiefState = 'stunned';
+            this.thiefStateTimer = 5.5;
+            this.thiefRig.stunStarsGroup.visible = true;
+            this.audio.playAbilityCast();
+            this.spawnBurst(this.px, this.py + 1.0, this.pz, 0x80f0e6, 18, 4.0, 0.75, 1.0);
+            this.setStatusBanner(getUi(this.language).bannerBanditRepelled, 'azure');
+            this.hudDirty = true;
+            this.pushHudSnapshot(true);
+          } else if (res.carriedByBandit) {
+            this.rules = res.state;
+            this.thiefStolenQQ = res.carriedByBandit;
+            this.thiefState = 'fleeing';
+            this.thiefStealGrace = 1.4;
+            this.hitstopTimer = 0.055;
+            this.trauma = 0.55;
+            this.audio.playDamage();
+            this.syncDroppedQQs();
+            this.syncCompanionFollower();
+
+            const orbMat = this.thiefRig.stolenOrb.material as THREE.MeshBasicMaterial;
+            orbMat.color.set(RARITY_META[res.carriedByBandit.rarity].color);
+            this.thiefRig.stolenOrb.visible = true;
+            this.thiefRig.lootSack.scale.set(1.38, 1.48, 1.25);
+
+            this.spawnBurst(this.px, this.py + 0.9, this.pz, 0xf87171, 20, 4.6, 0.85, 1.15);
+            const droppedNames =
+              res.droppedHere.length > 0
+                ? res.droppedHere.map((q) => q.name).join(' & ')
+                : null;
+            this.setStatusBanner(
+              getUi(this.language).bannerBanditStole(res.carriedByBandit.name, droppedNames),
+              'crimson',
+            );
+            this.hudDirty = true;
+            this.pushHudSnapshot(true);
+          }
+        }
+      }
+    } else if (this.thiefState === 'burying' && this.thiefBuryTargetId) {
+      // Bandit slyly runs to an unburied Wood/Stone node and buries it in a dirt mound!
+      this.thiefRig.stunStarsGroup.visible = false;
+      const targetNode = this.resourceRuntimes.find(
+        (r) => r.def.id === this.thiefBuryTargetId && !r.collected && !r.buried,
+      );
+      if (!targetNode) {
+        this.thiefBuryTargetId = null;
+        this.thiefBuryProgress = 0;
+        this.thiefState = 'prowling';
+      } else {
+        const dxB = targetNode.def.x - this.thiefX;
+        const dzB = targetNode.def.z - this.thiefZ;
+        const distB = Math.hypot(dxB, dzB);
+
+        if (distB > 1.75) {
+          speed = 7.6;
+          moveX = dxB / distB;
+          moveZ = dzB / distB;
+        } else {
+          // Digging / burying animation + flying soil particles
+          stationaryPose = true;
+          this.thiefBuryProgress += dt;
+          this.thiefDigParticleTimer -= dt;
+          this.thiefRig.bodyGroup.scale.set(1.04, 0.84, 1.04);
+          this.thiefRig.bodyGroup.position.y = -0.06 + Math.abs(Math.sin(timeSec * 16)) * 0.08;
+          this.thiefRig.legs.forEach((leg, i) => {
+            leg.rotation.x = i < 2 ? Math.sin(timeSec * 22 + i * Math.PI) * 0.85 : 0;
+          });
+          if (this.thiefDigParticleTimer <= 0) {
+            this.thiefDigParticleTimer = 0.24;
+            this.spawnBurst(targetNode.def.x, targetNode.def.y + 0.35, targetNode.def.z, 0x5c3e24, 5, 2.6, 0.45, 0.8);
+          }
+
+          if (this.thiefBuryProgress >= BANDIT_BURY_DURATION_SEC) {
+            targetNode.buried = true;
+            targetNode.intactGroup.visible = false;
+            targetNode.buriedMound.visible = true;
+            this.thiefBuryTargetId = null;
+            this.thiefBuryProgress = 0;
+            this.thiefBuryCooldown = 16;
+            this.thiefState = 'prowling';
+            this.audio.playPropRustle();
+            this.spawnBurst(targetNode.def.x, targetNode.def.y + 0.45, targetNode.def.z, 0x6b4c30, 14, 3.4, 0.65, 0.95);
+            const distPlayer = Math.hypot(targetNode.def.x - this.px, targetNode.def.z - this.pz);
+            if (distPlayer < 52) {
+              const ui = getUi(this.language);
+              this.setStatusBanner(
+                ui.bannerBanditBuried(targetNode.def.kind === 'wood' ? ui.woodShort : ui.stoneShort),
+                'gold',
+              );
+            }
+            this.hudDirty = true;
+          }
+        }
+      }
+    } else if (this.thiefState === 'hiding' && this.thiefCoverSpot) {
+      // Bandit sneaks behind huts, ruins, or boulders and crouches out of sight!
+      this.thiefRig.stunStarsGroup.visible = false;
+      this.thiefHideTimer -= dt;
+      const dxC = this.thiefCoverSpot.x - this.thiefX;
+      const dzC = this.thiefCoverSpot.z - this.thiefZ;
+      const distC = Math.hypot(dxC, dzC);
+      if (distC > 0.75) {
+        speed = 7.8;
+        moveX = dxC / distC;
+        moveZ = dzC / distC;
+      } else {
+        stationaryPose = true;
+        this.thiefRig.bodyGroup.scale.set(1.06, 0.72, 1.06);
+        this.thiefRig.bodyGroup.position.y = -0.14;
+        this.thiefRig.headGroup.rotation.y = Math.sin(timeSec * 2.0) * 0.45;
+      }
+      if (this.thiefHideTimer <= 0) {
+        this.thiefCoverSpot = null;
+        this.thiefCoverCooldown = 11;
+        this.thiefState = 'prowling';
+      }
+    } else {
+      this.thiefRig.stunStarsGroup.visible = false;
+      // If player retreated inside a lit Campfire Safe Haven while stalked, drive Bandit away!
+      if (this.thiefState === 'stalking' && playerInSafeHaven && fireLit) {
+        this.thiefState = 'prowling';
+        this.setStatusBanner(getUi(this.language).bannerCampLightProtected, 'gold');
+        this.hudDirty = true;
+      }
+
+      // Smart tactical decision: bury Wood/Stone OR hide behind cover!
+      if (this.thiefBuryCooldown <= 0) {
+        const buryCandidate = findResourceToBury(
+          { x: this.thiefX, z: this.thiefZ },
+          { x: this.px, z: this.pz },
+          this.resourceRuntimes.map((r) => ({
+            id: r.def.id,
+            kind: r.def.kind,
+            x: r.def.x,
+            z: r.def.z,
+            collected: r.collected,
+            buried: r.buried,
+          })),
+        );
+        if (buryCandidate) {
+          this.thiefBuryTargetId = buryCandidate.id;
+          this.thiefBuryProgress = 0;
+          this.thiefState = 'burying';
+        } else {
+          this.thiefBuryCooldown = 8;
+        }
+      } else if (this.thiefCoverCooldown <= 0) {
+        const cover = findNearestCoverSpot(
+          { x: this.thiefX, z: this.thiefZ },
+          { x: this.px, z: this.pz },
+          this.cachedObstacleList,
+        );
+        if (cover) {
+          this.thiefCoverSpot = cover.spot;
+          this.thiefHideTimer = 7.5;
+          this.thiefState = 'hiding';
+        } else {
+          this.thiefCoverCooldown = 5;
+        }
+      }
+
+      // Prowl sweeping outer ring smoothly across the valley
+      this.thiefPatrolAngle += dt * 0.24;
+      const dynamicRadius = 32 + Math.sin(this.thiefPatrolAngle * 2.1) * 14;
+      const targetX = Math.cos(this.thiefPatrolAngle) * dynamicRadius;
+      const targetZ = Math.sin(this.thiefPatrolAngle) * dynamicRadius;
+      const dx = targetX - this.thiefX;
+      const dz = targetZ - this.thiefZ;
+      const dist = Math.hypot(dx, dz) || 1;
+      moveX = dx / dist;
+      moveZ = dz / dist;
+      speed = 6.5;
+    }
+
+    if (this.thiefState !== 'stunned' && !stationaryPose) {
+      const mLen = Math.hypot(moveX, moveZ) || 1;
+      const nx = moveX / mLen;
+      const nz = moveZ / mLen;
+      let nextX = this.thiefX + nx * speed * dt;
+      let nextZ = this.thiefZ + nz * speed * dt;
+
+      // Campfire Safe Haven repels the Bandit ONLY while the Campfire is lit!
+      const nextR = Math.hypot(nextX, nextZ);
+      const minThiefR = SAFE_HAVEN_RADIUS + 2.6;
+      if (fireLit && nextR < minThiefR) {
+        const pushX = nextR > 0.01 ? nextX / nextR : 1;
+        const pushZ = nextR > 0.01 ? nextZ / nextR : 0;
+        nextX = pushX * minThiefR;
+        nextZ = pushZ * minThiefR;
+      }
+      const maxThiefR = PLAYABLE_RADIUS - 5;
+      if (nextR > maxThiefR) {
+        nextX = (nextX / nextR) * maxThiefR;
+        nextZ = (nextZ / nextR) * maxThiefR;
+      }
+
+      // Keep Bandit cleanly inside bridge railings when sprinting across the Crystal Creek Footbridge
+      const thiefBridge = constrainToBridgeRails(nextX, nextZ, tyNow, 0.48);
+      nextX = thiefBridge.x;
+      nextZ = thiefBridge.z;
+
+      this.thiefX = nextX;
+      this.thiefZ = nextZ;
+
+      const desiredYaw = Math.atan2(-nx, -nz);
+      let diff = desiredYaw - this.thiefYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.thiefYaw += diff * (1 - Math.exp(-10 * dt));
+
+      // Animate bandit gallop stride (+ shadow-dust puffs during shortcut dashes)
+      this.thiefStridePhase += dt * speed * 1.9;
+      this.thiefRig.legs.forEach((leg, i) => {
+        const phase = i < 2 ? this.thiefStridePhase : this.thiefStridePhase + Math.PI;
+        leg.rotation.x = Math.sin(phase) * 0.65;
+      });
+      this.thiefRig.bodyGroup.position.y = Math.abs(Math.sin(this.thiefStridePhase)) * 0.14;
+      this.thiefRig.tail.rotation.y = Math.sin(this.thiefStridePhase * 0.8) * 0.42;
+
+      if (this.thiefShortcutDashTimer > 0 && Math.random() < dt * 12) {
+        this.spawnBurst(this.thiefX, tyNow + 0.3, this.thiefZ, 0x3b2852, 2, 1.8, 0.38, 0.65);
+      }
+    }
+
+    const ty = Math.max(walkableHeightAt(this.thiefX, this.thiefZ, this.layout.seedNumber), WATER_LEVEL + 0.05);
+    this.thiefRig.root.position.set(this.thiefX, ty, this.thiefZ);
+    this.thiefRig.root.rotation.y = this.thiefYaw;
+  }
+
+  private animateQQs(dt: number, timeSec: number, allowSpatialChirp: boolean): void {
+    const trueSightOn = this.rules.activeBuffs.trueSightSec > 0;
+
+    // Animate QQs around the Sanctuary Campfire — cozy breathing, 5s mini-celebration dances, OR full 0.90x beat-synced party dances!
+    const partyBeat = getDanceBeat(this.partyElapsedSec);
+    const miniBeat = getDanceBeat(this.miniCelebrationElapsed);
+    const perfIntervalMult = this.mats.lightweightPbr ? 1.55 : 1.0;
+    this.campParticleTimer -= dt;
+    const emitCampNow = this.campParticleTimer <= 0;
+    if (emitCampNow) {
+      this.campParticleTimer = 0.24 * perfIntervalMult;
+    }
+
+    // Record lightweight breadcrumb trail behind the Keeper for the QQ Parade Whistle line
+    if (this.rules.paradeActive && !this.partyActive) {
+      const head = this.paradeTrail[0];
+      if (!head || Math.hypot(this.px - head.x, this.pz - head.z) >= 0.35) {
+        this.paradeTrail.unshift({ x: this.px, z: this.pz });
+        if (this.paradeTrail.length > 64) {
+          this.paradeTrail.length = 64;
+        }
+      }
+    }
+    const activeParadeIds = this.getActiveParadeRigIds();
+
+    for (let idx = 0; idx < this.campSecuredRigs.length; idx++) {
+      const c = this.campSecuredRigs[idx];
+      if (c.foragerState !== 'resting') continue;
+
+      const paradeSlot = activeParadeIds.indexOf(c.id);
+      if (paradeSlot >= 0) {
+        c.rig.root.visible = true;
+        // Wiggling single-file QQ Parade follower trailing smoothly behind the Keeper!
+        const followDist = 1.9 + paradeSlot * 1.55;
+        const target = sampleParadeLineTarget(
+          this.paradeTrail,
+          followDist,
+          this.px,
+          this.pz,
+          this.playerYaw,
+        );
+        const dxToTarget = target.x - c.curX;
+        const dzToTarget = target.z - c.curZ;
+        const distToTarget = Math.hypot(dxToTarget, dzToTarget);
+        const moveAlpha = 1 - Math.exp(-(distToTarget > 6 ? 7.5 : 5.4) * dt);
+        c.curX += dxToTarget * moveAlpha;
+        c.curZ += dzToTarget * moveAlpha;
+        const floorY = Math.max(
+          walkableHeightAt(c.curX, c.curZ, this.layout.seedNumber),
+          WATER_LEVEL + 0.06,
+        );
+        c.curY = floorY + 0.08;
+
+        const desiredYaw =
+          distToTarget > 0.14
+            ? computeCreatureForwardYaw(dxToTarget, dzToTarget)
+            : computeCreatureForwardYaw(target.dx, target.dz);
+        c.curYaw = lerpAngle(c.curYaw, desiredYaw, 1 - Math.exp(-9.0 * dt));
+
+        const movingFactor = Math.min(1, distToTarget * 1.6);
+        c.phase += dt * (4.2 + movingFactor * 5.8);
+        const wiggleHop = Math.abs(Math.sin(c.phase)) * (0.09 + movingFactor * 0.14);
+        const wiggleSway = Math.sin(c.phase + paradeSlot * 1.1) * (0.06 + movingFactor * 0.14);
+
+        c.rig.root.position.set(c.curX, c.curY, c.curZ);
+        c.rig.root.rotation.set(0, c.curYaw, 0);
+        c.rig.bodyGroup.position.set(0, wiggleHop, 0);
+        c.rig.bodyGroup.rotation.set(movingFactor * 0.08, 0, wiggleSway);
+        c.rig.bodyGroup.scale.setScalar(c.rig.baseScale);
+        c.rig.headGroup.rotation.z = wiggleSway * 1.15;
+        if (c.rig.tail) {
+          c.rig.tail.rotation.y = Math.sin(c.phase * 1.4) * (0.35 + movingFactor * 0.3);
+        }
+        if (c.rig.haloMesh) c.rig.haloMesh.rotation.y += dt * 1.8;
+        c.rig.wings.forEach((w, wIdx) => {
+          const dir = wIdx === 0 ? 1 : -1;
+          w.rotation.z = dir * (0.28 + Math.sin(c.phase * 1.6) * (0.22 + movingFactor * 0.2));
+        });
+        c.rig.legs.forEach((leg, lIdx) => {
+          leg.rotation.x = Math.sin(c.phase * 1.8 + lIdx * Math.PI) * (0.18 + movingFactor * 0.48);
+        });
+        this.applyQQRigPersonality(c.rig, c.qq, dt, timeSec, c.phase * 0.4, 'happy_camp', distToTarget, 0, movingFactor, true);
+        this.animateDivineFinishRig(c.rig, timeSec, c.phase);
+        if (emitCampNow && (idx + this.frameCounter) % 3 === 0) {
+          this.emitSpeciesAmbientParticle(c.qq, c.curX, c.curY, c.curZ, false);
+        }
+        continue;
+      }
+
+      const dCampPlayer = Math.hypot(c.homeX - this.px, c.homeZ - this.pz);
+      // Distance-cull resting Sanctuary QQs when the Keeper is far across the valley (saves up to 16 full QQ rigs!)
+      const campVisible = this.partyActive || dCampPlayer <= this.perfBudget.qqCullRadius;
+      c.rig.root.visible = campVisible;
+      if (!campVisible) continue;
+
+      const relCampYaw =
+        Math.atan2(this.px - c.homeX, this.pz - c.homeZ) - c.rig.root.rotation.y + Math.PI;
+
+      const isMiniLead =
+        !this.partyActive &&
+        this.miniCelebrationTimer > 0 &&
+        this.miniCelebrationQQIds.includes(c.id);
+      const isMiniBouncer =
+        !this.partyActive && this.miniCelebrationTimer > 0 && !isMiniLead;
+
+      if (this.partyActive || isMiniLead) {
+        const activeBeat = this.partyActive ? partyBeat : miniBeat;
+        const move = getQQDanceMove(c.qq);
+        const pose = sampleDancePose(move.style, activeBeat * move.beatSpeed, idx * 0.65);
+        const baseScale = c.rig.baseScale;
+
+        const cosH = Math.cos(c.homeYaw);
+        const sinH = Math.sin(c.homeYaw);
+        const worldOffX = pose.offsetX * cosH + pose.offsetZ * sinH;
+        const worldOffZ = -pose.offsetX * sinH + pose.offsetZ * cosH;
+
+        c.rig.root.position.set(c.homeX + worldOffX, c.homeY + pose.offsetY, c.homeZ + worldOffZ);
+        c.rig.root.rotation.set(0, c.homeYaw + pose.rotY, 0);
+        c.rig.bodyGroup.position.set(0, 0, 0);
+        c.rig.bodyGroup.rotation.set(pose.rotX, 0, pose.rotZ);
+        c.rig.bodyGroup.scale.set(
+          baseScale * pose.scaleX,
+          baseScale * pose.scaleY,
+          baseScale * pose.scaleZ,
+        );
+        c.rig.headGroup.rotation.z = Math.sin(activeBeat * Math.PI * 2 + idx) * 0.22;
+        if (c.rig.tail) {
+          c.rig.tail.rotation.y = Math.sin(activeBeat * Math.PI * 4 + idx) * 0.55;
+        }
+        if (c.rig.haloMesh) {
+          c.rig.haloMesh.rotation.y += dt * 3.0;
+        }
+        c.rig.wings.forEach((w, wIdx) => {
+          const dir = wIdx === 0 ? 1 : -1;
+          w.rotation.z = dir * (0.28 + Math.sin(activeBeat * Math.PI * 4 + idx) * 0.34 * pose.flapAmp);
+        });
+        c.rig.legs.forEach((leg, lIdx) => {
+          leg.rotation.x = Math.sin(activeBeat * Math.PI * 4 + lIdx * Math.PI + idx) * 0.45;
+        });
+        this.applyQQRigPersonality(c.rig, c.qq, dt, timeSec, idx * 0.9, 'party_dance', dCampPlayer, relCampYaw, 0, true);
+        this.animateDivineFinishRig(c.rig, timeSec, idx * 0.9);
+      } else if (isMiniBouncer) {
+        // Nearby secured camp QQs bounce enthusiastically along to the 0.90x celebration rhythm!
+        const hop = Math.abs(Math.sin(miniBeat * Math.PI * 2 + idx * 0.7)) * 0.22;
+        const sway = Math.sin(miniBeat * Math.PI + idx * 0.5) * 0.14;
+        c.rig.root.position.set(c.homeX, c.homeY, c.homeZ);
+        c.rig.root.rotation.set(0, c.homeYaw + sway * 0.8, 0);
+        c.rig.bodyGroup.position.set(0, hop, 0);
+        c.rig.bodyGroup.rotation.set(0, 0, sway);
+        c.rig.bodyGroup.scale.setScalar(c.rig.baseScale);
+        c.rig.headGroup.rotation.z = sway * 1.1;
+        if (c.rig.tail) c.rig.tail.rotation.y = Math.sin(miniBeat * Math.PI * 4 + idx) * 0.45;
+        if (c.rig.haloMesh) c.rig.haloMesh.rotation.y += dt * 2.1;
+        c.rig.wings.forEach((w, wIdx) => {
+          const dir = wIdx === 0 ? 1 : -1;
+          w.rotation.z = dir * (0.28 + Math.sin(miniBeat * Math.PI * 4 + idx) * 0.28);
+        });
+        this.applyQQRigPersonality(c.rig, c.qq, dt, timeSec, idx * 0.8, 'party_dance', dCampPlayer, relCampYaw, 0, true);
+        this.animateDivineFinishRig(c.rig, timeSec, idx * 0.8);
+      } else {
+        c.phase += dt * 2.4;
+        // Smoothly bound back to Campfire Sanctuary spot if returning from a QQ Parade!
+        const distHome = Math.hypot(c.homeX - c.curX, c.homeZ - c.curZ);
+        if (distHome > 0.12) {
+          const retAlpha = 1 - Math.exp(-5.2 * dt);
+          c.curX += (c.homeX - c.curX) * retAlpha;
+          c.curZ += (c.homeZ - c.curZ) * retAlpha;
+          c.curY = walkableHeightAt(c.curX, c.curZ, this.layout.seedNumber) + 0.12;
+          c.curYaw = lerpAngle(c.curYaw, computeCreatureForwardYaw(c.homeX - c.curX, c.homeZ - c.curZ), 1 - Math.exp(-8 * dt));
+        } else {
+          c.curX = c.homeX;
+          c.curY = c.homeY;
+          c.curZ = c.homeZ;
+          c.curYaw = c.homeYaw;
+        }
+        const motion = this.applyQQRigPersonality(
+          c.rig,
+          c.qq,
+          dt,
+          timeSec,
+          c.phase * 0.35 + idx * 1.1,
+          'happy_camp',
+          dCampPlayer,
+          relCampYaw,
+          0,
+        );
+        c.rig.root.position.set(c.curX, c.curY, c.curZ);
+        c.rig.root.rotation.set(0, c.curYaw, 0);
+        c.rig.bodyGroup.position.set(0, Math.abs(Math.sin(c.phase)) * (distHome > 0.3 ? 0.16 : 0.07), 0);
+        c.rig.bodyGroup.rotation.set(0, 0, 0);
+        c.rig.bodyGroup.scale.setScalar(c.rig.baseScale);
+        c.rig.headGroup.rotation.z = motion.headTiltZ;
+        if (c.rig.tail) c.rig.tail.rotation.y = motion.tailWag;
+        if (c.rig.haloMesh) c.rig.haloMesh.rotation.y += dt * 1.2;
+        c.rig.wings.forEach((w, wIdx) => {
+          const dir = wIdx === 0 ? 1 : -1;
+          w.rotation.z = dir * (0.28 + Math.sin(timeSec * 4.8 + c.phase) * 0.16);
+        });
+        this.animateDivineFinishRig(c.rig, timeSec, c.phase);
+      }
+
+      if (emitCampNow && dCampPlayer < 26 && (idx + this.frameCounter) % Math.max(1, this.campSecuredRigs.length) === 0) {
+        this.emitSpeciesAmbientParticle(c.qq, c.rig.root.position.x, c.rig.root.position.y, c.rig.root.position.z, this.partyActive || isMiniLead);
+      }
+    }
+
+    // Animate dropped QQs hopping eagerly where they fell
+    for (const d of this.droppedQQRigs) {
+      d.phase += dt * 4.4;
+      d.rig.bodyGroup.position.y = Math.abs(Math.sin(d.phase)) * 0.16;
+      d.rig.headGroup.rotation.y = Math.sin(timeSec * 3.5 + d.phase) * 0.35;
+      if (d.rig.tail) d.rig.tail.rotation.y = Math.sin(timeSec * 6.0 + d.phase) * 0.4;
+      const dQQ = this.layout.qqs.find((q) => q.id === d.id);
+      if (dQQ) this.applyQQRigPersonality(d.rig, dQQ, dt, timeSec, d.phase, 'scramble_react', 4, 0, 0.5);
+      this.animateDivineFinishRig(d.rig, timeSec, d.phase);
+    }
+
+    // Animate jailed QQs peering through the Bandit Jail bars
+    for (const j of this.jailedQQRigs) {
+      j.phase += dt * 3.1;
+      j.rig.bodyGroup.position.y = Math.abs(Math.sin(j.phase)) * 0.09;
+      j.rig.headGroup.rotation.y = Math.sin(timeSec * 2.4 + j.phase) * 0.28;
+      if (j.rig.tail) j.rig.tail.rotation.y = Math.sin(timeSec * 4.8 + j.phase) * 0.3;
+      const jQQ = this.layout.qqs.find((q) => q.id === j.id);
+      if (jQQ) this.applyQQRigPersonality(j.rig, jQQ, dt, timeSec, j.phase, 'peeking_shy', 6, 0, 0);
+      this.animateDivineFinishRig(j.rig, timeSec, j.phase);
+    }
+
+    for (const rt of this.qqRuntimes) {
+      if (rt.collected) continue;
+
+      if (rt.reactTimer > 0) {
+        rt.reactTimer = Math.max(0, rt.reactTimer - dt);
+      }
+
+      // Animate hiding prop open/tilt/rustle smoothly
+      if (rt.propOpened && rt.openProgress < 1) {
+        rt.openProgress = Math.min(1, rt.openProgress + dt * 3.8);
+        const ease = 1 - Math.pow(1 - rt.openProgress, 3);
+        if (rt.def.hidePlacement === 'underneath') {
+          rt.propRig.interactivePart.position.y = rt.propRig.baseY + ease * 0.45;
+          rt.propRig.interactivePart.rotation.z = rt.propRig.baseRotZ + ease * 0.58;
+        }
+      }
+      if (rt.propRig.rustlePhase > 0) {
+        rt.propRig.rustlePhase = Math.max(0, rt.propRig.rustlePhase - dt * 2.8);
+        rt.propRig.interactivePart.rotation.x =
+          rt.propRig.baseRotX + Math.sin(rt.propRig.rustlePhase * 22) * 0.12 * rt.propRig.rustlePhase;
+      }
+
+      // True Sight beacon visibility
+      const isSeekerTarget = this.seekerTargetId === rt.def.id && this.rules.activeBuffs.seekerPulseSec > 0;
+      const showBeacon = trueSightOn || isSeekerTarget || rt.def.rarity === 'divine';
+      rt.qqRig.beaconBeam.visible = showBeacon;
+
+      // Distance & occlusion culling for wild QQs & their hiding props (huge draw-call savings on iPad/tablets!)
+      const dPlayer = Math.hypot(rt.def.qqPosition.x - this.px, rt.def.qqPosition.z - this.pz);
+      rt.propRig.root.visible = dPlayer <= this.perfBudget.propCullRadius;
+      // Let curled-up sleeping QQs beneath logs/mushrooms peek faintly when player is within 7m so their sleeping curl is discoverable!
+      const hiddenUnderProp =
+        !rt.revealed && rt.def.hidePlacement === 'underneath' && !rt.propOpened && dPlayer > 7.5;
+      const bodyVisible = !hiddenUnderProp && dPlayer <= this.perfBudget.qqCullRadius;
+      rt.qqRig.bodyGroup.visible = bodyVisible;
+      rt.qqRig.shadowDisc.visible = bodyVisible;
+      rt.qqRig.auraRing.visible = bodyVisible && rt.revealed;
+
+      // Harmony Call gently beckons high-perched QQs down to ground reach
+      if (rt.beckonedDown && rt.def.hidePlacement === 'on_top') {
+        const targetY = rt.def.propPosition.y + 0.32;
+        rt.qqRig.root.position.y = THREE.MathUtils.lerp(
+          rt.qqRig.root.position.y,
+          targetY,
+          1 - Math.exp(-3.6 * dt),
+        );
+        rt.def.qqPosition.y = rt.qqRig.root.position.y;
+      }
+
+      if (!bodyVisible) {
+        if (allowSpatialChirp && dPlayer < 24) {
+          rt.chirpCooldown -= dt;
+          if (rt.chirpCooldown <= 0) {
+            rt.chirpCooldown = 3.2 + Math.random() * 2.8;
+            this.audio.playSpatialQQChirp(
+              rt.def.qqPosition.x,
+              rt.def.qqPosition.y,
+              rt.def.qqPosition.z,
+              rt.def.rarity,
+            );
+          }
+        }
+        continue;
+      }
+
+      // Playful greeting hop when player walks close to a revealed QQ for the first time
+      if (rt.revealed && !rt.greetedOnce && dPlayer < 3.6) {
+        rt.greetedOnce = true;
+        rt.reactTimer = Math.max(rt.reactTimer, 0.85);
+      }
+
+      const behavior = resolveQQBehaviorMode({
+        revealed: rt.revealed,
+        hidePlacement: rt.def.hidePlacement,
+        reactTimer: rt.reactTimer,
+      });
+
+      const arch = rt.def.dna.archetype;
+      const isWyrm = arch === 'celestial_wyrm' || arch === 'divine_phoenix';
+      const isTurtle = arch === 'moss_turtle' || arch === 'qq_koala';
+      const isPuffer = arch === 'qq_puffer';
+      const isOctopus = arch === 'qq_octopus';
+      const isCroc = arch === 'qq_crocodile';
+
+      rt.hopPhase += dt * (isWyrm ? 2.2 : isPuffer || isOctopus ? 2.5 : isTurtle || isCroc ? 1.8 : 2.9);
+
+      const lookAngle =
+        Math.atan2(this.px - rt.def.qqPosition.x, this.pz - rt.def.qqPosition.z) -
+        rt.qqRig.root.rotation.y +
+        Math.PI;
+
+      const motion = this.applyQQRigPersonality(
+        rt.qqRig,
+        rt.def,
+        dt,
+        timeSec,
+        rt.hopPhase * 0.4,
+        behavior,
+        dPlayer,
+        lookAngle,
+        rt.reactTimer,
+      );
+
+      // Species-authentic vertical bobbing + sleeping curl + cautious peeking lean + scramble bounce
+      const baseHoverY =
+        behavior === 'sleeping_curled'
+          ? motion.bodyCurlDropY
+          : isWyrm
+            ? 0.14 + Math.sin(rt.hopPhase) * 0.14
+            : isPuffer || isOctopus
+              ? 0.14 + Math.sin(rt.hopPhase) * 0.11
+              : isTurtle || isCroc
+                ? Math.sin(rt.hopPhase) * 0.025
+                : Math.abs(Math.sin(rt.hopPhase)) * 0.09;
+
+      rt.qqRig.bodyGroup.position.set(
+        motion.peekLeanX,
+        baseHoverY + motion.scrambleHopY,
+        0,
+      );
+      rt.qqRig.bodyGroup.rotation.x = motion.bodyCurlPitch;
+      rt.qqRig.bodyGroup.rotation.z = motion.scrambleRollZ;
+
+      // Subtle curious head yaw tracking toward nearby player
+      if (dPlayer < 12.5 && behavior !== 'sleeping_curled' && !isPuffer) {
+        const clampedYaw = THREE.MathUtils.clamp(Math.sin(lookAngle) * 0.52, -0.52, 0.52);
+        rt.qqRig.headGroup.rotation.y = THREE.MathUtils.lerp(
+          rt.qqRig.headGroup.rotation.y,
+          clampedYaw,
+          1 - Math.exp(-5.5 * dt),
+        );
+      } else if (!isPuffer) {
+        rt.qqRig.headGroup.rotation.y =
+          behavior === 'sleeping_curled'
+            ? 0.22
+            : Math.sin(timeSec * 1.4 + rt.hopPhase) * 0.18;
+      }
+      rt.qqRig.headGroup.rotation.z = motion.headTiltZ;
+
+      if (rt.qqRig.haloMesh) {
+        rt.qqRig.haloMesh.rotation.y += dt * 1.35;
+      }
+      if (rt.qqRig.tail) {
+        rt.qqRig.tail.rotation.y = motion.tailWag;
+      }
+      rt.qqRig.wings.forEach((w, idx) => {
+        const dir = idx === 0 ? 1 : -1;
+        w.rotation.z =
+          dir * (0.24 + Math.sin(timeSec * (isPuffer ? 12.5 : 7.5) + rt.hopPhase) * (isPuffer ? 0.42 : 0.34));
+      });
+      rt.qqRig.legs.forEach((leg, idx) => {
+        if (!isTurtle && !isCroc && behavior !== 'sleeping_curled') {
+          leg.rotation.x =
+            Math.sin(rt.hopPhase + (idx % 2) * Math.PI) * (behavior === 'scramble_react' ? 0.34 : 0.13);
+        }
+      });
+      this.animateDivineFinishRig(rt.qqRig, timeSec, rt.hopPhase);
+
+      // Species-distinct mystical GPU particles (stardust for Cat, spores for Croc, bubbles for Puffer, droplets for Otter)
+      if (dPlayer < 24) {
+        const profile = selectQQParticleProfile(arch, rt.def.rarity, rt.def.dna.divineFinish);
+        rt.particleTimer -= dt;
+        if (rt.particleTimer <= 0) {
+          const boost = behavior === 'scramble_react' ? 0.5 : 1.0;
+          rt.particleTimer = profile.emitIntervalSec * perfIntervalMult * boost;
+          this.emitSpeciesAmbientParticle(
+            rt.def,
+            rt.qqRig.root.position.x + motion.peekLeanX,
+            rt.qqRig.root.position.y + baseHoverY,
+            rt.qqRig.root.position.z,
+            behavior === 'scramble_react',
+          );
+        }
+      }
+
+      // Proximity spatial 3D audio chirp so player can hunt QQs by ear!
+      if (allowSpatialChirp) {
+        if (!rt.revealed && rt.def.hidePlacement === 'behind' && dPlayer < 2.4) {
+          rt.revealed = true;
+          rt.reactTimer = 1.05;
+          this.audio.playSpatialQQChirp(
+            rt.def.qqPosition.x,
+            rt.def.qqPosition.y,
+            rt.def.qqPosition.z,
+            rt.def.rarity,
+          );
+        }
+
+        rt.chirpCooldown -= dt;
+        if (rt.chirpCooldown <= 0 && dPlayer < 24) {
+          rt.chirpCooldown = 3.2 + Math.random() * 2.8;
+          this.audio.playSpatialQQChirp(
+            rt.def.qqPosition.x,
+            rt.def.qqPosition.y,
+            rt.def.qqPosition.z,
+            rt.def.rarity,
+          );
+        }
+      }
+    }
+  }
+
+  private evaluateProximityPrompts(): void {
+    const ui = getUi(this.language);
+    let bestPrompt: ActivePrompt | null = null;
+    let bestDist = Infinity;
+
+    // 0. Highest priority: Reclaim a stolen QQ from the Bandit Thief!
+    if (this.thiefStolenQQ) {
+      const distThief = Math.hypot(this.thiefX - this.px, this.thiefZ - this.pz);
+      if (distThief < 4.8) {
+        bestDist = distThief;
+        bestPrompt = {
+          id: 'thief-reclaim',
+          actionLabel: ui.promptReclaim,
+          subjectLabel: ui.promptFromBandit(this.thiefStolenQQ.name),
+          kind: 'reclaim_thief',
+          rarity: this.thiefStolenQQ.rarity,
+          hint: ui.promptReclaimHint,
+        };
+      }
+    }
+
+    // 0b. Pick up any dropped stolen QQ right where it fell!
+    if (!bestPrompt && this.rules.droppedQQs.length > 0) {
+      for (const drop of this.rules.droppedQQs) {
+        const dDrop = Math.hypot(drop.x - this.px, drop.z - this.pz);
+        if (dDrop < 4.0 && dDrop < bestDist) {
+          const qq = this.layout.qqs.find((q) => q.id === drop.qqId);
+          if (qq) {
+            bestDist = dDrop;
+            bestPrompt = {
+              id: qq.id,
+              actionLabel: ui.promptPickUp,
+              subjectLabel: ui.promptDroppedQQ(qq.name),
+              kind: 'dropped_qq',
+              rarity: qq.rarity,
+              hint: ui.promptDroppedHint,
+            };
+          }
+        }
+      }
+    }
+
+    // 0c. Unlock the Bandit Jail gate to rescue ALL jailed QQs at once!
+    if (!bestPrompt && this.rules.jailedIds.length > 0) {
+      const dJail = Math.hypot(
+        this.layout.banditJail.x - this.px,
+        this.layout.banditJail.z - this.pz,
+      );
+      if (dJail < 5.2) {
+        bestDist = dJail;
+        bestPrompt = {
+          id: 'bandit-jail',
+          actionLabel: ui.promptUnlock,
+          subjectLabel: ui.promptBanditJail(this.rules.jailedIds.length),
+          kind: 'bandit_jail',
+          hint: ui.promptUnlockJailHint,
+        };
+      }
+    }
+
+    // 1. Check QQs & Hiding Props
+    if (!bestPrompt) {
+      for (const rt of this.qqRuntimes) {
+        if (rt.collected) continue;
+        const distProp = Math.hypot(rt.def.propPosition.x - this.px, rt.def.propPosition.z - this.pz);
+        const distQQ = Math.hypot(rt.def.qqPosition.x - this.px, rt.def.qqPosition.z - this.pz);
+        const dy = Math.abs(rt.def.qqPosition.y - this.py);
+
+        if (!rt.revealed && distProp < 4.2 && distProp < bestDist) {
+          bestDist = distProp;
+          const verb =
+            rt.def.hidePlacement === 'underneath'
+              ? ui.promptPeekUnder
+              : rt.def.hidePlacement === 'behind'
+                ? ui.promptLookBehind
+                : ui.promptCheckTop;
+          bestPrompt = {
+            id: rt.def.id,
+            actionLabel: verb,
+            subjectLabel: getLocalizedPropPromptName(rt.def.propKind, this.language),
+            kind: 'prop_hide',
+            hint: ui.promptHideHint,
+          };
+        } else if (
+          rt.revealed &&
+          distQQ < (rt.def.dna.archetype === 'qq_red_panda' ? 6.2 : 3.9) &&
+          distQQ < bestDist
+        ) {
+          const isRedPandaChallenge = rt.def.dna.archetype === 'qq_red_panda';
+          const reachable = isRedPandaChallenge
+            ? dy < 2.6
+            : rt.def.hidePlacement !== 'on_top' ||
+              dy < 1.85 ||
+              this.rules.activeBuffs.harmonyCallSec > 0;
+          if (reachable) {
+            bestDist = distQQ;
+            bestPrompt = {
+              id: rt.def.id,
+              actionLabel: ui.promptBefriend,
+              subjectLabel: rt.def.name,
+              kind: 'qq_collect',
+              rarity: rt.def.rarity,
+              hint: `${getLocalizedRarityLabel(rt.def.rarity, this.language)} · ${getLocalizedQQAbility(rt.def, this.language).name}`,
+            };
+          } else if (distProp < (isRedPandaChallenge ? 7.2 : 4.2) && distProp < bestDist) {
+            bestDist = distProp;
+            bestPrompt = {
+              id: rt.def.id,
+              actionLabel: isRedPandaChallenge ? ui.promptBounceUp : ui.promptJumpUp,
+              subjectLabel: isRedPandaChallenge
+                ? ui.promptRedPandaSummit
+                : rt.def.name,
+              kind: 'prop_hide',
+              rarity: rt.def.rarity,
+              hint: isRedPandaChallenge
+                ? ui.promptRedPandaHint
+                : ui.promptJumpHighHint,
+            };
+          }
+        }
+      }
+    }
+
+    // 1a. Pick up Wood/Stone dropped by an attacked foraging Divine QQ
+    if (!bestPrompt) {
+      for (const drop of this.droppedResources) {
+        const dDrop = Math.hypot(drop.x - this.px, drop.z - this.pz);
+        if (dDrop < 3.6 && dDrop < bestDist) {
+          bestDist = dDrop;
+          bestPrompt = {
+            id: drop.id,
+            actionLabel: ui.promptPickUp,
+            subjectLabel: drop.kind === 'wood' ? ui.promptDroppedWood : ui.promptDroppedStone,
+            kind: 'dropped_resource',
+            hint: drop.kind === 'wood' ? ui.promptWoodHint : ui.promptStoneHint,
+          };
+        }
+      }
+    }
+
+    // 1b. Gather Wood or Stone Resource Nodes (or excavate Bandit-buried mounds!)
+    if (!bestPrompt) {
+      for (const res of this.resourceRuntimes) {
+        if (res.collected) continue;
+        const dRes = Math.hypot(res.def.x - this.px, res.def.z - this.pz);
+        if (dRes < 3.5 && dRes < bestDist) {
+          bestDist = dRes;
+          bestPrompt = {
+            id: res.def.id,
+            actionLabel: res.buried ? ui.promptDigUp : ui.promptGather,
+            subjectLabel: res.buried
+              ? res.def.kind === 'wood'
+                ? ui.promptBuriedWood
+                : ui.promptBuriedStone
+              : res.def.kind === 'wood'
+                ? ui.promptWoodLogs
+                : ui.promptStoneCrystals,
+            kind: 'resource_node',
+            hint: res.def.kind === 'wood' ? ui.promptWoodHint : ui.promptStoneHint,
+          };
+        }
+      }
+    }
+
+    // 2. Check Ancient Narrative Waystones
+    if (!bestPrompt) {
+      for (const ws of this.waystoneGlyphs) {
+        if (ws.visited) continue;
+        const d = Math.hypot(ws.def.x - this.px, ws.def.z - this.pz);
+        if (d < 3.4 && d < bestDist) {
+          bestDist = d;
+          bestPrompt = {
+            id: ws.def.id,
+            actionLabel: ui.promptCommune,
+            subjectLabel: getLocalizedWaystoneName(ws.def.eventId, this.language),
+            kind: 'waystone',
+            hint: ui.promptWaystoneHint,
+          };
+        }
+      }
+    }
+
+    // 3. Check Central Sanctuary Campfire Safe Haven prompt
+    if (!bestPrompt) {
+      const fDist = Math.hypot(this.px, this.pz);
+      if (fDist < 6.4) {
+        const tier = getSanctuaryTier(this.rules.sanctuaryLevel);
+        const canUpgrade =
+          tier.upgradeStoneCost !== null && this.rules.stoneCount >= tier.upgradeStoneCost;
+        const needsFire = this.rules.fireFuel <= 0;
+        const openSlots = Math.max(0, this.rules.sanctuaryCapacity - this.rules.securedIds.length);
+        const canSecure = this.rules.carryingIds.length > 0 && openSlots > 0;
+        const canStoke = this.rules.fireFuel < 85 && this.rules.woodCount > 0;
+
+        if (canSecure) {
+          const toSecure = Math.min(this.rules.carryingIds.length, openSlots);
+          const leftover = this.rules.carryingIds.length - toSecure;
+          bestPrompt = {
+            id: 'sanctuary-campfire',
+            actionLabel: ui.promptSecureQQs(toSecure),
+            subjectLabel: ui.promptCampfire,
+            kind: 'campfire',
+            hint: leftover > 0 ? ui.promptCampfireFullHint(leftover) : ui.promptCampfireSafeHint,
+          };
+        } else if (needsFire) {
+          bestPrompt = {
+            id: 'sanctuary-campfire',
+            actionLabel: this.rules.woodCount > 0 ? ui.promptRelight : ui.promptFireOutGatherWood,
+            subjectLabel: ui.promptCampfire,
+            kind: 'campfire',
+            hint: this.rules.woodCount > 0 ? ui.promptRelightHint : ui.promptNeedWoodHint,
+          };
+        } else if (canUpgrade && tier.upgradeStoneCost !== null) {
+          bestPrompt = {
+            id: 'sanctuary-campfire',
+            actionLabel: ui.promptExpandRing(tier.upgradeStoneCost),
+            subjectLabel: ui.promptSanctuaryRing,
+            kind: 'campfire',
+            hint: ui.promptExpandHint(getSanctuaryTier(this.rules.sanctuaryLevel + 1).capacity),
+          };
+        } else if (canStoke || this.rules.hearts < this.rules.maxHearts) {
+          bestPrompt = {
+            id: 'sanctuary-campfire',
+            actionLabel: canStoke ? ui.promptStokeFire : ui.promptRestBy,
+            subjectLabel: ui.promptCampfire,
+            kind: 'campfire',
+            hint: canStoke ? ui.promptStokeHint : ui.promptRestHint,
+          };
+        }
+      }
+    }
+
+    // 3a. Check Hero Silver King Salmon splash-scoop capture along Crystal Creek (works wading, bank, or footbridge!)
+    if (
+      !bestPrompt &&
+      !this.windowPeekActive &&
+      !this.rules.hasSilverSalmon &&
+      !this.rules.otterFeastCompleted
+    ) {
+      const salmonPose = sampleSilverSalmonPose(this.layout.seedNumber, this.elapsedSec);
+      const sd = Math.hypot(salmonPose.x - this.px, salmonPose.z - this.pz);
+      if (sd <= 5.4) {
+        bestPrompt = {
+          id: 'silver-king-salmon',
+          actionLabel: ui.promptCatch,
+          subjectLabel: ui.promptSilverSalmon,
+          kind: 'silver_salmon',
+          rarity: 'rare',
+          hint: ui.promptSalmonHint,
+        };
+      }
+    }
+
+    // 3b. Check collectible specialty wildflowers (Moonpetal Lily & Sunbell Blossom)
+    if (!bestPrompt && !this.windowPeekActive) {
+      for (const wf of this.wildflowerRuntimes) {
+        if (wf.collected) continue;
+        const wd = Math.hypot(wf.x - this.px, wf.z - this.pz);
+        if (wd <= 3.0) {
+          bestPrompt = {
+            id: wf.id,
+            actionLabel: ui.promptPick,
+            subjectLabel: getLocalizedWildflowerName(wf.kind, this.language),
+            kind: 'wildflower',
+            hint: ui.promptWildflowerHint,
+          };
+          break;
+        }
+      }
+    }
+
+    // 3b-ii. Check Chef Pippin's Penguin Ice Cream Kiosk counter in Frostglen Snowfields
+    if (!bestPrompt && !this.windowPeekActive && this.frostglenRig) {
+      const sp = this.frostglenRig.kioskServePoint;
+      const kd = Math.hypot(sp.x - this.px, sp.z - this.pz);
+      if (kd <= 3.8) {
+        const ready = this.penguinKioskCooldown <= 0;
+        bestPrompt = {
+          id: 'frostglen-penguin-kiosk',
+          actionLabel: ready ? ui.promptOrderScoop : ui.promptChillingBatch,
+          subjectLabel: ui.promptPenguinKiosk,
+          kind: 'penguin_kiosk',
+          hint: ready
+            ? ui.promptPenguinReadyHint
+            : ui.promptPenguinWaitHint(Math.ceil(this.penguinKioskCooldown)),
+        };
+      }
+    }
+
+    // 3c. Check interactive Woodland Field Shrines (Supply Hearth, Whispering Chime Arch, Healing Spring)
+    if (!bestPrompt && !this.windowPeekActive) {
+      let bestShrineDist = 4.65;
+      for (const sh of this.fieldShrines) {
+        const sd = Math.hypot(sh.x - this.px, sh.z - this.pz);
+        if (sd < bestShrineDist) {
+          bestShrineDist = sd;
+          const localizedShrine = getLocalizedFieldShrine(sh.kind, this.language);
+          const ready = sh.cooldownRemaining <= 0;
+          bestPrompt = {
+            id: sh.id,
+            actionLabel: ready ? localizedShrine.actionLabel : ui.promptRecharging,
+            subjectLabel: localizedShrine.name,
+            kind: 'field_shrine',
+            hint: ready
+              ? localizedShrine.readyHint
+              : ui.promptShrineWaitHint(Math.ceil(sh.cooldownRemaining)),
+          };
+        }
+      }
+    }
+
+    // 4. Visible-Interior Cottage Picture Window Peek prompts (Otter Family + 3 Riverside Request Cottages)
+    const activePeek = this.getActivePeekCottage();
+    if (activePeek) {
+      const isOtterCottage = activePeek.id === 'otter_family';
+      const copy = getLocalizedCottageCopy(activePeek.id, this.language);
+      const quest = getCottageQuest(activePeek.id);
+      const completed = isOtterCottage
+        ? this.rules.otterFeastCompleted
+        : this.rules.completedCottageQuests.includes(activePeek.id);
+      const ready = isOtterCottage
+        ? this.rules.hasSilverSalmon && !this.rules.otterFeastCompleted
+        : quest
+          ? isCottageQuestReady(quest, {
+              collectedWildflowers: this.rules.collectedWildflowers,
+              collectedIds: this.rules.collectedIds,
+              allQQs: this.layout.qqs,
+              completedCottageQuests: this.rules.completedCottageQuests,
+            })
+          : false;
+      bestPrompt = {
+        id: `cottage-peek-active:${activePeek.id}`,
+        actionLabel: ui.promptStepBack,
+        subjectLabel: copy.cottageName,
+        kind: 'cottage_window',
+        hint:
+          isOtterCottage && ready
+            ? ui.cottageOtterReadyHint
+            : isOtterCottage && completed
+              ? ui.cottageOtterDoneHint
+              : ready && quest
+                ? ui.cottageActiveReadyHint(copy.readyActionLabel)
+                : completed
+                  ? ui.cottageActiveDoneHint
+                  : ui.promptPeekStepHint,
+      };
+    } else if (!bestPrompt) {
+      const nearCottage = this.findNearbyWindowCottage();
+      if (nearCottage) {
+        const isOtterCottage = nearCottage.id === 'otter_family';
+        const copy = getLocalizedCottageCopy(nearCottage.id, this.language);
+        const quest = getCottageQuest(nearCottage.id);
+        const completed = isOtterCottage
+          ? this.rules.otterFeastCompleted
+          : this.rules.completedCottageQuests.includes(nearCottage.id);
+        const ready = isOtterCottage
+          ? this.rules.hasSilverSalmon && !this.rules.otterFeastCompleted
+          : quest
+            ? isCottageQuestReady(quest, {
+                collectedWildflowers: this.rules.collectedWildflowers,
+                collectedIds: this.rules.collectedIds,
+                allQQs: this.layout.qqs,
+                completedCottageQuests: this.rules.completedCottageQuests,
+              })
+            : false;
+        const rewardName = quest ? getLocalizedArtDecoName(quest.rewardId, this.language) : 'Art Deco';
+        bestPrompt = {
+          id: `cottage-window:${nearCottage.id}`,
+          actionLabel: ui.promptPeekWindow,
+          subjectLabel: copy.cottageName,
+          kind: 'cottage_window',
+          hint: isOtterCottage
+            ? completed
+              ? copy.otterDonePrompt
+              : ready
+                ? copy.otterReadyPrompt
+                : copy.otterWaitingPrompt
+            : !quest
+              ? ui.promptPeekWindowHint
+              : completed
+                ? ui.cottageNearDoneHint(rewardName)
+                : ready
+                  ? ui.cottageNearReadyHint(copy.readyActionLabel, rewardName)
+                  : ui.cottageNearAskHint(copy.requestPrompt),
+        };
+      }
+    }
+
+    const prevKey = this.activePrompt
+      ? `${this.activePrompt.id}:${this.activePrompt.kind}:${this.activePrompt.actionLabel}:${this.activePrompt.subjectLabel}:${this.activePrompt.hint ?? ''}`
+      : '';
+    const nextKey = bestPrompt
+      ? `${bestPrompt.id}:${bestPrompt.kind}:${bestPrompt.actionLabel}:${bestPrompt.subjectLabel}:${bestPrompt.hint ?? ''}`
+      : '';
+    if (prevKey !== nextKey) {
+      this.activePrompt = bestPrompt;
+      this.hudDirty = true;
+    }
+  }
+
+  private updateBurstParticles(dt: number): void {
+    let dirty = false;
+    for (let i = 0; i < this.MAX_BURST; i++) {
+      const p = this.burstPool[i];
+      if (!p.active) continue;
+      dirty = true;
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        p.active = false;
+        _mat4.makeScale(0, 0, 0);
+        this.burstMesh.setMatrixAt(i, _mat4);
+        continue;
+      }
+      p.vy -= 2.8 * dt;
+      p.px += p.vx * dt;
+      p.py += p.vy * dt;
+      p.pz += p.vz * dt;
+      const life = 1 - p.age / p.maxAge;
+      const s = p.size * life;
+      _euler.set(p.age * 4, p.age * 3, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(s, s, s);
+      _mat4.compose(_v2.set(p.px, p.py, p.pz), _quat, _scale);
+      this.burstMesh.setMatrixAt(i, _mat4);
+      this.burstMesh.setColorAt(i, _color.setRGB(p.r, p.g, p.b));
+    }
+    if (dirty) {
+      this.burstMesh.instanceMatrix.needsUpdate = true;
+      if (this.burstMesh.instanceColor) this.burstMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private updateGameplayCamera(dt: number): void {
+    // Cozy Window Peek Mode: glide camera cleanly right outside the active cottage glass!
+    const peekCottage = this.getActivePeekCottage();
+    if (peekCottage) {
+      const geom = peekCottage.windowGeom;
+      const followT = 1 - Math.exp(-15.0 * dt);
+      this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, geom.peekCamPos.x, followT);
+      this.camera.position.y = THREE.MathUtils.lerp(this.camera.position.y, geom.peekCamPos.y, followT);
+      this.camera.position.z = THREE.MathUtils.lerp(this.camera.position.z, geom.peekCamPos.z, followT);
+
+      const targetFov = 48;
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-12 * dt));
+        this.camera.updateProjectionMatrix();
+      }
+
+      // Compute gently panned look target inside the dining room
+      const baseDx = geom.tableTarget.x - geom.peekCamPos.x;
+      const baseDy = geom.tableTarget.y - geom.peekCamPos.y;
+      const baseDz = geom.tableTarget.z - geom.peekCamPos.z;
+      const cosY = Math.cos(this.peekYawOffset);
+      const sinY = Math.sin(this.peekYawOffset);
+      const rotDx = baseDx * cosY + baseDz * sinY;
+      const rotDz = -baseDx * sinY + baseDz * cosY;
+      const horizDist = Math.hypot(rotDx, rotDz);
+      _v3.set(
+        geom.peekCamPos.x + rotDx,
+        geom.peekCamPos.y + baseDy + Math.sin(this.peekPitchOffset) * horizDist,
+        geom.peekCamPos.z + rotDz,
+      );
+      this.camera.lookAt(_v3);
+      return;
+    }
+
+    const horizDist = Math.cos(this.camPitch) * this.camDist;
+    const vertOffset = Math.sin(this.camPitch) * this.camDist + 1.85;
+
+    let desiredX = this.px + Math.sin(this.camYaw) * horizDist;
+    let desiredZ = this.pz + Math.cos(this.camYaw) * horizDist;
+    let desiredY = this.py + vertOffset;
+
+    // Terrain & bridge clearance so camera never dips below hills or bridge planks
+    const camGround = walkableHeightAt(desiredX, desiredZ, this.layout.seedNumber) + 1.15;
+    if (desiredY < camGround) desiredY = camGround;
+
+    // Decaying trauma^2 camera shake
+    const shakeAmt = this.trauma * this.trauma * 0.45;
+    if (shakeAmt > 0.001) {
+      desiredX += (Math.random() - 0.5) * shakeAmt;
+      desiredY += (Math.random() - 0.5) * shakeAmt;
+      desiredZ += (Math.random() - 0.5) * shakeAmt;
+    }
+
+    const followT = 1 - Math.exp(-10 * dt);
+    this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, desiredX, followT);
+    this.camera.position.y = THREE.MathUtils.lerp(this.camera.position.y, desiredY, followT);
+    this.camera.position.z = THREE.MathUtils.lerp(this.camera.position.z, desiredZ, followT);
+
+    // Subtle FOV kick while Swift Paws or sprinting
+    const targetFov = this.rules.activeBuffs.swiftPawsSec > 0 ? 63 : 56;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-6 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+
+    _v3.set(this.px, this.py + 1.35, this.pz);
+    this.camera.lookAt(_v3);
+  }
+
+  private pushHudSnapshot(force: boolean, nowMs = performance.now()): void {
+    if (!force && !this.hudDirty && nowMs - this.lastHudPushMs < this.perfBudget.hudPushIntervalMs) {
+      return;
+    }
+    this.lastHudPushMs = nowMs;
+    this.hudDirty = false;
+
+    // Expire ephemeral banners automatically
+    if (this.recentCapture && nowMs - this.recentCapture.timestamp > 4200) {
+      this.recentCapture = null;
+    }
+    if (this.statusBanner && nowMs - this.statusBanner.timestamp > 3400) {
+      this.statusBanner = null;
+    }
+
+    const zone = getZoneAt(this.px, this.pz);
+    const blips: MinimapBlip[] = [
+      { x: 0, z: 0, kind: 'campfire' },
+      { x: this.layout.banditJail.x, z: this.layout.banditJail.z, kind: 'bandit_jail' },
+      { x: RAINBOW_WATERFALL_COVE_COORDS.x, z: RAINBOW_WATERFALL_COVE_COORDS.z, kind: 'waterfall_cove' },
+      { x: GIANT_MUSHROOM_GROVE_COORDS.x, z: GIANT_MUSHROOM_GROVE_COORDS.z, kind: 'mushroom_landmark' },
+      { x: FROSTGLEN_KIOSK_COORDS.x, z: FROSTGLEN_KIOSK_COORDS.z, kind: 'frostglen_kiosk' },
+    ];
+    for (const c of this.visibleCottages) {
+      blips.push({
+        x: c.transform.x,
+        z: c.transform.z,
+        kind: c.id === 'otter_family' ? 'otter_cottage' : 'riverside_cottage',
+        completed: this.rules.completedCottageQuests.includes(c.id),
+      });
+    }
+    for (const wf of this.wildflowerRuntimes) {
+      if (wf.collected) continue;
+      blips.push({
+        x: wf.x,
+        z: wf.z,
+        kind: 'wildflower',
+        colorHex: WILDFLOWER_META[wf.kind].colorHex,
+      });
+    }
+    if (!this.rules.hasSilverSalmon && !this.rules.otterFeastCompleted) {
+      const sp = sampleSilverSalmonPose(this.layout.seedNumber, this.elapsedSec);
+      blips.push({
+        x: sp.x,
+        z: sp.z,
+        kind: 'silver_salmon',
+        colorHex: '#ff7fa0',
+      });
+    }
+
+    // Show dropped stolen QQs prominently on the minimap
+    for (const drop of this.rules.droppedQQs) {
+      const qq = this.layout.qqs.find((q) => q.id === drop.qqId);
+      blips.push({
+        x: drop.x,
+        z: drop.z,
+        kind: 'dropped_qq',
+        rarity: qq?.rarity,
+      });
+    }
+
+    // Show dropped Wood/Stone left behind when Bandit attacks a Divine QQ
+    for (const dropRes of this.droppedResources) {
+      blips.push({
+        x: dropRes.x,
+        z: dropRes.z,
+        kind: 'dropped_resource',
+      });
+    }
+
+    // Show foraging Divine QQs gliding outside the Sanctuary
+    const divineForagers: DivineForagerStatus[] = [];
+    for (const c of this.campSecuredRigs) {
+      if (!c.qq.divinePassive) continue;
+      divineForagers.push({
+        qqId: c.id,
+        name: c.qq.name,
+        passiveKind: c.qq.divinePassive.kind,
+        passiveName: c.qq.divinePassive.name,
+        state: c.foragerState,
+        cooldownRemaining: Math.ceil(c.passiveCooldown),
+        cooldownTotal: c.qq.divinePassive.cooldownSec,
+        carrying: c.carryingKind !== null,
+      });
+      if (c.foragerState !== 'resting') {
+        blips.push({
+          x: c.curX,
+          z: c.curZ,
+          kind: 'divine_forager',
+          rarity: 'divine',
+        });
+      }
+    }
+
+    // Show Bandit Thief QQ on minimap (stealth-hidden while crouched in 'hiding' unless very close or True Sight is active!)
+    const thiefDist = Math.hypot(this.thiefX - this.px, this.thiefZ - this.pz);
+    const thiefHiddenInCover =
+      this.thiefState === 'hiding' &&
+      thiefDist > 11 &&
+      this.rules.activeBuffs.trueSightSec <= 0;
+    const thiefActive =
+      this.thiefState === 'stalking' ||
+      this.thiefState === 'fleeing' ||
+      this.thiefState === 'hunting_divine' ||
+      this.thiefState === 'raiding_sanctuary' ||
+      this.thiefState === 'retrieving_drop' ||
+      this.thiefState === 'stunned';
+    if (!thiefHiddenInCover && (thiefActive || thiefDist < 45)) {
+      blips.push({
+        x: this.thiefX,
+        z: this.thiefZ,
+        kind: 'thief',
+        rarity: this.thiefStolenQQ?.rarity,
+      });
+    }
+
+    for (const ws of this.waystoneGlyphs) {
+      if (!ws.visited) {
+        blips.push({ x: ws.def.x, z: ws.def.z, kind: 'waystone' });
+      }
+    }
+    for (const rt of this.qqRuntimes) {
+      if (rt.collected) continue;
+      if (
+        (this.seekerTargetId === rt.def.id && this.rules.activeBuffs.seekerPulseSec > 0) ||
+        this.rules.activeBuffs.trueSightSec > 0
+      ) {
+        blips.push({
+          x: rt.def.qqPosition.x,
+          z: rt.def.qqPosition.z,
+          kind: 'seeker_target',
+          rarity: rt.def.rarity,
+        });
+      } else if (rt.revealed) {
+        blips.push({
+          x: rt.def.qqPosition.x,
+          z: rt.def.qqPosition.z,
+          kind: 'revealed_qq',
+          rarity: rt.def.rarity,
+        });
+      }
+    }
+
+    if (this.coopRole !== 'solo' && this.coopPeerConnected && this.remotePlayerRig?.root.visible) {
+      blips.push({
+        x: this.remotePose.x,
+        z: this.remotePose.z,
+        kind: 'coop_partner',
+        colorHex: this.coopRole === 'host' ? '#38bdf8' : '#fbbf24',
+      });
+    }
+
+    const slotDurations: [number, number, number] = [0, 0, 0];
+    this.rules.equippedSlots.forEach((id, idx) => {
+      if (id) {
+        const qq = this.layout.qqs.find((q) => q.id === id);
+        if (qq) slotDurations[idx] = qq.ability.cooldownSec;
+      }
+    });
+
+    const thiefStatus: ThiefStatus | null =
+      !thiefHiddenInCover && (thiefActive || thiefDist < 36)
+        ? {
+            state: this.thiefState,
+            distanceMeters: Math.max(1, Math.round(thiefDist)),
+            stolenQQId: this.thiefStolenQQ?.id ?? null,
+            stolenQQName: this.thiefStolenQQ?.name ?? null,
+            stolenQQRarity: this.thiefStolenQQ?.rarity ?? null,
+            stunRemainingSec: this.thiefState === 'stunned' ? Math.max(0, this.thiefStateTimer) : 0,
+          }
+        : null;
+
+    const tier = getSanctuaryTier(this.rules.sanctuaryLevel);
+    const buriedResourceCount = this.resourceRuntimes.filter((r) => !r.collected && r.buried).length;
+
+    this.onSnapshot({
+      phase: this.phase,
+      seed: this.layout.seed,
+      timeOfDay: this.timeOfDay,
+      hearts: this.rules.hearts,
+      maxHearts: this.rules.maxHearts,
+      stamina: Math.round(this.stamina),
+      score: this.rules.score,
+      elapsedSec: this.elapsedSec,
+      zone,
+      zoneLabel: getLocalizedZoneLabel(zone, this.language),
+      playerX: this.px,
+      playerZ: this.pz,
+      playerYaw: this.playerYaw,
+      collectedIds: [...this.rules.collectedIds],
+      carryingIds: [...this.rules.carryingIds],
+      securedIds: [...this.rules.securedIds],
+      jailedIds: [...this.rules.jailedIds],
+      droppedQQs: this.rules.droppedQQs.map((d) => ({ ...d })),
+      woodCount: this.rules.woodCount,
+      stoneCount: this.rules.stoneCount,
+      fireFuel: this.rules.fireFuel,
+      maxFireFuel: MAX_FIRE_FUEL,
+      sanctuaryLevel: this.rules.sanctuaryLevel,
+      sanctuaryCapacity: this.rules.sanctuaryCapacity,
+      nextUpgradeStoneCost: tier.upgradeStoneCost,
+      fireLit: this.rules.fireFuel > 0,
+      inSafeHaven: isInsideSafeHaven(this.px, this.pz),
+      thiefStatus,
+      buriedResourceCount,
+      divineForagers,
+      revealedIds: this.qqRuntimes.filter((r) => r.revealed && !r.collected).map((r) => r.def.id),
+      totalQQs: this.layout.qqs.length,
+      equippedSlots: [...this.rules.equippedSlots],
+      slotCooldowns: [...this.rules.slotCooldowns],
+      slotDurations,
+      activeBuffs: { ...this.rules.activeBuffs },
+      resonance: { ...this.rules.resonance },
+      proximitySignal: this.computeProximitySignal(),
+      prompt: this.activePrompt,
+      recentCapture: this.recentCapture,
+      statusBanner: this.statusBanner,
+      minimapBlips: blips,
+      muted: this.audio.isMuted(),
+      musicEnabled: this.audio.isMusicEnabled(),
+      activeNarrative: this.activeNarrative,
+      unlockedRiddleIds: [...this.rules.unlockedRiddleIds],
+      collectedWildflowers: [...this.rules.collectedWildflowers],
+      hasSilverSalmon: this.rules.hasSilverSalmon,
+      otterFeastCompleted: this.rules.otterFeastCompleted,
+      paradeWhistleUnlocked: this.rules.paradeWhistleUnlocked,
+      paradeActive: this.rules.paradeActive,
+      paradeCount: this.getActiveParadeRigIds().length,
+      completedCottageQuests: [...this.rules.completedCottageQuests],
+      installedArtDecoIds: [...this.rules.installedArtDecoIds],
+      activePeekCottage: (() => {
+        const c = this.getActivePeekCottage();
+        if (!c) return null;
+        const copy = getLocalizedCottageCopy(c.id, this.language);
+        const ui = getUi(this.language);
+        if (c.id === 'otter_family') {
+          const completed = this.rules.otterFeastCompleted;
+          const ready = this.rules.hasSilverSalmon && !completed;
+          const snap: ActivePeekCottageHud = {
+            cottageId: c.id,
+            cottageName: copy.cottageName,
+            residentName: copy.residentName,
+            residentSubtitle: completed ? copy.otterDonePrompt : copy.residentSubtitle,
+            requestPrompt: completed
+              ? copy.otterDonePrompt
+              : ready
+                ? copy.otterReadyPrompt
+                : copy.otterWaitingPrompt,
+            requestReady: ready,
+            requestCompleted: completed,
+            readyActionLabel: ready ? copy.readyActionLabel : null,
+            rewardName: ui.paradeWhistleReward,
+          };
+          return snap;
+        }
+        const q = getCottageQuest(c.id);
+        const completed = this.rules.completedCottageQuests.includes(c.id);
+        const ready = q
+          ? isCottageQuestReady(q, {
+              collectedWildflowers: this.rules.collectedWildflowers,
+              collectedIds: this.rules.collectedIds,
+              allQQs: this.layout.qqs,
+              completedCottageQuests: this.rules.completedCottageQuests,
+            })
+          : false;
+        const snap: ActivePeekCottageHud = {
+          cottageId: c.id,
+          cottageName: copy.cottageName,
+          residentName: copy.residentName,
+          residentSubtitle: copy.residentSubtitle,
+          requestPrompt: q ? copy.requestPrompt : null,
+          requestReady: ready,
+          requestCompleted: completed,
+          readyActionLabel: q ? copy.readyActionLabel : null,
+          rewardName: q ? getLocalizedArtDecoName(q.rewardId, this.language) : null,
+        };
+        return snap;
+      })(),
+      partyActive: this.partyActive,
+      partySpotlight: (() => {
+        if (!this.partyActive || this.campSecuredRigs.length === 0) return null;
+        const activeRig = this.campSecuredRigs[this.partySpotlightIndex % this.campSecuredRigs.length];
+        if (!activeRig) return null;
+        return {
+          qqName: activeRig.qq.name,
+          danceLabel: getLocalizedDanceLabel(
+            getQQDanceMove(activeRig.qq).style,
+            activeRig.qq.dna.archetype,
+            this.language,
+          ),
+        };
+      })(),
+      miniCelebration: (() => {
+        if (this.partyActive || this.miniCelebrationTimer <= 0 || !this.miniCelebrationLeadId) {
+          return null;
+        }
+        const leadQQ = this.layout.qqs.find((q) => q.id === this.miniCelebrationLeadId);
+        if (!leadQQ) return null;
+        return {
+          qqName: leadQQ.name,
+          danceLabel: getLocalizedDanceLabel(
+            getQQDanceMove(leadQQ).style,
+            leadQQ.dna.archetype,
+            this.language,
+          ),
+          remainingSec: this.miniCelebrationTimer,
+        };
+      })(),
+      coop: {
+        role: this.coopRole,
+        roomCode: this.coopRoomCode,
+        status: this.coopStatus,
+        peerConnected: this.coopPeerConnected,
+        error: this.coopError,
+      },
+      endRun: this.endRun,
+    });
+  }
+
+  private computeProximitySignal(): ProximitySignal | null {
+    let closest: ActiveQQRuntime | null = null;
+    let closestDist = Infinity;
+    for (const rt of this.qqRuntimes) {
+      if (rt.collected) continue;
+      const d = Math.hypot(rt.def.qqPosition.x - this.px, rt.def.qqPosition.z - this.pz);
+      if (d < closestDist) {
+        closestDist = d;
+        closest = rt;
+      }
+    }
+    if (!closest || closestDist > 19) return null;
+
+    const intensity: ProximitySignal['intensity'] =
+      closestDist <= 6 ? 'close' : closestDist <= 12 ? 'warm' : 'faint';
+    const ui = getUi(this.language);
+    const propWord = getLocalizedPropLabel(closest.def.propKind, this.language);
+    const hideCue =
+      closest.def.hidePlacement === 'underneath'
+        ? ui.proximityUnderHint(propWord)
+        : closest.def.hidePlacement === 'behind'
+          ? ui.proximityBehindHint(propWord)
+          : ui.proximityTopHint(propWord);
+
+    return {
+      intensity,
+      distanceMeters: Math.max(1, Math.round(closestDist)),
+      hint: closest.revealed ? ui.proximityReadyHint(closest.def.name) : hideCue,
+      rarity: closest.def.rarity,
+    };
+  }
+
+  // ============================================================================
+  // Optional 2-Player Room-Code Co-op (Host-Authoritative via PeerJS WebRTC)
+  // ============================================================================
+
+  public hostCoopRoom(): void {
+    this.coopNet.close();
+    this.coopPreviewMode = false;
+    this.coopRole = 'host';
+    this.coopStatus = 'connecting';
+    this.coopRoomCode = null;
+    this.coopPeerConnected = false;
+    this.coopError = null;
+    this.coopSeq = 0;
+    this.coopLastAppliedSeq = -1;
+
+    this.ensureCoopRigsMounted();
+    this.pushHudSnapshot(true);
+
+    this.coopNet.setCallbacks({
+      onRoomReady: (code) => {
+        this.coopRoomCode = code;
+        this.coopStatus = 'hosting_waiting';
+        this.coopError = null;
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      },
+      onPeerConnected: () => {
+        this.coopPeerConnected = true;
+        this.coopStatus = 'connected';
+        this.coopError = null;
+        this.ensureCoopRigsMounted();
+        if (this.remotePlayerRig) {
+          const rx = this.px + 1.9;
+          const rz = this.pz + 0.25;
+          const ry = walkableHeightAt(rx, rz, this.layout.seedNumber);
+          this.remotePose = { x: rx, y: ry, z: rz, yaw: this.playerYaw, speed: 0, jumping: false };
+          this.remoteTargetPose = { ...this.remotePose };
+          this.remotePlayerRig.root.position.set(rx, ry, rz);
+          this.remotePlayerRig.root.rotation.y = this.playerYaw;
+          this.remotePlayerRig.root.visible = true;
+        }
+        this.coopNet.send({
+          type: 'coop:welcome',
+          seed: this.layout.seed,
+          timeOfDay: this.timeOfDay,
+          snapshot: this.buildCoopWorldSnapshot(),
+        });
+        this.audio.playAbilityCast();
+        this.setStatusBanner(getUi(this.language).bannerP2Joined, 'azure');
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      },
+      onMessage: (msg) => this.handleHostCoopMessage(msg),
+      onPeerDisconnected: () => {
+        if (this.coopRole !== 'host') return;
+        this.coopPeerConnected = false;
+        this.coopStatus = 'hosting_waiting';
+        if (this.remotePlayerRig) {
+          this.remotePlayerRig.root.visible = false;
+        }
+        this.setStatusBanner(getUi(this.language).bannerP2Disconnected, 'azure');
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      },
+      onError: (message) => {
+        this.coopStatus = 'error';
+        this.coopError = message;
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      },
+    });
+
+    this.coopNet.hostRoom();
+  }
+
+  public startHostedCoopGame(): void {
+    if (this.coopRole !== 'host') return;
+    this.ensureCoopRigsMounted();
+    this.startGame();
+    if (this.coopPeerConnected) {
+      this.broadcastCoopSnapshotNow();
+    }
+  }
+
+  public joinCoopRoom(rawCode: string): void {
+    const normalized = normalizeRoomCode(rawCode);
+    this.coopNet.close();
+    this.coopPreviewMode = false;
+    this.coopRole = 'guest';
+    this.coopStatus = 'connecting';
+    this.coopRoomCode = normalized || null;
+    this.coopPeerConnected = false;
+    this.coopError = null;
+    this.coopLastAppliedSeq = -1;
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+
+    this.coopNet.setCallbacks({
+      onPeerConnected: () => {
+        this.coopPeerConnected = true;
+        this.coopStatus = 'connected';
+        this.coopError = null;
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      },
+      onMessage: (msg) => this.handleGuestCoopMessage(msg),
+      onPeerDisconnected: () => {
+        if (this.coopRole !== 'guest') return;
+        this.coopPeerConnected = false;
+        this.coopStatus = 'host_disconnected';
+        this.clearTransientInputs();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      },
+      onError: (message) => {
+        this.coopStatus = 'error';
+        this.coopError = message;
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+      },
+    });
+
+    this.coopNet.joinRoom(normalized);
+  }
+
+  public cancelCoopSetup(): void {
+    this.coopNet.close();
+    this.coopPreviewMode = false;
+    this.coopRole = 'solo';
+    this.coopStatus = 'idle';
+    this.coopRoomCode = null;
+    this.coopPeerConnected = false;
+    this.coopError = null;
+    this.coopLastAppliedSeq = -1;
+    this.guestThiefTarget = null;
+    this.guestDivineTargets.clear();
+    if (this.remotePlayerRig) {
+      this.worldGroup.remove(this.remotePlayerRig.root);
+      this.remotePlayerRig = null;
+    }
+    this.playerRig.badgeSprite.visible = false;
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public leaveCoopToTitle(): void {
+    this.returnToTitle();
+  }
+
+  /**
+   * Local preview helper for deterministic visual verification of P1 + P2 Co-op visuals,
+   * badges, minimap partner blip, and Grand Sanctuary Party without external WebRTC servers.
+   */
+  public enableCoopPreviewDebug(role: 'host' | 'guest' = 'host', roomCode = 'KRTW'): void {
+    this.coopNet.close();
+    this.coopPreviewMode = true;
+    this.coopRole = role;
+    this.coopRoomCode = normalizeRoomCode(roomCode) || 'KRTW';
+    this.coopStatus = 'connected';
+    this.coopPeerConnected = true;
+    this.coopError = null;
+    this.buildWorld(this.layout.seed);
+    this.startGame();
+    if (this.remotePlayerRig) {
+      const rx = role === 'host' ? this.px + 1.85 : this.px - 1.85;
+      const rz = this.pz + 0.15;
+      const ry = walkableHeightAt(rx, rz, this.layout.seedNumber);
+      this.remotePose = { x: rx, y: ry, z: rz, yaw: this.playerYaw, speed: 0, jumping: false };
+      this.remoteTargetPose = { ...this.remotePose };
+      this.remotePlayerRig.root.position.set(rx, ry, rz);
+      this.remotePlayerRig.root.rotation.y = this.playerYaw;
+      this.remotePlayerRig.root.visible = true;
+    }
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public triggerHostDisconnectDebug(): void {
+    this.coopRole = 'guest';
+    this.coopRoomCode = this.coopRoomCode ?? 'KRTW';
+    this.coopPeerConnected = false;
+    this.coopStatus = 'host_disconnected';
+    this.clearTransientInputs();
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  private ensureCoopRigsMounted(): void {
+    if (this.coopRole === 'solo') return;
+    this.playerRig.badgeSprite.visible = true;
+    if (!this.remotePlayerRig) {
+      const remoteVariant = this.coopRole === 'guest' ? 'p1' : 'p2';
+      this.remotePlayerRig = buildPlayerRig(this.mats, remoteVariant, true);
+      const rx = this.px + 1.9;
+      const rz = this.pz + 0.25;
+      const ry = walkableHeightAt(rx, rz, this.layout.seedNumber);
+      this.remotePose = { x: rx, y: ry, z: rz, yaw: this.playerYaw, speed: 0, jumping: false };
+      this.remoteTargetPose = { ...this.remotePose };
+      this.remotePlayerRig.root.position.set(rx, ry, rz);
+      this.remotePlayerRig.root.rotation.y = this.playerYaw;
+      this.remotePlayerRig.root.visible = this.coopPeerConnected;
+      this.worldGroup.add(this.remotePlayerRig.root);
+    } else {
+      this.remotePlayerRig.root.visible = this.coopPeerConnected;
+    }
+  }
+
+  private sendCoopIntent(intent: CoopIntent): void {
+    if (this.coopRole !== 'guest' || !this.coopPeerConnected) return;
+    this.coopNet.send({ type: 'coop:intent', intent });
+  }
+
+  private broadcastCoopEvent(event: CoopEvent): void {
+    if (this.coopRole !== 'host' || !this.coopPeerConnected || this.coopPreviewMode) return;
+    this.coopNet.send({ type: 'coop:event', event });
+  }
+
+  private broadcastCoopSnapshotNow(): void {
+    if (this.coopRole !== 'host' || !this.coopPeerConnected || this.coopPreviewMode) return;
+    this.coopNet.send({ type: 'coop:state', snapshot: this.buildCoopWorldSnapshot() });
+  }
+
+  private buildCoopWorldSnapshot(): CoopWorldSnapshot {
+    const activeRig =
+      this.partyActive && this.campSecuredRigs.length > 0
+        ? this.campSecuredRigs[this.partySpotlightIndex % this.campSecuredRigs.length]
+        : null;
+    const partySpotlight = activeRig
+      ? {
+          qqName: activeRig.qq.name,
+          danceLabel: getLocalizedDanceLabel(
+            getQQDanceMove(activeRig.qq).style,
+            activeRig.qq.dna.archetype,
+            this.language,
+          ),
+        }
+      : null;
+
+    return {
+      seq: ++this.coopSeq,
+      elapsedSec: this.elapsedSec,
+      timeOfDay: this.timeOfDay,
+      p1: {
+        x: this.px,
+        y: this.py,
+        z: this.pz,
+        yaw: this.playerYaw,
+        speed: Math.hypot(this.vx, this.vz),
+        jumping: !this.grounded,
+      },
+      p2: this.coopPeerConnected ? { ...this.remotePose } : null,
+      thief: {
+        x: this.thiefX,
+        y: this.thiefRig.root.position.y,
+        z: this.thiefZ,
+        yaw: this.thiefYaw,
+        state: this.thiefState,
+        stolenQQId: this.thiefStolenQQ?.id ?? null,
+        stunRemainingSec: this.thiefState === 'stunned' ? Math.max(0, this.thiefStateTimer) : 0,
+        isHiding: this.thiefState === 'hiding',
+      },
+      rules: {
+        ...this.rules,
+        collectedIds: [...this.rules.collectedIds],
+        carryingIds: [...this.rules.carryingIds],
+        securedIds: [...this.rules.securedIds],
+        jailedIds: [...this.rules.jailedIds],
+        droppedQQs: this.rules.droppedQQs.map((d) => ({ ...d })),
+        revealedIds: [...this.rules.revealedIds],
+        equippedSlots: [...this.rules.equippedSlots],
+        slotCooldowns: [...this.rules.slotCooldowns],
+        activeBuffs: { ...this.rules.activeBuffs },
+        resonance: { ...this.rules.resonance },
+        unlockedRiddleIds: [...this.rules.unlockedRiddleIds],
+        triggeredEvents: [...this.rules.triggeredEvents],
+        chosenChoices: [...this.rules.chosenChoices],
+        collectedWildflowers: [...this.rules.collectedWildflowers],
+        completedCottageQuests: [...this.rules.completedCottageQuests],
+        installedArtDecoIds: [...this.rules.installedArtDecoIds],
+      },
+      openedPropIds: this.qqRuntimes.filter((r) => r.propOpened).map((r) => r.def.id),
+      revealedQQIds: this.qqRuntimes.filter((r) => r.revealed && !r.collected).map((r) => r.def.id),
+      beckonedQQIds: [],
+      resources: this.resourceRuntimes.map((r) => ({
+        id: r.def.id,
+        collected: r.collected,
+        buried: r.buried,
+      })),
+      droppedResources: this.droppedResources.map((d) => ({
+        id: d.id,
+        kind: d.kind,
+        x: d.x,
+        y: d.y,
+        z: d.z,
+      })),
+      divines: this.campSecuredRigs
+        .filter((c) => Boolean(c.qq.divinePassive))
+        .map((c) => ({
+          qqId: c.id,
+          state: c.foragerState,
+          x: c.curX,
+          y: c.curY,
+          z: c.curZ,
+          yaw: c.curYaw,
+          carrying: c.carryingKind !== null,
+          cooldownRemaining: c.passiveCooldown,
+          cooldownTotal: c.qq.divinePassive?.cooldownSec ?? 30,
+        })),
+      fieldShrineCooldowns: this.fieldShrines.map((s) => Math.ceil(s.cooldownRemaining)),
+      partyActive: this.partyActive,
+      partySpotlight,
+    };
+  }
+
+  private handleHostCoopMessage(msg: CoopMessage): void {
+    if (this.coopRole !== 'host') return;
+    if (msg.type === 'coop:guest_pose') {
+      this.remoteTargetPose = { ...msg.pose };
+      if (this.remotePlayerRig) {
+        this.remotePlayerRig.root.visible = true;
+      }
+      return;
+    }
+    if (msg.type === 'coop:intent') {
+      this.handleGuestIntent(msg.intent);
+    }
+  }
+
+  private handleGuestIntent(intent: CoopIntent): void {
+    if (this.coopRole !== 'host' || this.phase !== 'playing') return;
+
+    switch (intent.kind) {
+      case 'stokeFire': {
+        this.performStokeCampfire(isInsideSafeHaven(this.remotePose.x, this.remotePose.z));
+        return;
+      }
+      case 'upgradeSanctuary': {
+        this.performUpgradeSanctuary(isInsideSafeHaven(this.remotePose.x, this.remotePose.z));
+        return;
+      }
+      case 'depositCampfire': {
+        if (isInsideSafeHaven(this.remotePose.x, this.remotePose.z)) {
+          this.secureAtCampfire(false);
+          this.broadcastCoopSnapshotNow();
+        }
+        return;
+      }
+      case 'useCompanionAbility': {
+        this.activateSlot(intent.slotIndex);
+        return;
+      }
+      case 'equipSlot': {
+        this.equipQQ(intent.qqId, intent.slotIndex);
+        return;
+      }
+      case 'cottageInteract': {
+        this.performFulfillCottageQuest(intent.cottageId as CottageId);
+        return;
+      }
+      case 'launchFireworks': {
+        this.launchPartyFireworks(false);
+        return;
+      }
+      case 'encoreDance': {
+        this.triggerEncoreDance(false);
+        return;
+      }
+      case 'mushroomBounce': {
+        this.triggerMushroomBounceEffect(intent.mushroomId, false);
+        return;
+      }
+      case 'toggleParadeWhistle': {
+        this.performToggleParadeWhistle('Player 2');
+        return;
+      }
+      case 'liftProp': {
+        const rt = this.qqRuntimes.find((q) => q.def.id === intent.qqId);
+        if (!rt || rt.collected) return;
+        const dist = Math.hypot(
+          rt.def.propPosition.x - this.remotePose.x,
+          rt.def.propPosition.z - this.remotePose.z,
+        );
+        if (dist > 6.5) return;
+        rt.propOpened = true;
+        rt.revealed = true;
+        rt.propRig.rustlePhase = 1.0;
+        rt.qqRig.bodyGroup.visible = true;
+        rt.qqRig.auraRing.visible = true;
+        rt.qqRig.shadowDisc.visible = true;
+        this.audio.playPropRustle();
+        this.spawnBurst(
+          rt.def.propPosition.x,
+          rt.def.propPosition.y + 0.9,
+          rt.def.propPosition.z,
+          new THREE.Color(rt.def.dna.accentColor).getHex(),
+          14,
+          3.4,
+          0.75,
+          0.95,
+        );
+        const msg = getUi(this.language).bannerP2Uncovered(rt.def.name);
+        this.setStatusBanner(msg, 'emerald');
+        this.broadcastCoopEvent({ kind: 'banner', text: msg, tone: 'emerald' });
+        this.broadcastCoopEvent({ kind: 'sfx', sound: 'prop' });
+        this.broadcastCoopSnapshotNow();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+        return;
+      }
+      case 'befriendQQ': {
+        const rt = this.qqRuntimes.find((q) => q.def.id === intent.qqId);
+        if (!rt || rt.collected) return;
+        const dist = Math.hypot(
+          rt.def.qqPosition.x - this.remotePose.x,
+          rt.def.qqPosition.z - this.remotePose.z,
+        );
+        if (dist > 6.5) return;
+        if (
+          rt.def.dna.archetype === 'qq_red_panda' &&
+          Math.abs(rt.def.qqPosition.y - this.remotePose.y) > 3.6
+        ) {
+          return;
+        }
+        this.collectQQ(rt);
+        this.broadcastCoopEvent({ kind: 'capture', qqId: rt.def.id });
+        this.broadcastCoopEvent({ kind: 'sfx', sound: 'collect' });
+        this.broadcastCoopSnapshotNow();
+        return;
+      }
+      case 'interact': {
+        this.handleGuestProximityInteract(intent.x, intent.y, intent.z);
+        return;
+      }
+    }
+  }
+
+  private handleGuestProximityInteract(gx: number, gy: number, gz: number): void {
+    // 1. Reclaim stolen QQ directly from Bandit
+    if (this.thiefStolenQQ && Math.hypot(this.thiefX - gx, this.thiefZ - gz) < 4.5) {
+      const recovered = this.thiefStolenQQ;
+      this.reclaimFromThief();
+      this.broadcastCoopEvent({
+        kind: 'banner',
+        text: getUi(this.language).bannerP2Reclaimed(recovered.name),
+        tone: 'emerald',
+      });
+      this.broadcastCoopEvent({ kind: 'sfx', sound: 'rescue' });
+      this.broadcastCoopSnapshotNow();
+      return;
+    }
+
+    // 2. Pick up dropped stolen QQ
+    for (const drop of this.rules.droppedQQs) {
+      if (Math.hypot(drop.x - gx, drop.z - gz) < 4.2) {
+        const qq = this.layout.qqs.find((q) => q.id === drop.qqId);
+        if (qq) {
+          this.rules = pickupDroppedQQ(this.rules, qq);
+          this.syncDroppedQQs();
+          this.syncCompanionFollower();
+          this.audio.playCaptureFanfare(qq.rarity);
+          const msg = getUi(this.language).bannerP2PickedDroppedQQ(qq.name);
+          this.setStatusBanner(msg, 'emerald');
+          this.broadcastCoopEvent({ kind: 'banner', text: msg, tone: 'emerald' });
+          this.broadcastCoopEvent({ kind: 'sfx', sound: 'rescue' });
+          this.broadcastCoopSnapshotNow();
+          this.hudDirty = true;
+          this.pushHudSnapshot(true);
+          return;
+        }
+      }
+    }
+
+    // 3. Unlock Bandit Jail
+    if (
+      this.rules.jailedIds.length > 0 &&
+      Math.hypot(this.layout.banditJail.x - gx, this.layout.banditJail.z - gz) < 5.5
+    ) {
+      const res = rescueAllJailedQQs(this.rules, this.layout.qqs);
+      if (res.rescuedQQs.length > 0) {
+        this.rules = res.state;
+        this.jailGateOpenTimer = 4.2;
+        this.syncJailedQQs();
+        this.syncCompanionFollower();
+        this.audio.playCaptureFanfare('legendary');
+        const msg = getUi(this.language).bannerP2RescuedJail(res.rescuedQQs.length);
+        this.setStatusBanner(msg, 'emerald');
+        this.broadcastCoopEvent({ kind: 'banner', text: msg, tone: 'emerald' });
+        this.broadcastCoopEvent({ kind: 'sfx', sound: 'rescue' });
+        this.broadcastCoopSnapshotNow();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+        return;
+      }
+    }
+
+    // 4. Recover dropped Wood / Stone
+    for (let i = 0; i < this.droppedResources.length; i++) {
+      const drop = this.droppedResources[i];
+      if (Math.hypot(drop.x - gx, drop.z - gz) < 4.2) {
+        this.worldGroup.remove(drop.root);
+        this.droppedResources.splice(i, 1);
+        this.rules = collectResourceInState(this.rules, drop.kind, 1);
+        this.audio.playPropRustle();
+        const ui = getUi(this.language);
+        const msg = ui.bannerP2RecoveredRes(
+          drop.kind === 'wood' ? ui.woodShort : ui.stoneShort,
+          drop.kind === 'wood' ? this.rules.woodCount : this.rules.stoneCount,
+        );
+        this.setStatusBanner(msg, drop.kind === 'wood' ? 'gold' : 'azure');
+        this.broadcastCoopEvent({ kind: 'banner', text: msg, tone: drop.kind === 'wood' ? 'gold' : 'azure' });
+        this.broadcastCoopEvent({ kind: 'sfx', sound: 'resource' });
+        this.broadcastCoopSnapshotNow();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+        return;
+      }
+    }
+
+    // 5. Gather Wood / Stone node
+    for (const node of this.resourceRuntimes) {
+      if (node.collected) continue;
+      if (Math.hypot(node.def.x - gx, node.def.z - gz) < 4.2) {
+        const wasBuried = node.buried;
+        node.collected = true;
+        node.buried = false;
+        node.intactGroup.visible = true;
+        node.buriedMound.visible = false;
+        node.respawnTimer = node.def.kind === 'wood' ? 95 : 125;
+        node.root.visible = false;
+        this.rules = collectResourceInState(this.rules, node.def.kind, 1);
+        this.audio.playPropRustle();
+        this.spawnBurst(
+          node.def.x,
+          node.def.y + 0.6,
+          node.def.z,
+          node.def.kind === 'wood' ? 0xf59e0b : 0x93c5fd,
+          12,
+          3.2,
+          0.75,
+          0.95,
+        );
+        const ui = getUi(this.language);
+        const msg = ui.bannerP2GatheredRes(
+          node.def.kind === 'wood' ? ui.woodShort : ui.stoneShort,
+          wasBuried,
+          node.def.kind === 'wood' ? this.rules.woodCount : this.rules.stoneCount,
+        );
+        this.setStatusBanner(msg, node.def.kind === 'wood' ? 'gold' : 'azure');
+        this.broadcastCoopEvent({ kind: 'banner', text: msg, tone: node.def.kind === 'wood' ? 'gold' : 'azure' });
+        this.broadcastCoopEvent({ kind: 'sfx', sound: 'resource' });
+        this.broadcastCoopSnapshotNow();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+        return;
+      }
+    }
+
+    // 6. Pick Specialty Wildflower
+    for (const wf of this.wildflowerRuntimes) {
+      if (wf.collected) continue;
+      if (Math.hypot(wf.x - gx, wf.z - gz) < 4.5) {
+        wf.collected = true;
+        wf.rig.root.visible = false;
+        if (!this.rules.collectedWildflowers.includes(wf.kind)) {
+          this.rules = {
+            ...this.rules,
+            collectedWildflowers: [...this.rules.collectedWildflowers, wf.kind],
+            score: this.rules.score + 50,
+          };
+        }
+        this.audio.playAbilityCast();
+        const msg = getUi(this.language).bannerP2PickedFlower(
+          getLocalizedWildflowerName(wf.kind, this.language),
+        );
+        this.setStatusBanner(msg, wf.kind === 'moonpetal_lily' ? 'azure' : 'gold');
+        this.broadcastCoopEvent({
+          kind: 'banner',
+          text: msg,
+          tone: wf.kind === 'moonpetal_lily' ? 'azure' : 'gold',
+        });
+        this.broadcastCoopEvent({ kind: 'sfx', sound: 'cottage' });
+        this.broadcastCoopSnapshotNow();
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+        return;
+      }
+    }
+
+    // 6a. Scoop Silver King Salmon along Crystal Creek
+    if (!this.rules.hasSilverSalmon && !this.rules.otterFeastCompleted) {
+      const sp = sampleSilverSalmonPose(this.layout.seedNumber, this.elapsedSec);
+      if (Math.hypot(sp.x - gx, sp.z - gz) < 5.6) {
+        if (this.performCatchSilverSalmon('Player 2')) {
+          return;
+        }
+      }
+    }
+
+    // 6b. Activate nearby Woodland Field Shrine (Supply Hearth, Chime Arch, Healing Spring)
+    for (const sh of this.fieldShrines) {
+      if (sh.cooldownRemaining > 0) continue;
+      if (Math.hypot(sh.x - gx, sh.z - gz) < 5.2) {
+        if (this.activateFieldShrine(sh, 'Player 2')) {
+          return;
+        }
+      }
+    }
+
+    // 7. Fallback Campfire deposit if within Safe Haven
+    if (isInsideSafeHaven(gx, gz) && Math.abs(gy) < 12) {
+      this.secureAtCampfire(false);
+      this.broadcastCoopSnapshotNow();
+    }
+  }
+
+  private handleGuestCoopMessage(msg: CoopMessage): void {
+    if (this.coopRole !== 'guest') return;
+    if (msg.type === 'coop:welcome') {
+      this.coopPeerConnected = true;
+      this.coopStatus = 'connected';
+      this.coopLastAppliedSeq = -1;
+      this.buildWorld(msg.seed);
+      this.setTimeOfDay(msg.timeOfDay);
+      this.applyCoopWorldSnapshot(msg.snapshot, true);
+      this.startGame();
+      this.setStatusBanner(getUi(this.language).bannerJoinedRoom(this.coopRoomCode ?? ''), 'azure');
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return;
+    }
+    if (msg.type === 'coop:state') {
+      this.applyCoopWorldSnapshot(msg.snapshot, false);
+      return;
+    }
+    if (msg.type === 'coop:event') {
+      this.handleGuestCoopEvent(msg.event);
+    }
+  }
+
+  private handleGuestCoopEvent(event: CoopEvent): void {
+    switch (event.kind) {
+      case 'banner':
+        this.setStatusBanner(event.text, event.tone);
+        this.hudDirty = true;
+        this.pushHudSnapshot(true);
+        break;
+      case 'capture': {
+        const qq = this.layout.qqs.find((q) => q.id === event.qqId);
+        if (qq) {
+          this.recentCapture = { qq, timestamp: performance.now() };
+          this.audio.playCaptureFanfare(qq.rarity);
+          this.hudDirty = true;
+          this.pushHudSnapshot(true);
+        }
+        break;
+      }
+      case 'party_start':
+        if (!this.partyActive) {
+          this.startSanctuaryParty();
+        }
+        break;
+      case 'fireworks':
+        this.launchPartyFireworks(true);
+        break;
+      case 'encore_dance':
+        this.triggerEncoreDance(true);
+        break;
+      case 'mini_celebration':
+        this.startMiniCelebration(event.qqIds, event.leadQQId, true);
+        break;
+      case 'mushroom_bounce':
+        this.triggerMushroomBounceEffect(event.mushroomId, true);
+        break;
+      case 'sfx':
+        if (event.sound === 'stoke') this.audio.playHeal();
+        else if (event.sound === 'resource' || event.sound === 'prop') this.audio.playPropRustle();
+        else if (event.sound === 'stun') this.audio.playAbilityCast();
+        else if (event.sound === 'bounce') this.audio.playMushroomBounce();
+        else if (event.sound === 'celebrate') this.audio.playMiniCelebrationChime();
+        else if (event.sound === 'splash') this.audio.playWaterSplash();
+        else if (event.sound === 'whistle') this.audio.playParadeWhistle(this.rules.paradeActive);
+        else if (event.sound === 'upgrade' || event.sound === 'cottage' || event.sound === 'rescue') {
+          this.audio.playCaptureFanfare('legendary');
+        } else if (event.sound === 'steal') this.audio.playDamage();
+        break;
+    }
+  }
+
+  private applyCoopWorldSnapshot(snapshot: CoopWorldSnapshot, snapImmediately: boolean): void {
+    if (snapshot.seq <= this.coopLastAppliedSeq && !snapImmediately) return;
+    this.coopLastAppliedSeq = snapshot.seq;
+
+    if (this.timeOfDay !== snapshot.timeOfDay) {
+      this.setTimeOfDay(snapshot.timeOfDay);
+    }
+    this.elapsedSec = snapshot.elapsedSec;
+
+    // Update Host (P1) remote rig target pose
+    this.remoteTargetPose = { ...snapshot.p1 };
+    if (snapImmediately) {
+      this.remotePose = { ...snapshot.p1 };
+      if (this.remotePlayerRig) {
+        this.remotePlayerRig.root.position.set(snapshot.p1.x, snapshot.p1.y, snapshot.p1.z);
+        this.remotePlayerRig.root.rotation.y = snapshot.p1.yaw;
+        this.remotePlayerRig.root.visible = true;
+      }
+    }
+
+    const prevSecuredKey = this.rules.securedIds.join(',');
+    const prevDroppedKey = this.rules.droppedQQs.map((d) => d.qqId).join(',');
+    const prevJailedKey = this.rules.jailedIds.join(',');
+    const prevDecoKey = this.rules.installedArtDecoIds.join(',');
+    const prevLevel = this.rules.sanctuaryLevel;
+    const prevSlot0 = this.rules.equippedSlots[0];
+
+    this.rules = {
+      ...snapshot.rules,
+      collectedIds: [...snapshot.rules.collectedIds],
+      carryingIds: [...snapshot.rules.carryingIds],
+      securedIds: [...snapshot.rules.securedIds],
+      jailedIds: [...snapshot.rules.jailedIds],
+      droppedQQs: snapshot.rules.droppedQQs.map((d) => ({ ...d })),
+      revealedIds: [...snapshot.rules.revealedIds],
+      equippedSlots: [...snapshot.rules.equippedSlots],
+      slotCooldowns: [...snapshot.rules.slotCooldowns],
+      activeBuffs: { ...snapshot.rules.activeBuffs },
+      resonance: { ...snapshot.rules.resonance },
+      unlockedRiddleIds: [...snapshot.rules.unlockedRiddleIds],
+      triggeredEvents: [...snapshot.rules.triggeredEvents],
+      chosenChoices: [...snapshot.rules.chosenChoices],
+      collectedWildflowers: [...snapshot.rules.collectedWildflowers],
+      completedCottageQuests: [...snapshot.rules.completedCottageQuests],
+      installedArtDecoIds: [...snapshot.rules.installedArtDecoIds],
+    };
+
+    // Sync wild QQs
+    const collectedSet = new Set(this.rules.collectedIds);
+    const openedSet = new Set(snapshot.openedPropIds);
+    const revealedSet = new Set(snapshot.revealedQQIds);
+    for (const rt of this.qqRuntimes) {
+      const isCol = collectedSet.has(rt.def.id);
+      rt.collected = isCol;
+      rt.qqRig.root.visible = !isCol;
+      if (openedSet.has(rt.def.id)) rt.propOpened = true;
+      if (revealedSet.has(rt.def.id) || rt.propOpened) {
+        rt.revealed = true;
+        if (!isCol) {
+          rt.qqRig.bodyGroup.visible = true;
+          rt.qqRig.auraRing.visible = true;
+          rt.qqRig.shadowDisc.visible = true;
+        }
+      }
+    }
+
+    // Sync resource nodes (collected & buried states)
+    const resMap = new Map(snapshot.resources.map((r) => [r.id, r]));
+    for (const node of this.resourceRuntimes) {
+      const s = resMap.get(node.def.id);
+      if (!s) continue;
+      node.collected = s.collected;
+      node.buried = s.buried;
+      node.root.visible = !s.collected;
+      node.intactGroup.visible = !s.buried;
+      node.buriedMound.visible = s.buried;
+    }
+
+    // Sync dropped Wood/Stone visuals
+    const curDropIds = this.droppedResources.map((d) => d.id).join(',');
+    const nextDropIds = snapshot.droppedResources.map((d) => d.id).join(',');
+    if (curDropIds !== nextDropIds) {
+      for (const old of this.droppedResources) {
+        this.worldGroup.remove(old.root);
+      }
+      this.droppedResources = [];
+      for (const d of snapshot.droppedResources) {
+        this.spawnDroppedResource(d.kind, d.x, d.z);
+        const created = this.droppedResources[this.droppedResources.length - 1];
+        if (created) created.id = d.id;
+      }
+    }
+
+    // Sync wildflowers
+    const wfSet = new Set(this.rules.collectedWildflowers);
+    const completedSet = new Set(this.rules.completedCottageQuests);
+    for (const wf of this.wildflowerRuntimes) {
+      const usedOrHeld =
+        wfSet.has(wf.kind) ||
+        (wf.kind === 'moonpetal_lily' && completedSet.has('puffer_apothecary')) ||
+        (wf.kind === 'sunbell_blossom' && completedSet.has('cat_conservatory'));
+      wf.collected = usedOrHeld;
+      wf.rig.root.visible = !usedOrHeld;
+    }
+
+    // Sync Woodland Field Shrine charge/recharge states
+    if (snapshot.fieldShrineCooldowns) {
+      for (let i = 0; i < this.fieldShrines.length && i < snapshot.fieldShrineCooldowns.length; i++) {
+        const sh = this.fieldShrines[i];
+        const nextCd = Math.max(0, snapshot.fieldShrineCooldowns[i] ?? 0);
+        const justUsed = sh.cooldownRemaining <= 0 && nextCd > 0;
+        sh.cooldownRemaining = nextCd;
+        sh.rig.setCharged(nextCd <= 0);
+        if (justUsed) sh.ringBoost = 1.0;
+      }
+    }
+
+    // Sync Sanctuary upgrades, Art Deco, Otter Salmon Feast, Secured/Dropped/Jailed QQs
+    if (this.otterCottageRig && this.otterCottageRig.feastServed !== this.rules.otterFeastCompleted) {
+      this.otterCottageRig.setSalmonFeastServed(this.rules.otterFeastCompleted);
+      if (this.rules.otterFeastCompleted) {
+        const otterC = this.visibleCottages.find((c) => c.id === 'otter_family');
+        if (otterC) otterC.celebrateTimer = 7.0;
+      }
+    }
+    if (prevLevel !== this.rules.sanctuaryLevel || snapImmediately) {
+      this.syncSanctuaryUpgradePillars();
+    }
+    if (prevDecoKey !== this.rules.installedArtDecoIds.join(',') || snapImmediately) {
+      this.sanctuaryArtDecoRig?.setInstalled(this.rules.installedArtDecoIds);
+    }
+    if (prevDroppedKey !== this.rules.droppedQQs.map((d) => d.qqId).join(',') || snapImmediately) {
+      this.syncDroppedQQs();
+    }
+    if (prevJailedKey !== this.rules.jailedIds.join(',') || snapImmediately) {
+      this.syncJailedQQs();
+    }
+    if (prevSecuredKey !== this.rules.securedIds.join(',') || snapImmediately) {
+      this.syncCampfireSecuredQQs();
+    }
+    if (prevSlot0 !== this.rules.equippedSlots[0] || snapImmediately) {
+      this.syncCompanionFollower();
+    }
+
+    // Sync Bandit state & target position for smooth lerping
+    this.thiefState = snapshot.thief.state;
+    this.thiefStateTimer = snapshot.thief.stunRemainingSec;
+    this.thiefStolenQQ = snapshot.thief.stolenQQId
+      ? this.layout.qqs.find((q) => q.id === snapshot.thief.stolenQQId) ?? null
+      : null;
+    this.thiefRig.stolenOrb.visible = Boolean(this.thiefStolenQQ);
+    this.guestThiefTarget = {
+      x: snapshot.thief.x,
+      y: snapshot.thief.y,
+      z: snapshot.thief.z,
+      yaw: snapshot.thief.yaw,
+    };
+    if (snapImmediately) {
+      this.thiefX = snapshot.thief.x;
+      this.thiefZ = snapshot.thief.z;
+      this.thiefYaw = snapshot.thief.yaw;
+      this.thiefRig.root.position.set(snapshot.thief.x, snapshot.thief.y, snapshot.thief.z);
+      this.thiefRig.root.rotation.y = snapshot.thief.yaw;
+    }
+
+    // Sync Divine forager target poses
+    for (const d of snapshot.divines) {
+      this.guestDivineTargets.set(d.qqId, { x: d.x, y: d.y, z: d.z, yaw: d.yaw });
+      const rigEntry = this.campSecuredRigs.find((c) => c.id === d.qqId);
+      if (rigEntry) {
+        rigEntry.foragerState = d.state;
+        rigEntry.passiveCooldown = d.cooldownRemaining;
+        const kind: ResourceKind =
+          rigEntry.qq.divinePassive?.kind === 'gather_stone' ? 'stone' : 'wood';
+        if (d.carrying && !rigEntry.carriedMesh) {
+          rigEntry.carryingKind = kind;
+          rigEntry.carriedMesh = buildCarriedResourceVisual(kind, this.mats);
+          rigEntry.carriedMesh.position.set(0, -0.32, -0.22);
+          rigEntry.rig.bodyGroup.add(rigEntry.carriedMesh);
+        } else if (!d.carrying && rigEntry.carriedMesh) {
+          rigEntry.carryingKind = null;
+          rigEntry.rig.bodyGroup.remove(rigEntry.carriedMesh);
+          rigEntry.carriedMesh = null;
+        }
+      }
+    }
+
+    // Trigger Grand Sanctuary Party simultaneously on Guest if Host started it
+    if (snapshot.partyActive && !this.partyActive) {
+      this.startSanctuaryParty();
+    }
+
+    this.hudDirty = true;
+  }
+
+  private interpolateGuestWorldEntities(dt: number, timeSec: number): void {
+    const alpha = 1 - Math.exp(-14 * dt);
+
+    // Smoothly interpolate Bandit rig from Host snapshot
+    if (this.guestThiefTarget) {
+      this.thiefX = THREE.MathUtils.lerp(this.thiefX, this.guestThiefTarget.x, alpha);
+      this.thiefZ = THREE.MathUtils.lerp(this.thiefZ, this.guestThiefTarget.z, alpha);
+      const nextY = THREE.MathUtils.lerp(this.thiefRig.root.position.y, this.guestThiefTarget.y, alpha);
+      this.thiefYaw = lerpAngleShortest(this.thiefYaw, this.guestThiefTarget.yaw, alpha);
+      this.thiefRig.root.position.set(this.thiefX, nextY, this.thiefZ);
+      this.thiefRig.root.rotation.y = this.thiefYaw;
+      this.thiefRig.bodyGroup.scale.y = this.thiefState === 'hiding' ? 0.65 : 1.0;
+      const moveAmt = Math.hypot(this.guestThiefTarget.x - this.thiefX, this.guestThiefTarget.z - this.thiefZ);
+      this.thiefStridePhase += dt * (moveAmt > 0.08 ? 11 : 2.5);
+      const legSwing = moveAmt > 0.08 ? 0.55 : 0.08;
+      this.thiefRig.legs.forEach((leg, i) => {
+        leg.rotation.x = Math.sin(this.thiefStridePhase + i * Math.PI) * legSwing;
+      });
+      this.thiefRig.tail.rotation.y = Math.sin(timeSec * 5.2) * 0.25;
+      this.thiefRig.stunStarsGroup.visible = this.thiefState === 'stunned';
+      if (this.thiefState === 'stunned') {
+        this.thiefRig.stunStarsGroup.rotation.y += dt * 4.5;
+      }
+    }
+
+    // Smoothly interpolate Divine foragers from Host snapshot
+    if (!this.partyActive) {
+      for (const c of this.campSecuredRigs) {
+        const target = this.guestDivineTargets.get(c.id);
+        if (!target || c.foragerState === 'resting') continue;
+        c.curX = THREE.MathUtils.lerp(c.curX, target.x, alpha);
+        c.curY = THREE.MathUtils.lerp(c.curY, target.y, alpha);
+        c.curZ = THREE.MathUtils.lerp(c.curZ, target.z, alpha);
+        c.curYaw = lerpAngleShortest(c.curYaw, target.yaw, alpha);
+        c.rig.root.position.set(c.curX, c.curY + Math.sin(timeSec * 4.5 + c.phase) * 0.14, c.curZ);
+        c.rig.root.rotation.y = c.curYaw;
+      }
+    }
+
+    // Mirror Ward dome locally on Guest when Hazard Ward buff is active
+    this.playerRig.wardDome.visible = this.rules.activeBuffs.hazardWardSec > 0;
+    if (this.rules.activeBuffs.hazardWardSec > 0) {
+      this.playerRig.wardDome.rotation.y += dt * 1.4;
+    }
+  }
+
+  private updateCoopSyncAndRemoteRig(dt: number, timeSec: number): void {
+    // 1. Throttled ~18 Hz network broadcast (Host -> world state; Guest -> pose)
+    this.coopSyncTimer += dt;
+    if (this.coopSyncTimer >= COOP_SYNC_INTERVAL_SEC && this.coopPeerConnected && !this.coopPreviewMode) {
+      this.coopSyncTimer = 0;
+      if (this.coopRole === 'host') {
+        this.coopNet.send({
+          type: 'coop:state',
+          snapshot: this.buildCoopWorldSnapshot(),
+        });
+      } else if (this.coopRole === 'guest') {
+        this.coopNet.send({
+          type: 'coop:guest_pose',
+          pose: {
+            x: this.px,
+            y: this.py,
+            z: this.pz,
+            yaw: this.playerYaw,
+            speed: Math.hypot(this.vx, this.vz),
+            jumping: !this.grounded,
+          },
+        });
+      }
+    }
+
+    // 2. Smoothly interpolate & animate remote Player rig (P2 on Host, P1 on Guest)
+    if (!this.remotePlayerRig || !this.coopPeerConnected) return;
+    this.remotePlayerRig.root.visible = true;
+    const alpha = 1 - Math.exp(-15 * dt);
+    const prevX = this.remotePose.x;
+    const prevZ = this.remotePose.z;
+    this.remotePose = interpolatePlayerPose(this.remotePose, this.remoteTargetPose, alpha);
+    const stepDist = Math.hypot(this.remotePose.x - prevX, this.remotePose.z - prevZ);
+    this.remoteWalkDist += stepDist;
+
+    this.remotePlayerRig.root.position.set(this.remotePose.x, this.remotePose.y, this.remotePose.z);
+    this.remotePlayerRig.root.rotation.y = this.remotePose.yaw;
+
+    const gait = Math.sin(this.remoteWalkDist * 3.1);
+    const swing = !this.remotePose.jumping ? Math.min(1, this.remotePose.speed / 6.5) * 0.65 : 0.25;
+    this.remotePlayerRig.leftLeg.rotation.x = gait * swing;
+    this.remotePlayerRig.rightLeg.rotation.x = -gait * swing;
+    this.remotePlayerRig.leftArm.rotation.x = -gait * swing * 0.65;
+    this.remotePlayerRig.rightArm.rotation.x = gait * swing * 0.65;
+    this.remotePlayerRig.scarfTail.rotation.x =
+      0.25 + Math.min(0.6, this.remotePose.speed * 0.05) + Math.sin(timeSec * 6) * 0.08;
+
+    // Party dance moves or cheerful idle bob for remote player!
+    if (this.partyActive && this.remotePose.speed < 0.45) {
+      const beat = getDanceBeat(this.partyElapsedSec) + 0.5;
+      const bounce = Math.abs(Math.sin(beat * Math.PI)) * 0.16;
+      const sway = Math.sin(beat * Math.PI) * 0.14;
+      this.remotePlayerRig.bodyPivot.position.y = bounce;
+      this.remotePlayerRig.bodyPivot.rotation.z = sway;
+      this.remotePlayerRig.leftArm.rotation.z = 0.45 + Math.sin(beat * Math.PI * 2) * 0.45;
+      this.remotePlayerRig.rightArm.rotation.z = -0.45 + Math.sin(beat * Math.PI * 2) * 0.45;
+    } else {
+      const cheerBob = Math.sin(timeSec * 3.6 + 1.1) * (this.remotePose.speed < 0.4 ? 0.12 : 0.05);
+      this.remotePlayerRig.bodyPivot.position.y = THREE.MathUtils.lerp(
+        this.remotePlayerRig.bodyPivot.position.y,
+        0,
+        0.2,
+      );
+      this.remotePlayerRig.bodyPivot.rotation.z = THREE.MathUtils.lerp(
+        this.remotePlayerRig.bodyPivot.rotation.z,
+        0,
+        0.2,
+      );
+      this.remotePlayerRig.leftArm.rotation.z = cheerBob;
+      this.remotePlayerRig.rightArm.rotation.z = -cheerBob;
+    }
+
+    for (let i = 0; i < this.remotePlayerRig.crownSparks.length; i++) {
+      const spark = this.remotePlayerRig.crownSparks[i];
+      const baseY = (spark.userData.baseY as number) ?? spark.position.y;
+      const phase = timeSec * (this.partyActive ? 7.2 : 4.2) + i * 1.15 + 0.8;
+      spark.position.y = baseY + Math.sin(phase) * (this.partyActive ? 0.06 : 0.032);
+      const pulse = 0.88 + Math.sin(phase * 1.4) * (this.partyActive ? 0.34 : 0.2);
+      spark.scale.x = 0.55 * pulse;
+      spark.scale.z = 0.55 * pulse;
+    }
+
+    const remoteFloorY = walkableHeightAt(this.remotePose.x, this.remotePose.z, this.layout.seedNumber);
+    const heightAbove = Math.max(0, this.remotePose.y - remoteFloorY);
+    this.remotePlayerRig.shadowDisc.position.y = -heightAbove + 0.03;
+    this.remotePlayerRig.shadowDisc.scale.setScalar(Math.max(0.45, 1 - heightAbove * 0.14));
+    this.remotePlayerRig.wardDome.visible = this.rules.activeBuffs.hazardWardSec > 0;
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerCancel);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.removeEventListener('wheel', this.onWheel);
+    window.removeEventListener('resize', this.handleResize);
+    this.resizeObserver?.disconnect();
+
+    this.coopNet.close();
+    this.audio.dispose();
+    for (let i = 0; i < this.worldDisposables.length; i++) {
+      this.worldDisposables[i].dispose();
+    }
+    this.worldDisposables = [];
+    if (this.qqMagicPoints) {
+      this.qqMagicPoints.geometry.dispose();
+      (this.qqMagicPoints.material as THREE.Material).dispose();
+    }
+    this.mats.disposables.forEach((d) => d.dispose());
+    for (const rt of Object.values(this.envMaps)) {
+      rt?.dispose();
+    }
+    this.envMaps = {};
+    this.pmremGenerator.dispose();
+    this.renderer.renderLists.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

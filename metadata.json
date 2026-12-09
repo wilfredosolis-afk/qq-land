@@ -1,0 +1,6 @@
+{
+  "name": "QQ Land",
+  "description": "Explore a luminous 3D sanctuary to discover, solve hiding riddles for, and befriend procedurally generated mystical creatures called QQs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
