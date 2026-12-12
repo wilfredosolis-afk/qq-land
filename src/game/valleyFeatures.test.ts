@@ -12,6 +12,8 @@ import {
   sampleMushroomSquash,
 } from './valleyFeatures';
 import {
+  FROSTGLEN_POND_COORDS,
+  FROSTGLEN_POND_RADIUS,
   GIANT_MUSHROOM_GROVE_COORDS,
   PLAYABLE_RADIUS,
   RAINBOW_WATERFALL_COVE_COORDS,
@@ -19,6 +21,8 @@ import {
   WORLD_RADIUS,
   groundHeightAt,
   isInsidePlayableBounds,
+  isOnFrozenSkatingPond,
+  stepIceSkatingVelocity,
 } from './terrain';
 import { generateWorldLayout } from './qqGenerator';
 
@@ -212,4 +216,66 @@ test('Red Panda sits atop the tallest Giant Mushroom summit and every bounce sta
   );
   assert.equal(summitLand.onSummit, true);
   assert.equal(summitLand.mushroom?.id, summit.id);
+});
+
+test('Frostglen frozen skating circle detects rink interior and produces smooth low-friction sliding and edge-carving', () => {
+  // Center and interior are icy; snowdrift rim & Sanctuary are not
+  assert.equal(isOnFrozenSkatingPond(FROSTGLEN_POND_COORDS.x, FROSTGLEN_POND_COORDS.z), true);
+  assert.equal(
+    isOnFrozenSkatingPond(FROSTGLEN_POND_COORDS.x + FROSTGLEN_POND_RADIUS - 0.4, FROSTGLEN_POND_COORDS.z),
+    true,
+  );
+  assert.equal(
+    isOnFrozenSkatingPond(FROSTGLEN_POND_COORDS.x + FROSTGLEN_POND_RADIUS + 0.5, FROSTGLEN_POND_COORDS.z),
+    false,
+  );
+  assert.equal(isOnFrozenSkatingPond(0, 0), false);
+
+  // Releasing movement input after sliding at 8 m/s coasts smoothly for over 1 second (unlike instant dry-ground stop)
+  let vx = 8.0;
+  let vz = 0;
+  let coastDist = 0;
+  for (let i = 0; i < 60; i++) {
+    const dt = 1 / 60;
+    const step = stepIceSkatingVelocity({
+      vx,
+      vz,
+      targetVx: 0,
+      targetVz: 0,
+      moving: false,
+      maxGroundSpeed: 8.6,
+      dt,
+    });
+    vx = step.vx;
+    vz = step.vz;
+    coastDist += step.speed * dt;
+  }
+  assert.ok(vx > 2.5, `Expected strong coasting momentum after 1s on ice, got vx=${vx.toFixed(2)}`);
+  assert.ok(coastDist > 4.5, `Expected player to glide several meters on ice, got ${coastDist.toFixed(2)}m`);
+
+  // Sharp perpendicular carve triggers both carveSlip spray and lateral banking lean
+  const carve = stepIceSkatingVelocity({
+    vx: 8.5,
+    vz: 0,
+    targetVx: 0,
+    targetVz: 8.6,
+    moving: true,
+    maxGroundSpeed: 8.6,
+    dt: 0.016,
+  });
+  assert.ok(carve.carveSlip > 0.45, `Expected high carveSlip on 90° turn, got ${carve.carveSlip}`);
+  assert.ok(Math.abs(carve.bankLean) > 0.7, `Expected clear skating lean on curve, got ${carve.bankLean}`);
+  assert.ok(carve.vx > 7.8, 'Momentum carries sideways cleanly instead of snapping instantaneously');
+
+  // Reversing direction triggers even stronger hockey-stop carve spray
+  const stopCarve = stepIceSkatingVelocity({
+    vx: 9.0,
+    vz: 0,
+    targetVx: -8.6,
+    targetVz: 0,
+    moving: true,
+    maxGroundSpeed: 8.6,
+    dt: 0.016,
+  });
+  assert.ok(stopCarve.carveSlip > 0.9, `Expected strong brake carveSlip, got ${stopCarve.carveSlip}`);
 });

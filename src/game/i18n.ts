@@ -866,6 +866,21 @@ export interface UiStrings {
   // Title screen
   titleTagline: string;
   enterGame: string;
+  resumeSavedRun: string;
+  newAdventure: string;
+  savedProgressMeta: (collected: number, total: number, modeLabel: string) => string;
+  autoSavedBadge: string;
+  gameModeLabel: string;
+  classicModeLabel: string;
+  classicModeHint: string;
+  cozyModeLabel: string;
+  cozyModeHint: string;
+  cozyFireLabel: string;
+  onboardingEyebrow: (step: number, total: number) => string;
+  onboardingFindOtter: (touchMode: boolean) => string;
+  onboardingBankCampfire: string;
+  onboardingFollowFireflies: string;
+  onboardingDismiss: string;
   coopButton: string;
   worldSeed: string;
   newWorld: string;
@@ -878,6 +893,15 @@ export interface UiStrings {
   musicSubtitle: string;
   musicOn: string;
   musicOff: string;
+  weatherTitle: string;
+  weatherSubtitle: string;
+  weatherOn: string;
+  weatherOff: string;
+  partyMusicCreditLabel: string;
+  menuMusicCreditLabel: string;
+  waterAmbienceCreditLabel: string;
+  winterWindCreditLabel: string;
+  banditMusicCreditLabel: string;
   resumeExploration: string;
   generateNewSeed: string;
   returnToTitle: string;
@@ -1186,6 +1210,26 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     titleTagline:
       'Find 16 unique QQs—including the Polar Bear, Octopus, Koala, Hero Otter, Axolotl, and Red Panda! Keep your Campfire lit, visit snowy Frostglen, and throw a Grand Sanctuary Party.',
     enterGame: 'Enter QQ Land',
+    resumeSavedRun: 'Continue Saved Game',
+    newAdventure: 'Start New Game',
+    savedProgressMeta: (collected, total, modeLabel) =>
+      `${collected}/${total} QQs · ${modeLabel}`,
+    autoSavedBadge: 'Auto-Saved',
+    gameModeLabel: 'Game Mode',
+    classicModeLabel: 'Classic',
+    classicModeHint: 'Bandit & campfire',
+    cozyModeLabel: 'Cozy Mode',
+    cozyModeHint: 'No Bandit · Ever-warm fire',
+    cozyFireLabel: 'Cozy · Warm',
+    onboardingEyebrow: (step, total) => `Quick Guide · ${step}/${total}`,
+    onboardingFindOtter: (touchMode) =>
+      touchMode
+        ? 'Find Rippletide the Otter nearby and tap Act!'
+        : 'Find Rippletide the Otter nearby and press E!',
+    onboardingBankCampfire: 'Walk back to the glowing Campfire to keep your QQ safe!',
+    onboardingFollowFireflies:
+      'Stand still 3s to follow golden fireflies, or open your Bag for riddles!',
+    onboardingDismiss: 'Hide guide',
     coopButton: '2-Player Co-op',
     worldSeed: 'World Seed',
     newWorld: 'New World',
@@ -1199,6 +1243,15 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     musicSubtitle: 'Meadow, dusk, bandit & party music',
     musicOn: 'Music On',
     musicOff: 'Music Off',
+    weatherTitle: 'Weather & Sky Accents',
+    weatherSubtitle: 'Meadow petals, dusk fireflies & Frostglen aurora',
+    weatherOn: 'On',
+    weatherOff: 'Off',
+    partyMusicCreditLabel: 'Celebration Music',
+    menuMusicCreditLabel: 'Menu Music',
+    waterAmbienceCreditLabel: 'Water Ambience',
+    winterWindCreditLabel: 'Winter Winds',
+    banditMusicCreditLabel: 'Bandit Chase Music',
     resumeExploration: 'Keep Playing',
     generateNewSeed: 'Start a New World',
     returnToTitle: 'Back to Title',
@@ -1532,6 +1585,26 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     titleTagline:
       '¡Encuentra 16 QQs únicos — incluyendo el Oso Polar, Pulpo, Koala, Nutria Héroe, Ajolote y Panda Rojo! Mantén encendida tu Fogata, visita la nieve de Frostglen y celebra una Gran Fiesta.',
     enterGame: 'Entrar a QQ Land',
+    resumeSavedRun: 'Continuar Partida',
+    newAdventure: 'Nueva Partida',
+    savedProgressMeta: (collected, total, modeLabel) =>
+      `${collected}/${total} QQs · ${modeLabel}`,
+    autoSavedBadge: 'Guardado',
+    gameModeLabel: 'Modo de Juego',
+    classicModeLabel: 'Clásico',
+    classicModeHint: 'Bandido y fogata',
+    cozyModeLabel: 'Modo Relajado',
+    cozyModeHint: 'Sin Bandido · Fuego eterno',
+    cozyFireLabel: 'Relajado · Cálido',
+    onboardingEyebrow: (step, total) => `Guía Rápida · ${step}/${total}`,
+    onboardingFindOtter: (touchMode) =>
+      touchMode
+        ? '¡Encuentra a Rippletide la Nutria cerca y toca Actuar!'
+        : '¡Encuentra a Rippletide la Nutria cerca y pulsa E!',
+    onboardingBankCampfire: '¡Vuelve a la Fogata brillante para poner a salvo a tu QQ!',
+    onboardingFollowFireflies:
+      '¡Quédate quieto 3s para seguir luciérnagas doradas o abre tu Mochila!',
+    onboardingDismiss: 'Ocultar guía',
     coopButton: 'Cooperativo 2P',
     worldSeed: 'Mundo',
     newWorld: 'Nuevo Mundo',
@@ -1545,6 +1618,15 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     musicSubtitle: 'Música de pradera, noche, bandido y fiesta',
     musicOn: 'Música Sí',
     musicOff: 'Música No',
+    weatherTitle: 'Clima y Cielo',
+    weatherSubtitle: 'Pétalos, luciérnagas al anochecer y aurora en Frostglen',
+    weatherOn: 'Activado',
+    weatherOff: 'Desactivado',
+    partyMusicCreditLabel: 'Música de Celebración',
+    menuMusicCreditLabel: 'Música del Menú',
+    waterAmbienceCreditLabel: 'Sonido del Agua',
+    winterWindCreditLabel: 'Viento Invernal',
+    banditMusicCreditLabel: 'Música del Bandido',
     resumeExploration: 'Seguir Jugando',
     generateNewSeed: 'Crear Nuevo Mundo',
     returnToTitle: 'Volver al Inicio',
@@ -1878,6 +1960,26 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     titleTagline:
       'Finde 16 einzigartige QQs — darunter Eisbär, Oktopus, Koala, Helden-Otter, Axolotl und Roter Panda! Halte dein Lagerfeuer an, besuche das verschneite Frostglen und feiere ein Großes Fest.',
     enterGame: 'QQ Land starten',
+    resumeSavedRun: 'Spiel fortsetzen',
+    newAdventure: 'Neues Spiel',
+    savedProgressMeta: (collected, total, modeLabel) =>
+      `${collected}/${total} QQs · ${modeLabel}`,
+    autoSavedBadge: 'Gespeichert',
+    gameModeLabel: 'Spielmodus',
+    classicModeLabel: 'Klassisch',
+    classicModeHint: 'Bandit & Lagerfeuer',
+    cozyModeLabel: 'Gemütlich',
+    cozyModeHint: 'Kein Bandit · Ewiges Feuer',
+    cozyFireLabel: 'Gemütlich · Warm',
+    onboardingEyebrow: (step, total) => `Kurztipp · ${step}/${total}`,
+    onboardingFindOtter: (touchMode) =>
+      touchMode
+        ? 'Finde Rippletide den Otter in der Nähe und tippe Aktion!'
+        : 'Finde Rippletide den Otter in der Nähe und drücke E!',
+    onboardingBankCampfire: 'Geh zurück zum leuchtenden Lagerfeuer, um dein QQ zu sichern!',
+    onboardingFollowFireflies:
+      'Bleib 3s stehen für goldene Glühwürmchen oder öffne den Beutel für Rätsel!',
+    onboardingDismiss: 'Tipps ausblenden',
     coopButton: '2-Spieler-Koop',
     worldSeed: 'Welt-Code',
     newWorld: 'Neue Welt',
@@ -1891,6 +1993,15 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     musicSubtitle: 'Wiesen-, Abend-, Banditen- & Partymusik',
     musicOn: 'Musik An',
     musicOff: 'Musik Aus',
+    weatherTitle: 'Wetter & Himmel',
+    weatherSubtitle: 'Blütenblätter, Glühwürmchen & Frostglen-Polarlicht',
+    weatherOn: 'An',
+    weatherOff: 'Aus',
+    partyMusicCreditLabel: 'Abschlussmusik',
+    menuMusicCreditLabel: 'Menümusik',
+    waterAmbienceCreditLabel: 'Wasserklang',
+    winterWindCreditLabel: 'Winterwind',
+    banditMusicCreditLabel: 'Banditen-Musik',
     resumeExploration: 'Weiterspielen',
     generateNewSeed: 'Neue Welt starten',
     returnToTitle: 'Zum Hauptmenü',

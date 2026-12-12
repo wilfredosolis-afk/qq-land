@@ -7,7 +7,13 @@ import {
   saveLanguage,
   type Language,
 } from './game/i18n';
-import type { HudSnapshot, NarrativeChoice, QQCreature, TimeOfDay } from './game/types';
+import {
+  loadOnboardingDismissed,
+  loadSavedRunSummary,
+  saveOnboardingDismissed,
+  type SavedRunSummary,
+} from './game/saveRun';
+import type { GameMode, HudSnapshot, NarrativeChoice, QQCreature, TimeOfDay } from './game/types';
 import { TitleOverlay } from './components/TitleOverlay';
 import { GameHud } from './components/GameHud';
 import { SatchelModal } from './components/SatchelModal';
@@ -32,6 +38,8 @@ export default function App() {
   const [coopModalOpen, setCoopModalOpen] = useState(false);
   const [touchMode, setTouchMode] = useState<boolean>(detectInitialTouchMode);
   const [language, setLanguage] = useState<Language>(loadSavedLanguage);
+  const [savedRun, setSavedRun] = useState<SavedRunSummary | null>(loadSavedRunSummary);
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(loadOnboardingDismissed);
   const languageRef = useRef<Language>(language);
   languageRef.current = language;
   const manualTouchOverrideRef = useRef(false);
@@ -104,7 +112,30 @@ export default function App() {
     setCoopModalOpen(false);
     engineRef.current?.cancelCoopSetup();
     engineRef.current?.startGame();
+    if (new URLSearchParams(window.location.search).get('party') === '1') {
+      engineRef.current?.triggerSanctuaryPartyDebug(true);
+    }
+    setSavedRun(loadSavedRunSummary());
   };
+
+  const handleResumeSavedRun = () => {
+    setSatchelOpen(false);
+    setCoopModalOpen(false);
+    const ok = engineRef.current?.resumeSavedRun();
+    if (ok && engineRef.current) {
+      setAllQQs(engineRef.current.getWorldLayout().qqs);
+    }
+    setSavedRun(loadSavedRunSummary());
+  };
+
+  const handleChangeGameMode = (mode: GameMode) => {
+    engineRef.current?.setGameMode(mode);
+  };
+
+  const handleDismissOnboarding = useCallback(() => {
+    setOnboardingDismissed(true);
+    saveOnboardingDismissed(true);
+  }, []);
 
   const handleOpenCoop = () => {
     setCoopModalOpen(true);
@@ -247,14 +278,20 @@ export default function App() {
       {hud && hud.phase === 'title' && (
         <TitleOverlay
           seed={hud.seed}
+          gameMode={hud.gameMode}
           timeOfDay={hud.timeOfDay}
           touchMode={touchMode}
+          muted={hud.muted}
           language={language}
+          savedRun={savedRun}
           onStart={handleStart}
+          onResumeSavedRun={handleResumeSavedRun}
           onOpenCoop={handleOpenCoop}
           onShuffleSeed={() => handleShuffleSeed(false)}
+          onChangeGameMode={handleChangeGameMode}
           onChangeTimeOfDay={handleTimeOfDay}
           onChangeLanguage={handleChangeLanguage}
+          onToggleMute={handleToggleMute}
         />
       )}
 
@@ -276,6 +313,8 @@ export default function App() {
           hud={hud}
           allQQs={allQQs}
           touchMode={touchMode}
+          onboardingDismissed={onboardingDismissed}
+          onDismissOnboarding={handleDismissOnboarding}
           language={language}
           onToggleTouchMode={handleToggleTouchMode}
           onTouchMove={handleTouchMove}
@@ -323,8 +362,10 @@ export default function App() {
         <StatusModal
           mode={hud.phase}
           seed={hud.seed}
+          gameMode={hud.gameMode}
           timeOfDay={hud.timeOfDay}
           musicEnabled={hud.musicEnabled}
+          weatherAccentsEnabled={hud.weatherAccentsEnabled}
           partyActive={hud.partyActive}
           endRun={hud.endRun}
           language={language}
@@ -335,10 +376,12 @@ export default function App() {
           onReturnTitle={() => {
             setSatchelOpen(false);
             engineRef.current?.returnToTitle();
+            setSavedRun(loadSavedRunSummary());
           }}
           onChangeTimeOfDay={handleTimeOfDay}
           onChangeLanguage={handleChangeLanguage}
           onToggleMusic={() => engineRef.current?.toggleMusic()}
+          onToggleWeatherAccents={() => engineRef.current?.toggleWeatherAccents()}
         />
       )}
 

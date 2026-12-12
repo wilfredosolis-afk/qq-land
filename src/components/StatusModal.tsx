@@ -1,5 +1,12 @@
 import { Globe } from 'lucide-react';
 import {
+  BANDIT_CHASE_ATTRIBUTION,
+  MENU_MUSIC_ATTRIBUTION,
+  PARTY_MUSIC_ATTRIBUTION,
+  WATER_AMBIENCE_ATTRIBUTION,
+  WINTER_WIND_ATTRIBUTION,
+} from '../game/qqMusicScore';
+import {
   LANGUAGE_OPTIONS,
   getLocalizedAtmosphere,
   getLocalizedRarityLabel,
@@ -7,13 +14,15 @@ import {
   getUi,
   type Language,
 } from '../game/i18n';
-import { RARITY_META, type EndRunSnapshot, type TimeOfDay } from '../game/types';
+import { RARITY_META, type EndRunSnapshot, type GameMode, type TimeOfDay } from '../game/types';
 
 interface StatusModalProps {
   mode: 'paused' | 'gameover';
   seed: string;
+  gameMode: GameMode;
   timeOfDay: TimeOfDay;
   musicEnabled: boolean;
+  weatherAccentsEnabled: boolean;
   partyActive?: boolean;
   endRun: EndRunSnapshot | null;
   language: Language;
@@ -25,6 +34,7 @@ interface StatusModalProps {
   onChangeTimeOfDay: (t: TimeOfDay) => void;
   onChangeLanguage: (lang: Language) => void;
   onToggleMusic: () => void;
+  onToggleWeatherAccents: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -36,8 +46,10 @@ function formatTime(sec: number): string {
 export function StatusModal({
   mode,
   seed,
+  gameMode,
   timeOfDay,
   musicEnabled,
+  weatherAccentsEnabled,
   partyActive,
   endRun,
   language,
@@ -49,6 +61,7 @@ export function StatusModal({
   onChangeTimeOfDay,
   onChangeLanguage,
   onToggleMusic,
+  onToggleWeatherAccents,
 }: StatusModalProps) {
   const ui = getUi(language);
 
@@ -63,8 +76,16 @@ export function StatusModal({
         <div className="w-full max-w-[420px] max-h-[90dvh] overflow-y-auto touch-scroll rounded-2xl bg-[#152227] border border-[#e6c57a]/45 shadow-[0_24px_60px_rgba(4,8,10,0.85)] p-5 sm:p-6 flex flex-col gap-4 sm:gap-5">
           <div>
             <h2 className="font-display text-2xl font-bold text-[#fbf4e1]">{ui.sanctuaryPaused}</h2>
-            <p className="text-xs text-[#c7bfa9] mt-1">
-              {ui.worldSeed} <span className="font-mono-num text-[#f2d68d]">{seed}</span>
+            <p className="text-xs text-[#c7bfa9] mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>
+                {ui.worldSeed} <span className="font-mono-num text-[#f2d68d]">{seed}</span>
+              </span>
+              <span aria-hidden="true" className="text-[#e6c57a]/45">·</span>
+              <span className={gameMode === 'cozy' ? 'text-[#6ee7b7] font-semibold' : 'text-[#e8c77b]'}>
+                {gameMode === 'cozy' ? ui.cozyModeLabel : ui.classicModeLabel}
+              </span>
+              <span aria-hidden="true" className="text-[#e6c57a]/45">·</span>
+              <span className="text-[#9ee6bc]">{ui.autoSavedBadge}</span>
             </p>
           </div>
 
@@ -117,23 +138,153 @@ export function StatusModal({
             </div>
           </div>
 
+          {/* Optional Dynamic Weather & Sky Accents toggle */}
           <div className="flex items-center justify-between gap-3 rounded-xl bg-[#1a292e] border border-[#e6c57a]/22 px-3.5 py-2.5">
             <div className="flex flex-col">
-              <span className="text-xs font-semibold text-[#fbf4e1]">{ui.musicTitle}</span>
-              <span className="text-[11px] text-[#aba28d]">{ui.musicSubtitle}</span>
+              <span className="text-xs font-semibold text-[#fbf4e1]">{ui.weatherTitle}</span>
+              <span className="text-[11px] text-[#aba28d]">{ui.weatherSubtitle}</span>
             </div>
             <button
               type="button"
-              onClick={onToggleMusic}
-              aria-pressed={musicEnabled}
+              data-testid="toggle-weather-accents-btn"
+              onClick={onToggleWeatherAccents}
+              aria-pressed={weatherAccentsEnabled}
               className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors active:scale-95 shrink-0 ${
-                musicEnabled
+                weatherAccentsEnabled
                   ? 'bg-[#2a3f46] text-[#fce7b2] border-[#e6c57a]/70'
                   : 'bg-[#142024] text-[#9b9484] border-[#e6c57a]/20 hover:text-[#fbf4e1]'
               }`}
             >
-              {musicEnabled ? ui.musicOn : ui.musicOff}
+              {weatherAccentsEnabled ? ui.weatherOn : ui.weatherOff}
             </button>
+          </div>
+
+          <div className="flex flex-col gap-1.5 rounded-xl bg-[#1a292e] border border-[#e6c57a]/22 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col">
+                <span className="text-xs font-semibold text-[#fbf4e1]">{ui.musicTitle}</span>
+                <span className="text-[11px] text-[#aba28d]">{ui.musicSubtitle}</span>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleMusic}
+                aria-pressed={musicEnabled}
+                className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors active:scale-95 shrink-0 ${
+                  musicEnabled
+                    ? 'bg-[#2a3f46] text-[#fce7b2] border-[#e6c57a]/70'
+                    : 'bg-[#142024] text-[#9b9484] border-[#e6c57a]/20 hover:text-[#fbf4e1]'
+                }`}
+              >
+                {musicEnabled ? ui.musicOn : ui.musicOff}
+              </button>
+            </div>
+            <div className="flex flex-col gap-0.5 text-[10px] leading-snug text-[#9b9484] border-t border-[#e6c57a]/15 pt-1.5">
+              <p>
+                {ui.menuMusicCreditLabel}:{' '}
+                <a
+                  href={MENU_MUSIC_ATTRIBUTION.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {MENU_MUSIC_ATTRIBUTION.title}
+                </a>{' '}
+                by {MENU_MUSIC_ATTRIBUTION.author} (
+                <a
+                  href={MENU_MUSIC_ATTRIBUTION.licenseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {MENU_MUSIC_ATTRIBUTION.license}
+                </a>
+                )
+              </p>
+              <p>
+                {ui.partyMusicCreditLabel}:{' '}
+                <a
+                  href={PARTY_MUSIC_ATTRIBUTION.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {PARTY_MUSIC_ATTRIBUTION.title}
+                </a>{' '}
+                by {PARTY_MUSIC_ATTRIBUTION.author} (
+                <a
+                  href={PARTY_MUSIC_ATTRIBUTION.licenseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {PARTY_MUSIC_ATTRIBUTION.license}
+                </a>
+                )
+              </p>
+              <p>
+                {ui.waterAmbienceCreditLabel}:{' '}
+                <a
+                  href={WATER_AMBIENCE_ATTRIBUTION.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {WATER_AMBIENCE_ATTRIBUTION.title}
+                </a>{' '}
+                by {WATER_AMBIENCE_ATTRIBUTION.author} (
+                <a
+                  href={WATER_AMBIENCE_ATTRIBUTION.licenseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {WATER_AMBIENCE_ATTRIBUTION.license}
+                </a>
+                )
+              </p>
+              <p>
+                {ui.winterWindCreditLabel}:{' '}
+                <a
+                  href={WINTER_WIND_ATTRIBUTION.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {WINTER_WIND_ATTRIBUTION.title}
+                </a>{' '}
+                by {WINTER_WIND_ATTRIBUTION.author} (
+                <a
+                  href={WINTER_WIND_ATTRIBUTION.licenseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {WINTER_WIND_ATTRIBUTION.license}
+                </a>
+                )
+              </p>
+              <p>
+                {ui.banditMusicCreditLabel}:{' '}
+                <a
+                  href={BANDIT_CHASE_ATTRIBUTION.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {BANDIT_CHASE_ATTRIBUTION.title}
+                </a>{' '}
+                by {BANDIT_CHASE_ATTRIBUTION.author} (
+                <a
+                  href={BANDIT_CHASE_ATTRIBUTION.licenseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {BANDIT_CHASE_ATTRIBUTION.license}
+                </a>
+                )
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2.5 pt-1">
@@ -263,6 +414,29 @@ export function StatusModal({
             {ui.returnToTitle}
           </button>
         </div>
+
+        {isVictory && (
+          <p className="text-[11px] text-center text-[#9b9484] pt-2 border-t border-[#e6c57a]/15">
+            ♪ {ui.partyMusicCreditLabel}:{' '}
+            <a
+              href={PARTY_MUSIC_ATTRIBUTION.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+            >
+              {PARTY_MUSIC_ATTRIBUTION.title}
+            </a>{' '}
+            by {PARTY_MUSIC_ATTRIBUTION.author} —{' '}
+            <a
+              href={PARTY_MUSIC_ATTRIBUTION.licenseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+            >
+              {PARTY_MUSIC_ATTRIBUTION.license}
+            </a>
+          </p>
+        )}
       </div>
     </div>
   );

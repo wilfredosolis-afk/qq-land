@@ -1,18 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   CREEK_BRIDGE,
+  FROSTGLEN_COORDS,
+  RAINBOW_WATERFALL_COVE_COORDS,
   WATER_LEVEL,
   bridgeDeckHeightAt,
   bridgeLocalToWorld,
   constrainToBridgeRails,
+  creekCenterRadius,
+  frostglenSnowWeightAt,
   groundHeightAt,
   isOnCreekBridge,
+  sampleWaterAudioProximity,
   walkableHeightAt,
   worldToBridgeLocal,
 } from './terrain';
 import {
+  BANDIT_CHASE_ATTRIBUTION,
+  BANDIT_CHASE_TRACK_PATH,
+  MENU_MUSIC_ATTRIBUTION,
+  MENU_MUSIC_TRACK_PATH,
   MUSIC_CYCLE_STEPS,
+  PARTY_MUSIC_ATTRIBUTION,
+  PARTY_MUSIC_TRACK_PATH,
+  WATER_AMBIENCE_ATTRIBUTION,
+  WATER_AMBIENCE_TRACK_PATH,
+  WINTER_WIND_ATTRIBUTION,
+  WINTER_WIND_TRACK_PATH,
+  computeBanditChaseIntensity,
   getMusicStepEvents,
   midiToFreq,
   selectMusicMood,
@@ -114,4 +133,85 @@ test('QQ Land adaptive music selects Meadow, Dusk, and Bandit moods and produces
       assert.ok(percHits >= 48, `Expected upbeat festival percussion in party theme, got ${percHits}`);
     }
   }
+});
+
+test('End-game celebration MP3 asset and CC BY 4.0 attribution metadata are intact', () => {
+  assert.equal(PARTY_MUSIC_ATTRIBUTION.title, 'Teaser Background Music');
+  assert.equal(PARTY_MUSIC_ATTRIBUTION.author, 'Migfus20');
+  assert.equal(PARTY_MUSIC_ATTRIBUTION.url, 'https://freesound.org/s/560738/');
+  assert.ok(PARTY_MUSIC_ATTRIBUTION.license.includes('4.0'));
+
+  const thisDir = path.dirname(fileURLToPath(import.meta.url));
+  const audioFile = path.resolve(thisDir, '../../public', PARTY_MUSIC_TRACK_PATH);
+  assert.ok(fs.existsSync(audioFile), `Expected celebration audio file at ${audioFile}`);
+  const stat = fs.statSync(audioFile);
+  assert.ok(stat.size > 100_000, `Expected non-empty MP3 asset, got ${stat.size} bytes`);
+
+  assert.equal(MENU_MUSIC_ATTRIBUTION.author, 'SciCodeDev');
+  assert.equal(MENU_MUSIC_ATTRIBUTION.url, 'https://freesound.org/s/442911/');
+  const menuFile = path.resolve(thisDir, '../../public', MENU_MUSIC_TRACK_PATH);
+  assert.ok(fs.existsSync(menuFile), `Expected menu music file at ${menuFile}`);
+  const menuStat = fs.statSync(menuFile);
+  assert.ok(menuStat.size > 100_000, `Expected non-empty menu MP3 asset, got ${menuStat.size} bytes`);
+});
+
+test('Spatial river & waterfall water ambience tracks Crystal Creek shoreline and Rainbow Waterfall Cove', () => {
+  // Silent at Sanctuary Campfire & Frostglen Snowfields
+  const camp = sampleWaterAudioProximity(0, 0);
+  assert.equal(camp.creekIntensity, 0);
+  assert.equal(camp.waterfallIntensity, 0);
+
+  const frost = sampleWaterAudioProximity(-58, -96);
+  assert.equal(frost.creekIntensity, 0);
+  assert.equal(frost.waterfallIntensity, 0);
+
+  // Full intensity standing on Crystal Creek Footbridge and along SE/SW meandering river bends
+  const bridge = sampleWaterAudioProximity(CREEK_BRIDGE.x, CREEK_BRIDGE.z);
+  assert.ok(bridge.creekIntensity > 0.95, `Expected full creek intensity on bridge, got ${bridge.creekIntensity}`);
+
+  const seAngle = 0.72;
+  const seR = creekCenterRadius(seAngle);
+  const seBank = sampleWaterAudioProximity(Math.cos(seAngle) * seR, Math.sin(seAngle) * seR);
+  assert.ok(seBank.creekIntensity > 0.95, `Expected full creek intensity along SE bend, got ${seBank.creekIntensity}`);
+  assert.ok(seBank.creekDist < 2.5, `Expected closest point to track SE bend closely, got ${seBank.creekDist}`);
+
+  // Full waterfall intensity right inside Rainbow Waterfall Cove
+  const cove = sampleWaterAudioProximity(
+    RAINBOW_WATERFALL_COVE_COORDS.x,
+    RAINBOW_WATERFALL_COVE_COORDS.z,
+  );
+  assert.ok(cove.waterfallIntensity > 0.95, `Expected full waterfall intensity at cove, got ${cove.waterfallIntensity}`);
+
+  // Verify optimized seamless WAV asset & CC BY 4.0 InspectorJ attribution
+  assert.equal(WATER_AMBIENCE_ATTRIBUTION.author, 'InspectorJ');
+  assert.ok(WATER_AMBIENCE_ATTRIBUTION.license.includes('4.0'));
+  const thisDir = path.dirname(fileURLToPath(import.meta.url));
+  const wavFile = path.resolve(thisDir, '../../public', WATER_AMBIENCE_TRACK_PATH);
+  assert.ok(fs.existsSync(wavFile), `Expected water ambience WAV at ${wavFile}`);
+  const stat = fs.statSync(wavFile);
+  assert.ok(stat.size > 500_000 && stat.size < 2_500_000, `Expected compact optimized WAV, got ${stat.size} bytes`);
+
+  // Verify Frostglen winter wind weight curve & pushtobreak seamless WAV asset
+  assert.equal(frostglenSnowWeightAt(0, 0), 0);
+  assert.equal(frostglenSnowWeightAt(FROSTGLEN_COORDS.x, FROSTGLEN_COORDS.z), 1);
+  assert.equal(WINTER_WIND_ATTRIBUTION.author, 'pushtobreak');
+  assert.equal(WINTER_WIND_ATTRIBUTION.url, 'https://freesound.org/s/17825/');
+  const windFile = path.resolve(thisDir, '../../public', WINTER_WIND_TRACK_PATH);
+  assert.ok(fs.existsSync(windFile), `Expected winter winds WAV at ${windFile}`);
+  const windStat = fs.statSync(windFile);
+  assert.ok(windStat.size > 500_000 && windStat.size < 2_500_000, `Expected compact winter wind WAV, got ${windStat.size} bytes`);
+
+  // Verify Bandit chase bass-line proximity curve & Mrthenoronha WAV asset
+  const farBandit = computeBanditChaseIntensity(70);
+  const midBandit = computeBanditChaseIntensity(28);
+  const closeBandit = computeBanditChaseIntensity(5);
+  assert.ok(farBandit >= 0.06 && farBandit <= 0.12, `Expected subtle distant bandit intensity, got ${farBandit}`);
+  assert.ok(midBandit > farBandit + 0.25 && midBandit < closeBandit - 0.15, `Expected smooth mid-range ramp, got ${midBandit}`);
+  assert.equal(closeBandit, 1.0);
+  assert.equal(BANDIT_CHASE_ATTRIBUTION.author, 'Mrthenoronha');
+  assert.equal(BANDIT_CHASE_ATTRIBUTION.url, 'https://freesound.org/s/512379/');
+  const banditFile = path.resolve(thisDir, '../../public', BANDIT_CHASE_TRACK_PATH);
+  assert.ok(fs.existsSync(banditFile), `Expected bandit chase WAV at ${banditFile}`);
+  const banditStat = fs.statSync(banditFile);
+  assert.ok(banditStat.size > 1_000_000 && banditStat.size < 3_500_000, `Expected clean bandit loop WAV, got ${banditStat.size} bytes`);
 });

@@ -101,6 +101,8 @@ export type ResonanceKey = 'harmony' | 'curiosity' | 'valor';
 
 export type TimeOfDay = 'golden_hour' | 'sunlit_noon' | 'starlit_dusk';
 
+export type GameMode = 'classic' | 'cozy';
+
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
 
 export interface QQVisualDNA {
@@ -371,6 +373,7 @@ export interface EndRunSnapshot {
 export interface HudSnapshot {
   phase: GamePhase;
   seed: string;
+  gameMode: GameMode;
   timeOfDay: TimeOfDay;
   hearts: number;
   maxHearts: number;
@@ -413,6 +416,7 @@ export interface HudSnapshot {
   minimapBlips: MinimapBlip[];
   muted: boolean;
   musicEnabled: boolean;
+  weatherAccentsEnabled: boolean;
   activeNarrative: NarrativeEvent | null;
   unlockedRiddleIds: string[];
   collectedWildflowers: string[];

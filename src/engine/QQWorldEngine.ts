@@ -8,6 +8,7 @@ import {
   type DivineForagerState,
   type DivineForagerStatus,
   type FieldShrineKind,
+  type GameMode,
   type GamePhase,
   type HudSnapshot,
   type MinimapBlip,
@@ -39,10 +40,12 @@ import {
   groundHeightAt,
   isInsideSafeHaven,
   isOnCreekBridge,
+  isOnFrozenSkatingPond,
   MOONLIT_SHRINE_COORDS,
   PLAYABLE_RADIUS,
   RAINBOW_WATERFALL_COVE_COORDS,
   SAFE_HAVEN_RADIUS,
+  stepIceSkatingVelocity,
   terrainNormalAt,
   walkableHeightAt,
   WATER_LEVEL,
@@ -171,6 +174,19 @@ import {
 import { CoopNetworkManager } from './coopNetwork';
 import { SpatialAudioEngine } from './audio';
 import { createWorldMaterials, type WorldMaterials } from './textures';
+import { createWeatherSkyRig, type WeatherSkyRig } from './weatherSkyRig';
+import {
+  loadWeatherAccentsEnabled,
+  saveWeatherAccentsEnabled,
+} from '../game/weatherAccents';
+import {
+  clearSavedRun,
+  loadPreferredGameMode,
+  loadSavedRun,
+  persistSavedRun,
+  savePreferredGameMode,
+  type SavedRunData,
+} from '../game/saveRun';
 import {
   applyVerticalColorGradient,
   buildBanditJailRig,
@@ -586,6 +602,11 @@ export class QQWorldEngine {
   // Particle pools (Zero-GC)
   private ambientPoints!: THREE.Points;
   private ambientBasePos!: Float32Array;
+  private weatherSkyRig: WeatherSkyRig | null = null;
+  private weatherAccentsEnabled: boolean = loadWeatherAccentsEnabled();
+  private gameMode: GameMode = loadPreferredGameMode();
+  private autoSaveAccumSec = 0;
+  private lastAutoSaveMs = 0;
   private burstPool: PooledParticle[] = [];
   private burstMesh!: THREE.InstancedMesh;
   private readonly MAX_BURST = 160;
@@ -630,6 +651,9 @@ export class QQWorldEngine {
   private wildSpawnRng = new SeededRNG(991);
   private airJumpsRemaining = 0;
   private waterSkimSprayTimer = 0;
+  private iceSprayTimer = 0;
+  private iceCarveSfxCooldown = 0;
+  private iceBankLean = 0;
   private activePotency = {
     gale: 1.0,
     swift: 1.0,
@@ -776,6 +800,9 @@ export class QQWorldEngine {
     }
 
     this.bindEvents();
+    // Unlock audio immediately so browsers permitting autoplay play the Main Menu theme on load;
+    // strict browsers & iPad Safari seamlessly unlock on the first pointer/key gesture via onGlobalUserGesture.
+    this.audio.unlock();
 
     if (autostart) {
       this.startGame();
@@ -809,6 +836,8 @@ export class QQWorldEngine {
         uMid: { value: new THREE.Color(ATMOSPHERES.golden_hour.skyMid) },
         uHorizon: { value: new THREE.Color(ATMOSPHERES.golden_hour.skyHorizon) },
         uSunDir: { value: new THREE.Vector3(56, 44, -48).normalize() },
+        uTime: { value: 0 },
+        uStarStrength: { value: 0 },
       },
       vertexShader: `
         varying vec3 vDir;
@@ -823,7 +852,14 @@ export class QQWorldEngine {
         uniform vec3 uMid;
         uniform vec3 uHorizon;
         uniform vec3 uSunDir;
+        uniform float uTime;
+        uniform float uStarStrength;
         varying vec3 vDir;
+
+        float starHash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
         void main() {
           vec3 dir = normalize(vDir);
           float h = clamp(dir.y, 0.0, 1.0);
@@ -835,6 +871,22 @@ export class QQWorldEngine {
           col += uHorizon * horizonBand * (0.14 + 0.16 * pow(sunDot, 3.0));
           col += vec3(1.0, 0.9, 0.72) * pow(sunDot, 16.0) * 0.48;
           col += vec3(1.0, 0.97, 0.88) * smoothstep(0.997, 0.9992, sunDot) * 0.78;
+          // Crisp twinkling starfield in the upper dome during Starlit Dusk (zero extra draw calls!)
+          if (uStarStrength > 0.01 && dir.y > 0.10) {
+            vec2 skyUv = dir.xz / (dir.y + 0.32) * 34.0;
+            vec2 cell = floor(skyUv);
+            vec2 f = fract(skyUv) - 0.5;
+            float rnd = starHash(cell);
+            if (rnd > 0.84) {
+              vec2 jitter = (vec2(starHash(cell + 17.3), starHash(cell + 53.7)) - 0.5) * 0.62;
+              float d = length(f - jitter);
+              float starCore = smoothstep(0.11, 0.015, d);
+              float twinkle = 0.55 + 0.45 * sin(uTime * (1.8 + rnd * 3.4) + rnd * 42.0);
+              float skyMask = smoothstep(0.10, 0.34, dir.y);
+              vec3 starTint = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.95, 0.82), fract(rnd * 13.7));
+              col += starTint * starCore * twinkle * skyMask * uStarStrength * 0.92;
+            }
+          }
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -1045,6 +1097,10 @@ export class QQWorldEngine {
     this.ambientPoints = new THREE.Points(geo, mat);
     this.ambientPoints.frustumCulled = false;
     this.scene.add(this.ambientPoints);
+
+    // 1b. Dynamic Weather & Sky Accents (Meadow petals, Dusk fireflies, Frostglen Aurora Borealis)
+    this.weatherSkyRig = createWeatherSkyRig(this.mats.lightweightPbr);
+    this.scene.add(this.weatherSkyRig.root);
 
     // 2. Pooled InstancedMesh burst particles (zero allocations during play)
     const pGeo = new THREE.OctahedronGeometry(0.14, 0);
@@ -1425,6 +1481,9 @@ export class QQWorldEngine {
     this.invulnTimer = 0;
     this.airJumpsRemaining = 0;
     this.waterSkimSprayTimer = 0;
+    this.iceSprayTimer = 0;
+    this.iceCarveSfxCooldown = 0;
+    this.iceBankLean = 0;
     this.activePotency = { gale: 1.0, swift: 1.0, ward: 1.0, sight: 1.0, harmony: 1.0, seeker: 1.0 };
 
     const seedNum = this.layout.seedNumber;
@@ -2581,6 +2640,7 @@ export class QQWorldEngine {
       walkableHeightAt(this.thiefX, this.thiefZ, seedNum),
       this.thiefZ,
     );
+    this.thiefRig.root.visible = this.gameMode !== 'cozy';
     this.worldGroup.add(this.thiefRig.root);
 
     // 11. Spawn Player Keeper cleanly in Sanctuary Meadow facing the Glowing Campfire & Grand Lantern Arch
@@ -3336,11 +3396,264 @@ export class QQWorldEngine {
     );
     this.camera.lookAt(this.px, this.py + 1.4, this.pz - 1.5);
     this.syncBodyState('playing');
+    this.autoSaveAccumSec = 0;
+    this.saveCurrentRun();
     this.pushHudSnapshot(true);
+  }
+
+  public setGameMode(mode: GameMode): void {
+    this.gameMode = mode;
+    savePreferredGameMode(mode);
+    if (mode === 'cozy') {
+      this.rules = { ...this.rules, fireFuel: MAX_FIRE_FUEL };
+      if (this.thiefRig) this.thiefRig.root.visible = false;
+    } else if (this.thiefRig) {
+      this.thiefRig.root.visible = true;
+    }
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public getGameMode(): GameMode {
+    return this.gameMode;
+  }
+
+  public saveCurrentRun(): boolean {
+    if (
+      this.coopRole === 'guest' ||
+      this.coopPreviewMode ||
+      this.phase === 'title' ||
+      this.rules.hearts <= 0 ||
+      !this.layout
+    ) {
+      return false;
+    }
+    const openedPropIds: string[] = [];
+    const beckonedQQIds: string[] = [];
+    for (const rt of this.qqRuntimes) {
+      if (rt.propOpened) openedPropIds.push(rt.def.id);
+      if (rt.beckonedDown) beckonedQQIds.push(rt.def.id);
+    }
+    const data: SavedRunData = {
+      version: 1,
+      savedAtMs: Date.now(),
+      seed: this.layout.seed,
+      gameMode: this.gameMode,
+      timeOfDay: this.timeOfDay,
+      elapsedSec: this.elapsedSec,
+      playerX: this.px,
+      playerZ: this.pz,
+      playerYaw: this.playerYaw,
+      rules: {
+        ...this.rules,
+        collectedIds: [...this.rules.collectedIds],
+        carryingIds: [...this.rules.carryingIds],
+        securedIds: [...this.rules.securedIds],
+        jailedIds: [...this.rules.jailedIds],
+        droppedQQs: this.rules.droppedQQs.map((d) => ({ ...d })),
+        revealedIds: [...this.rules.revealedIds],
+        equippedSlots: [...this.rules.equippedSlots],
+        slotCooldowns: [...this.rules.slotCooldowns],
+        activeBuffs: { ...this.rules.activeBuffs },
+        resonance: { ...this.rules.resonance },
+        unlockedRiddleIds: [...this.rules.unlockedRiddleIds],
+        triggeredEvents: [...this.rules.triggeredEvents],
+        chosenChoices: [...this.rules.chosenChoices],
+        collectedWildflowers: [...this.rules.collectedWildflowers],
+        completedCottageQuests: [...this.rules.completedCottageQuests],
+        installedArtDecoIds: [...this.rules.installedArtDecoIds],
+      },
+      openedPropIds,
+      beckonedQQIds,
+      resources: this.resourceRuntimes.map((r) => ({
+        id: r.def.id,
+        collected: r.collected,
+        buried: r.buried,
+      })),
+      fieldShrineCooldowns: this.fieldShrines.map((s) => Math.max(0, s.cooldownRemaining)),
+      partyActive: this.partyActive,
+      totalQQs: this.layout.qqs.length,
+    };
+    this.lastAutoSaveMs = performance.now();
+    return persistSavedRun(data);
+  }
+
+  public resumeSavedRun(): boolean {
+    const save = loadSavedRun();
+    if (!save) return false;
+
+    this.audio.unlock();
+    this.clearTransientInputs();
+    this.satchelOpen = false;
+    this.activeNarrative = null;
+    this.cancelCoopSetup();
+
+    this.gameMode = save.gameMode;
+    savePreferredGameMode(save.gameMode);
+    this.timeOfDay = save.timeOfDay;
+    this.applyAtmosphere(save.timeOfDay);
+
+    this.buildWorld(save.seed);
+
+    // Merge saved rules cleanly over fresh defaults & filter IDs against this seed's layout
+    const baseRules = createInitialRulesState(this.layout.qqs);
+    const validQQIds = new Set(this.layout.qqs.map((q) => q.id));
+    const clampIds = (ids: readonly string[] | undefined) =>
+      Array.isArray(ids) ? ids.filter((id) => validQQIds.has(id)) : [];
+    const savedR = save.rules;
+
+    this.rules = {
+      ...baseRules,
+      ...savedR,
+      hearts: Math.max(1, Math.min(baseRules.maxHearts, savedR.hearts ?? baseRules.hearts)),
+      fireFuel:
+        this.gameMode === 'cozy'
+          ? MAX_FIRE_FUEL
+          : Math.max(0, Math.min(MAX_FIRE_FUEL, savedR.fireFuel ?? MAX_FIRE_FUEL)),
+      collectedIds: clampIds(savedR.collectedIds),
+      carryingIds: clampIds(savedR.carryingIds),
+      securedIds: clampIds(savedR.securedIds),
+      jailedIds: this.gameMode === 'cozy' ? [] : clampIds(savedR.jailedIds),
+      droppedQQs:
+        this.gameMode === 'cozy' || !Array.isArray(savedR.droppedQQs)
+          ? []
+          : savedR.droppedQQs.filter((d) => validQQIds.has(d.qqId)).map((d) => ({ ...d })),
+      revealedIds: clampIds(savedR.revealedIds),
+      equippedSlots: [
+        savedR.equippedSlots?.[0] && validQQIds.has(savedR.equippedSlots[0])
+          ? savedR.equippedSlots[0]
+          : null,
+        savedR.equippedSlots?.[1] && validQQIds.has(savedR.equippedSlots[1])
+          ? savedR.equippedSlots[1]
+          : null,
+        savedR.equippedSlots?.[2] && validQQIds.has(savedR.equippedSlots[2])
+          ? savedR.equippedSlots[2]
+          : null,
+      ],
+      slotCooldowns: [
+        Math.max(0, savedR.slotCooldowns?.[0] ?? 0),
+        Math.max(0, savedR.slotCooldowns?.[1] ?? 0),
+        Math.max(0, savedR.slotCooldowns?.[2] ?? 0),
+      ],
+      activeBuffs: { ...baseRules.activeBuffs, ...(savedR.activeBuffs ?? {}) },
+      resonance: { ...baseRules.resonance, ...(savedR.resonance ?? {}) },
+      unlockedRiddleIds:
+        Array.isArray(savedR.unlockedRiddleIds) && savedR.unlockedRiddleIds.length > 0
+          ? clampIds(savedR.unlockedRiddleIds)
+          : baseRules.unlockedRiddleIds,
+      triggeredEvents: Array.isArray(savedR.triggeredEvents) ? [...savedR.triggeredEvents] : [],
+      chosenChoices: Array.isArray(savedR.chosenChoices) ? [...savedR.chosenChoices] : [],
+      collectedWildflowers: Array.isArray(savedR.collectedWildflowers)
+        ? [...savedR.collectedWildflowers]
+        : [],
+      completedCottageQuests: Array.isArray(savedR.completedCottageQuests)
+        ? [...savedR.completedCottageQuests]
+        : [],
+      installedArtDecoIds: Array.isArray(savedR.installedArtDecoIds)
+        ? [...savedR.installedArtDecoIds]
+        : [],
+    };
+    this.elapsedSec = save.elapsedSec;
+
+    // Restore wild QQs, props, resources, wildflowers, field shrines, and Sanctuary props
+    const collectedSet = new Set(this.rules.collectedIds);
+    const openedSet = new Set(save.openedPropIds);
+    const revealedSet = new Set(this.rules.revealedIds);
+    const beckonedSet = new Set(save.beckonedQQIds);
+    for (const rt of this.qqRuntimes) {
+      const isCol = collectedSet.has(rt.def.id);
+      rt.collected = isCol;
+      rt.qqRig.root.visible = !isCol;
+      if (openedSet.has(rt.def.id)) rt.propOpened = true;
+      if (beckonedSet.has(rt.def.id)) rt.beckonedDown = true;
+      if (revealedSet.has(rt.def.id) || rt.propOpened) {
+        rt.revealed = true;
+        if (!isCol) {
+          rt.qqRig.bodyGroup.visible = true;
+          rt.qqRig.auraRing.visible = true;
+          rt.qqRig.shadowDisc.visible = true;
+        }
+      }
+    }
+
+    const resMap = new Map(save.resources.map((r) => [r.id, r]));
+    for (const node of this.resourceRuntimes) {
+      const s = resMap.get(node.def.id);
+      if (!s) continue;
+      node.collected = s.collected;
+      node.buried = this.gameMode === 'cozy' ? false : s.buried;
+      node.root.visible = !s.collected;
+      node.intactGroup.visible = !node.buried;
+      node.buriedMound.visible = node.buried;
+    }
+
+    const wfSet = new Set(this.rules.collectedWildflowers);
+    const completedSet = new Set(this.rules.completedCottageQuests);
+    for (const wf of this.wildflowerRuntimes) {
+      const usedOrHeld =
+        wfSet.has(wf.kind) ||
+        (wf.kind === 'moonpetal_lily' && completedSet.has('puffer_apothecary')) ||
+        (wf.kind === 'sunbell_blossom' && completedSet.has('cat_conservatory'));
+      wf.collected = usedOrHeld;
+      wf.rig.root.visible = !usedOrHeld;
+    }
+
+    for (let i = 0; i < this.fieldShrines.length && i < save.fieldShrineCooldowns.length; i++) {
+      const sh = this.fieldShrines[i];
+      const cd = Math.max(0, save.fieldShrineCooldowns[i] ?? 0);
+      sh.cooldownRemaining = cd;
+      sh.rig.setCharged(cd <= 0);
+    }
+
+    if (this.otterCottageRig && this.rules.otterFeastCompleted) {
+      this.otterCottageRig.setSalmonFeastServed(true);
+    }
+    this.syncSanctuaryUpgradePillars();
+    this.sanctuaryArtDecoRig?.setInstalled(this.rules.installedArtDecoIds);
+    this.syncDroppedQQs();
+    this.syncJailedQQs();
+    this.syncCampfireSecuredQQs();
+    this.syncCompanionFollower();
+
+    // Restore player pose safely inside playable bounds
+    const maxR = PLAYABLE_RADIUS - 3;
+    const distR = Math.hypot(save.playerX, save.playerZ);
+    const clampScale = distR > maxR && distR > 0 ? maxR / distR : 1;
+    this.px = save.playerX * clampScale;
+    this.pz = save.playerZ * clampScale;
+    this.py = walkableHeightAt(this.px, this.pz, this.layout.seedNumber);
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.playerYaw = save.playerYaw;
+    this.camYaw = save.playerYaw;
+    this.camPitch = 0.32;
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.y = this.playerYaw;
+
+    const horizDist = Math.cos(this.camPitch) * this.camDist;
+    const vertOffset = Math.sin(this.camPitch) * this.camDist + 1.85;
+    this.camera.position.set(
+      this.px + Math.sin(this.camYaw) * horizDist,
+      this.py + vertOffset,
+      this.pz + Math.cos(this.camYaw) * horizDist,
+    );
+    this.camera.lookAt(this.px, this.py + 1.4, this.pz);
+
+    if (save.partyActive) {
+      this.startSanctuaryParty();
+    } else {
+      this.syncBodyState('playing');
+      this.evaluateProximityPrompts();
+      this.pushHudSnapshot(true);
+    }
+    this.autoSaveAccumSec = 0;
+    return true;
   }
 
   public pauseGame(): void {
     if (this.phase !== 'playing') return;
+    this.saveCurrentRun();
     this.clearTransientInputs();
     this.syncBodyState('paused');
     this.pushHudSnapshot(true);
@@ -3354,6 +3667,9 @@ export class QQWorldEngine {
   }
 
   public returnToTitle(): void {
+    if (this.phase === 'playing' || this.phase === 'paused') {
+      this.saveCurrentRun();
+    }
     if (this.coopRole !== 'solo') {
       this.coopNet.close();
       this.coopRole = 'solo';
@@ -3401,6 +3717,13 @@ export class QQWorldEngine {
   public toggleMusic(): void {
     this.audio.unlock();
     this.audio.setMusicEnabled(!this.audio.isMusicEnabled());
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
+  }
+
+  public toggleWeatherAccents(): void {
+    this.weatherAccentsEnabled = !this.weatherAccentsEnabled;
+    saveWeatherAccentsEnabled(this.weatherAccentsEnabled);
     this.hudDirty = true;
     this.pushHudSnapshot(true);
   }
@@ -4936,7 +5259,25 @@ export class QQWorldEngine {
     }
   };
 
+  private onGlobalUserGesture = (): void => {
+    this.audio.unlock();
+  };
+
+  private onPageHideSave = (): void => {
+    this.saveCurrentRun();
+  };
+
+  private onVisibilitySave = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      this.saveCurrentRun();
+    }
+  };
+
   private bindEvents(): void {
+    window.addEventListener('pointerdown', this.onGlobalUserGesture, { passive: true });
+    window.addEventListener('keydown', this.onGlobalUserGesture);
+    window.addEventListener('pagehide', this.onPageHideSave);
+    document.addEventListener('visibilitychange', this.onVisibilitySave);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
@@ -5194,6 +5535,24 @@ export class QQWorldEngine {
       posAttr.needsUpdate = true;
     }
 
+    // Update Dynamic Weather & Sky Accents (Meadow falling petals, Dusk fireflies, Frostglen Aurora, & starry sky)
+    if (this.weatherSkyRig) {
+      const anchorX = this.phase === 'title' ? 0 : this.px;
+      const anchorY = this.phase === 'title' ? 0.5 : this.py;
+      const anchorZ = this.phase === 'title' ? 4 : this.pz;
+      const weights = this.weatherSkyRig.update(
+        dt,
+        timeSec,
+        this.timeOfDay,
+        anchorX,
+        anchorY,
+        anchorZ,
+        this.weatherAccentsEnabled && !this.windowPeekActive,
+      );
+      this.skyMat.uniforms.uTime.value = timeSec;
+      this.skyMat.uniforms.uStarStrength.value = weights.starWeight;
+    }
+
     // Update Pooled Burst & Mystical QQ GPU Particles
     this.updateBurstParticles(dt);
     this.updateQQMagicParticles(dt);
@@ -5425,7 +5784,7 @@ export class QQWorldEngine {
             this.hudDirty = true;
           }
         } else {
-          const fuelTick = tickCampfireFuel(this.rules, simDt);
+          const fuelTick = tickCampfireFuel(this.rules, simDt, this.gameMode);
           this.rules = fuelTick.state;
           if (fuelTick.justExtinguished) {
             this.audio.playDamage();
@@ -5440,7 +5799,17 @@ export class QQWorldEngine {
         if (!this.partyActive) {
           this.updateHazards(simDt, timeSec);
           this.updateDivineForagers(simDt, timeSec);
-          this.updateThiefAI(simDt, timeSec);
+          if (this.gameMode !== 'cozy') {
+            this.updateThiefAI(simDt, timeSec);
+          } else if (this.thiefRig) {
+            this.thiefRig.root.visible = false;
+          }
+        }
+        // Periodic lightweight auto-save heartbeat for solo/host progress
+        this.autoSaveAccumSec += simDt;
+        if (this.autoSaveAccumSec >= 12) {
+          this.autoSaveAccumSec = 0;
+          this.saveCurrentRun();
         }
       } else {
         // Guest: responsive local movement + smooth Host-Authoritative interpolation (no independent Bandit/Divine AI)
@@ -5501,7 +5870,19 @@ export class QQWorldEngine {
     this.camera.getWorldDirection(_v1);
     this.audio.updateListener(this.px, this.py + 1.4, this.pz, _v1.x, _v1.y, _v1.z);
     this.audio.tickAtmosphere(dt, this.timeOfDay, this.px, this.pz, fuelRatio);
-    this.audio.tickMusic(selectMusicMood(this.timeOfDay, this.thiefState, this.partyActive), false);
+    const banditDist =
+      this.gameMode === 'cozy'
+        ? Number.POSITIVE_INFINITY
+        : Math.hypot(this.px - this.thiefX, this.pz - this.thiefZ);
+    this.audio.tickMusic(
+      selectMusicMood(
+        this.timeOfDay,
+        this.gameMode === 'cozy' ? null : this.thiefState,
+        this.partyActive,
+      ),
+      false,
+      banditDist,
+    );
 
     // Throttled HUD snapshot push (cadence scaled per device tier unless dirty)
     if (this.hudDirty || nowMs - this.lastHudPushMs >= this.perfBudget.hudPushIntervalMs) {
@@ -5591,6 +5972,8 @@ export class QQWorldEngine {
         : 1.0;
     const maxSpeed = baseSpeed * sprintMult * Math.max(swiftMult, ribbonMult, somersaultMult);
 
+    const onIceNow = this.grounded && isOnFrozenSkatingPond(this.px, this.pz);
+
     let targetVx = 0;
     let targetVz = 0;
     if (moving) {
@@ -5605,18 +5988,46 @@ export class QQWorldEngine {
       targetVx = wx * analogSpeed;
       targetVz = wz * analogSpeed;
 
-      // Smoothly turn player toward movement vector (facing -Z in local rig)
+      // Smoothly turn player toward movement vector (slightly silkier turn feel while skating on ice)
       const desiredYaw = Math.atan2(-wx, -wz);
       let diff = desiredYaw - this.playerYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.playerYaw += diff * (1 - Math.exp(-14 * dt));
+      this.playerYaw += diff * (1 - Math.exp(-(onIceNow ? 8.0 : 14) * dt));
     }
 
-    const accel = this.grounded ? 16 : 6.5;
-    const dampT = 1 - Math.exp(-accel * dt);
-    this.vx = THREE.MathUtils.lerp(this.vx, targetVx, dampT);
-    this.vz = THREE.MathUtils.lerp(this.vz, targetVz, dampT);
+    let iceCarveSlip = 0;
+    let targetBankLean = 0;
+    if (onIceNow) {
+      const skate = stepIceSkatingVelocity({
+        vx: this.vx,
+        vz: this.vz,
+        targetVx,
+        targetVz,
+        moving,
+        maxGroundSpeed: maxSpeed,
+        dt,
+      });
+      this.vx = skate.vx;
+      this.vz = skate.vz;
+      iceCarveSlip = skate.carveSlip;
+      targetBankLean = skate.bankLean;
+
+      // Gently align facing along glide vector while coasting freely on the ice pond
+      if (!moving && skate.speed > 0.75) {
+        const glideYaw = Math.atan2(-this.vx, -this.vz);
+        let diff = glideYaw - this.playerYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.playerYaw += diff * (1 - Math.exp(-5.0 * dt));
+      }
+    } else {
+      const accel = this.grounded ? 16 : 6.5;
+      const dampT = 1 - Math.exp(-accel * dt);
+      this.vx = THREE.MathUtils.lerp(this.vx, targetVx, dampT);
+      this.vz = THREE.MathUtils.lerp(this.vz, targetVz, dampT);
+    }
+    this.iceBankLean = THREE.MathUtils.lerp(this.iceBankLean, targetBankLean, 1 - Math.exp(-9 * dt));
 
     // Coyote time, jump buffer, & Gale Leap mid-air double-jump
     if (this.grounded) {
@@ -5773,6 +6184,9 @@ export class QQWorldEngine {
           if (summitBm) summitBm.squashElapsed = 0.14;
           this.audio.playAbilityCast();
           this.spawnBurst(this.px, this.py + 0.15, this.pz, 0xfde047, 14, 3.6, 0.75, 0.95);
+        } else if (isOnFrozenSkatingPond(this.px, this.pz)) {
+          this.audio.playIceSkateGlide?.(0.95, true);
+          this.spawnBurst(this.px, this.py + 0.08, this.pz, 0xbae6fd, 8, 2.3, 0.45, 0.75);
         } else {
           this.audio.playFootstep(isOnCreekBridge(this.px, this.pz) || distanceToTrail(this.px, this.pz) < 2.6);
           this.spawnBurst(this.px, this.py + 0.08, this.pz, 0xded4bc, 4, 1.6, 0.35, 0.65);
@@ -5792,17 +6206,54 @@ export class QQWorldEngine {
       this.playerRig.bodyPivot.visible = true;
     }
 
-    // Distance-synced walk gait & squash-and-stretch damping
+    // Distance-synced walk gait / ice-skating glide audio & icy skate-spray particles
     const horizSpeed = Math.hypot(this.vx, this.vz);
+    const skatingOnIce = this.grounded && isOnFrozenSkatingPond(this.px, this.pz);
+    this.iceCarveSfxCooldown = Math.max(0, this.iceCarveSfxCooldown - dt);
+
     if (this.grounded && horizSpeed > 0.35) {
       this.walkDistance += horizSpeed * dt;
-      if (this.walkDistance - this.lastStepDist > 2.05) {
+      const stepSpacing = skatingOnIce ? 2.85 : 2.05;
+      if (this.walkDistance - this.lastStepDist > stepSpacing) {
         this.lastStepDist = this.walkDistance;
-        this.audio.playFootstep(
-          isOnCreekBridge(this.px, this.pz) ||
-            distanceToTrail(this.px, this.pz) < 2.6 ||
-            Math.hypot(this.px, this.pz) < 9,
+        if (skatingOnIce) {
+          this.audio.playIceSkateGlide?.(Math.min(1, horizSpeed / 8.5), false);
+        } else {
+          this.audio.playFootstep(
+            isOnCreekBridge(this.px, this.pz) ||
+              distanceToTrail(this.px, this.pz) < 2.6 ||
+              Math.hypot(this.px, this.pz) < 9,
+          );
+        }
+      }
+    }
+
+    if (skatingOnIce && horizSpeed > 1.35) {
+      this.iceSprayTimer += dt;
+      const carvingHard = iceCarveSlip > 0.42 && horizSpeed > 3.0;
+      const sprayInterval = carvingHard
+        ? this.mats.lightweightPbr
+          ? 0.08
+          : 0.055
+        : this.mats.lightweightPbr
+          ? 0.13
+          : 0.085;
+      if (this.iceSprayTimer >= sprayInterval) {
+        this.iceSprayTimer = 0;
+        this.spawnBurst(
+          this.px,
+          this.py + 0.07,
+          this.pz,
+          carvingHard ? 0xf0f9ff : 0xbae6fd,
+          carvingHard ? 4 : 2,
+          carvingHard ? 2.2 : 1.15,
+          carvingHard ? 0.42 : 0.3,
+          carvingHard ? 0.68 : 0.48,
         );
+      }
+      if (carvingHard && this.iceCarveSfxCooldown <= 0) {
+        this.iceCarveSfxCooldown = 0.34;
+        this.audio.playIceSkateGlide?.(Math.min(1.1, 0.55 + iceCarveSlip * 0.6), true);
       }
     }
 
@@ -5846,13 +6297,35 @@ export class QQWorldEngine {
       this.wayfindingSparkleTimer = 0;
     }
 
-    const gait = Math.sin(this.walkDistance * 3.1);
+    const gait = Math.sin(this.walkDistance * (skatingOnIce ? 1.45 : 3.1));
     const swing = this.grounded ? Math.min(1, horizSpeed / 6.5) * 0.65 : 0.25;
-    this.playerRig.leftLeg.rotation.x = gait * swing;
-    this.playerRig.rightLeg.rotation.x = -gait * swing;
-    this.playerRig.leftArm.rotation.x = -gait * swing * 0.65;
-    this.playerRig.rightArm.rotation.x = gait * swing * 0.65;
+    if (skatingOnIce && horizSpeed > 0.65) {
+      if (moving) {
+        // Long sweeping skate pushes across the ice
+        this.playerRig.leftLeg.rotation.x = gait * swing * 0.85;
+        this.playerRig.rightLeg.rotation.x = -gait * swing * 0.85;
+        this.playerRig.leftArm.rotation.x = -gait * swing * 0.42;
+        this.playerRig.rightArm.rotation.x = gait * swing * 0.42;
+      } else {
+        // Graceful one-foot coasting glide pose when sliding freely
+        this.playerRig.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerRig.leftLeg.rotation.x, -0.34, 1 - Math.exp(-10 * dt));
+        this.playerRig.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerRig.rightLeg.rotation.x, 0.24, 1 - Math.exp(-10 * dt));
+        this.playerRig.leftArm.rotation.x = THREE.MathUtils.lerp(this.playerRig.leftArm.rotation.x, -0.12, 1 - Math.exp(-10 * dt));
+        this.playerRig.rightArm.rotation.x = THREE.MathUtils.lerp(this.playerRig.rightArm.rotation.x, 0.12, 1 - Math.exp(-10 * dt));
+      }
+    } else {
+      this.playerRig.leftLeg.rotation.x = gait * swing;
+      this.playerRig.rightLeg.rotation.x = -gait * swing;
+      this.playerRig.leftArm.rotation.x = -gait * swing * 0.65;
+      this.playerRig.rightArm.rotation.x = gait * swing * 0.65;
+    }
     this.animatePlayerCrownAndIdle(this.elapsedSec, horizSpeed);
+    if (skatingOnIce && horizSpeed > 0.65) {
+      const glideWeight = Math.min(1, (horizSpeed - 0.65) / 3.5);
+      this.playerRig.bodyPivot.rotation.z = this.iceBankLean * 0.28;
+      this.playerRig.leftArm.rotation.z = 0.52 * glideWeight;
+      this.playerRig.rightArm.rotation.z = -0.52 * glideWeight;
+    }
     if (this.playerSomersaultTimer > 0) {
       this.playerSomersaultTimer = Math.max(0, this.playerSomersaultTimer - dt);
       const t = 1 - this.playerSomersaultTimer / 0.68;
@@ -6233,8 +6706,11 @@ export class QQWorldEngine {
         // Player damage & knockback check (jump over arc_crystal rings!)
         const canJumpOver = h.def.kind === 'arc_crystal' && this.py > h.def.y + 1.05;
         if (playerDist < h.def.radius * 0.92 && !canJumpOver && this.invulnTimer <= 0) {
-          const dmgRes = applyHazardDamage(this.rules, 1);
-          if (dmgRes.blockedByWard) {
+          const dmgRes = applyHazardDamage(this.rules, 1, this.gameMode);
+          if (dmgRes.protectedByCozy) {
+            this.invulnTimer = 0.9;
+            this.spawnBurst(this.px, this.py + 0.85, this.pz, 0x99f6e4, 8, 2.4, 0.5, 0.8);
+          } else if (dmgRes.blockedByWard) {
             this.invulnTimer = 0.9;
             this.audio.playAbilityCast();
             this.spawnBurst(this.px, this.py + 0.9, this.pz, 0x80f0e6, 12, 3.4, 0.6, 0.9);
@@ -6261,6 +6737,7 @@ export class QQWorldEngine {
             );
 
             if (dmgRes.defeated) {
+              clearSavedRun();
               this.endRun = createEndRunSnapshot(
                 'defeat',
                 this.rules,
@@ -8075,6 +8552,14 @@ export class QQWorldEngine {
     }
     this.lastHudPushMs = nowMs;
     this.hudDirty = false;
+    if (
+      force &&
+      this.phase === 'playing' &&
+      this.coopRole !== 'guest' &&
+      nowMs - this.lastAutoSaveMs >= 800
+    ) {
+      this.saveCurrentRun();
+    }
 
     // Expire ephemeral banners automatically
     if (this.recentCapture && nowMs - this.recentCapture.timestamp > 4200) {
@@ -8176,7 +8661,7 @@ export class QQWorldEngine {
       this.thiefState === 'raiding_sanctuary' ||
       this.thiefState === 'retrieving_drop' ||
       this.thiefState === 'stunned';
-    if (!thiefHiddenInCover && (thiefActive || thiefDist < 45)) {
+    if (this.gameMode !== 'cozy' && !thiefHiddenInCover && (thiefActive || thiefDist < 45)) {
       blips.push({
         x: this.thiefX,
         z: this.thiefZ,
@@ -8230,7 +8715,7 @@ export class QQWorldEngine {
     });
 
     const thiefStatus: ThiefStatus | null =
-      !thiefHiddenInCover && (thiefActive || thiefDist < 36)
+      this.gameMode !== 'cozy' && !thiefHiddenInCover && (thiefActive || thiefDist < 36)
         ? {
             state: this.thiefState,
             distanceMeters: Math.max(1, Math.round(thiefDist)),
@@ -8247,6 +8732,7 @@ export class QQWorldEngine {
     this.onSnapshot({
       phase: this.phase,
       seed: this.layout.seed,
+      gameMode: this.gameMode,
       timeOfDay: this.timeOfDay,
       hearts: this.rules.hearts,
       maxHearts: this.rules.maxHearts,
@@ -8289,6 +8775,7 @@ export class QQWorldEngine {
       minimapBlips: blips,
       muted: this.audio.isMuted(),
       musicEnabled: this.audio.isMusicEnabled(),
+      weatherAccentsEnabled: this.weatherAccentsEnabled,
       activeNarrative: this.activeNarrative,
       unlockedRiddleIds: [...this.rules.unlockedRiddleIds],
       collectedWildflowers: [...this.rules.collectedWildflowers],
@@ -8464,6 +8951,7 @@ export class QQWorldEngine {
         this.coopNet.send({
           type: 'coop:welcome',
           seed: this.layout.seed,
+          gameMode: this.gameMode,
           timeOfDay: this.timeOfDay,
           snapshot: this.buildCoopWorldSnapshot(),
         });
@@ -8661,6 +9149,7 @@ export class QQWorldEngine {
     return {
       seq: ++this.coopSeq,
       elapsedSec: this.elapsedSec,
+      gameMode: this.gameMode,
       timeOfDay: this.timeOfDay,
       p1: {
         x: this.px,
@@ -9041,6 +9530,9 @@ export class QQWorldEngine {
       this.coopPeerConnected = true;
       this.coopStatus = 'connected';
       this.coopLastAppliedSeq = -1;
+      if (msg.gameMode) {
+        this.gameMode = msg.gameMode;
+      }
       this.buildWorld(msg.seed);
       this.setTimeOfDay(msg.timeOfDay);
       this.applyCoopWorldSnapshot(msg.snapshot, true);
@@ -9112,6 +9604,12 @@ export class QQWorldEngine {
     if (snapshot.seq <= this.coopLastAppliedSeq && !snapImmediately) return;
     this.coopLastAppliedSeq = snapshot.seq;
 
+    if (snapshot.gameMode && this.gameMode !== snapshot.gameMode) {
+      this.gameMode = snapshot.gameMode;
+      if (this.thiefRig) {
+        this.thiefRig.root.visible = this.gameMode !== 'cozy';
+      }
+    }
     if (this.timeOfDay !== snapshot.timeOfDay) {
       this.setTimeOfDay(snapshot.timeOfDay);
     }
@@ -9443,6 +9941,10 @@ export class QQWorldEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
 
+    window.removeEventListener('pointerdown', this.onGlobalUserGesture);
+    window.removeEventListener('keydown', this.onGlobalUserGesture);
+    window.removeEventListener('pagehide', this.onPageHideSave);
+    document.removeEventListener('visibilitychange', this.onVisibilitySave);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
@@ -9460,6 +9962,10 @@ export class QQWorldEngine {
       this.worldDisposables[i].dispose();
     }
     this.worldDisposables = [];
+    if (this.weatherSkyRig) {
+      this.weatherSkyRig.dispose();
+      this.weatherSkyRig = null;
+    }
     if (this.qqMagicPoints) {
       this.qqMagicPoints.geometry.dispose();
       (this.qqMagicPoints.material as THREE.Material).dispose();

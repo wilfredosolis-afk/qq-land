@@ -452,3 +452,169 @@ export function getSpawnPoint(seedNum: number): { x: number; y: number; z: numbe
   const y = groundHeightAt(x, z, seedNum);
   return { x, y, z, yaw: 0 };
 }
+
+/** World anchor at the Rainbow Waterfall Cove cascade splashdown for 3D spatial water audio. */
+export const WATERFALL_AUDIO_COORDS = { x: -91.5, y: 2.2, z: 46.0 } as const;
+
+/**
+ * True when world (x, z) lies inside the glossy Frostglen frozen ice-skating pond
+ * (just inside the soft snowdrift rim collar so stepping off onto snow regains instant traction).
+ */
+export function isOnFrozenSkatingPond(x: number, z: number): boolean {
+  const dx = x - FROSTGLEN_POND_COORDS.x;
+  const dz = z - FROSTGLEN_POND_COORDS.z;
+  const innerR = FROSTGLEN_POND_RADIUS - 0.15;
+  return dx * dx + dz * dz <= innerR * innerR;
+}
+
+export interface IceSkatingStepInput {
+  vx: number;
+  vz: number;
+  targetVx: number;
+  targetVz: number;
+  moving: boolean;
+  maxGroundSpeed: number;
+  dt: number;
+}
+
+export interface IceSkatingStepResult {
+  vx: number;
+  vz: number;
+  /** Current horizontal slide speed (m/s). */
+  speed: number;
+  /** 0..1 intensity of hard edge-carving / braking against current slide momentum. */
+  carveSlip: number;
+  /** Signed banking lean (-1..1) into the skater's curve for body tilt animation. */
+  bankLean: number;
+}
+
+/**
+ * Low-friction ice-skating velocity integrator for the Frostglen frozen skating circle.
+ * Gives breezy glide speed (+24%), long silky coasting momentum when releasing input,
+ * and playful sweeping edge-carving when turning or reversing direction.
+ */
+export function stepIceSkatingVelocity(input: IceSkatingStepInput): IceSkatingStepResult {
+  const { vx, vz, targetVx, targetVz, moving, maxGroundSpeed, dt } = input;
+  const iceTopSpeed = maxGroundSpeed * 1.24;
+  const prevSpeed = Math.hypot(vx, vz);
+
+  let nextVx = vx;
+  let nextVz = vz;
+  let carveSlip = 0;
+  let bankLean = 0;
+
+  if (moving) {
+    const desiredVx = targetVx * 1.24;
+    const desiredVz = targetVz * 1.24;
+    const desiredSpeed = Math.hypot(desiredVx, desiredVz);
+
+    if (prevSpeed > 1.2 && desiredSpeed > 0.1) {
+      const vnx = vx / prevSpeed;
+      const vnz = vz / prevSpeed;
+      const dnx = desiredVx / desiredSpeed;
+      const dnz = desiredVz / desiredSpeed;
+      const dot = Math.max(-1, Math.min(1, vnx * dnx + vnz * dnz));
+      // Strong carve/brake spray when cutting across or opposing slide momentum
+      carveSlip = Math.min(1, ((1 - dot) * 0.5) * Math.min(1, prevSpeed / 6.0));
+      // Signed 2D cross product for graceful lateral skating lean into the curve
+      const cross = vnx * dnz - vnz * dnx;
+      bankLean = Math.max(-1, Math.min(1, cross * Math.min(1, prevSpeed / 5.0)));
+    }
+
+    // Slippery ice traction (~7x lower than dry ground's accel=16) so turns carve sweeping arcs
+    const iceAccel = 2.35;
+    const blend = 1 - Math.exp(-iceAccel * dt);
+    nextVx = vx + (desiredVx - vx) * blend;
+    nextVz = vz + (desiredVz - vz) * blend;
+  } else {
+    // Low-friction ice coasting: slides smoothly across the circle before gliding to a gentle stop
+    const iceCoastDrag = 0.92;
+    const decay = Math.exp(-iceCoastDrag * dt);
+    nextVx = vx * decay;
+    nextVz = vz * decay;
+    if (Math.hypot(nextVx, nextVz) < 0.12) {
+      nextVx = 0;
+      nextVz = 0;
+    }
+  }
+
+  let speed = Math.hypot(nextVx, nextVz);
+  if (speed > iceTopSpeed && speed > 0.0001) {
+    const clampScale = iceTopSpeed / speed;
+    nextVx *= clampScale;
+    nextVz *= clampScale;
+    speed = iceTopSpeed;
+  }
+
+  return { vx: nextVx, vz: nextVz, speed, carveSlip, bankLean };
+}
+
+export interface WaterAudioProximity {
+  creekX: number;
+  creekY: number;
+  creekZ: number;
+  creekDist: number;
+  creekIntensity: number;
+  waterfallX: number;
+  waterfallY: number;
+  waterfallZ: number;
+  waterfallDist: number;
+  waterfallIntensity: number;
+}
+
+const CREEK_SEARCH_OFFSETS = [-0.12, -0.06, 0, 0.06, 0.12] as const;
+
+/**
+ * Computes the closest point along meandering Crystal Creek and smooth proximity intensities (0..1)
+ * for both Crystal Creek and Rainbow Waterfall Cove so 3D spatial water audio follows the player
+ * naturally along the entire shoreline and swells richly beneath the waterfall.
+ */
+export function sampleWaterAudioProximity(playerX: number, playerZ: number): WaterAudioProximity {
+  const rawAngle = Math.atan2(playerZ, playerX);
+  const baseAngle =
+    rawAngle < 0
+      ? playerX >= 0
+        ? CREEK_ARC_MIN
+        : CREEK_ARC_MAX
+      : Math.max(CREEK_ARC_MIN, Math.min(CREEK_ARC_MAX, rawAngle));
+
+  let bestX = 0;
+  let bestZ = 82;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < CREEK_SEARCH_OFFSETS.length; i++) {
+    const a = Math.max(CREEK_ARC_MIN, Math.min(CREEK_ARC_MAX, baseAngle + CREEK_SEARCH_OFFSETS[i]));
+    const r = creekCenterRadius(a);
+    const cx = Math.cos(a) * r;
+    const cz = Math.sin(a) * r;
+    const dx = playerX - cx;
+    const dz = playerZ - cz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestX = cx;
+      bestZ = cz;
+    }
+  }
+
+  const creekDist = Math.sqrt(bestDistSq);
+  const creekIntensity = 1 - smoothstep(9, 48, creekDist);
+
+  const waterfallDist = Math.hypot(
+    playerX - WATERFALL_AUDIO_COORDS.x,
+    playerZ - WATERFALL_AUDIO_COORDS.z,
+  );
+  const waterfallIntensity = 1 - smoothstep(12, 56, waterfallDist);
+
+  return {
+    creekX: bestX,
+    creekY: WATER_LEVEL + 0.25,
+    creekZ: bestZ,
+    creekDist,
+    creekIntensity,
+    waterfallX: WATERFALL_AUDIO_COORDS.x,
+    waterfallY: WATERFALL_AUDIO_COORDS.y,
+    waterfallZ: WATERFALL_AUDIO_COORDS.z,
+    waterfallDist,
+    waterfallIntensity,
+  };
+}

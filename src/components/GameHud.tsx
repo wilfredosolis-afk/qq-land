@@ -17,6 +17,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   RARITY_META,
@@ -36,6 +37,8 @@ import {
   type Language,
 } from '../game/i18n';
 import { PLAYABLE_RADIUS, SAFE_HAVEN_RADIUS } from '../game/terrain';
+import { PARTY_MUSIC_ATTRIBUTION } from '../game/qqMusicScore';
+import { evaluateOnboardingGuide } from '../game/saveRun';
 import { QQPortraitSVG, VitalityHeartSVG } from './QQEmblemSVG';
 import { TouchActionCluster, TouchJoystick } from './TouchControls';
 
@@ -44,6 +47,8 @@ interface GameHudProps {
   allQQs: readonly QQCreature[];
   language: Language;
   touchMode: boolean;
+  onboardingDismissed: boolean;
+  onDismissOnboarding: () => void;
   onToggleTouchMode: () => void;
   onTouchMove: (x: number, z: number) => void;
   onTouchSprint: (active: boolean) => void;
@@ -68,6 +73,8 @@ export const GameHud = memo(function GameHud({
   allQQs,
   language,
   touchMode,
+  onboardingDismissed,
+  onDismissOnboarding,
   onToggleTouchMode,
   onTouchMove,
   onTouchSprint,
@@ -106,6 +113,20 @@ export const GameHud = memo(function GameHud({
   const safeHavenMinimapR = Math.max(4.5, (SAFE_HAVEN_RADIUS / PLAYABLE_RADIUS) * minimapRadiusPx);
 
   const canStoke = hud.woodCount > 0 && hud.fireFuel < hud.maxFireFuel - 0.5;
+  const onboardingGuide = evaluateOnboardingGuide({
+    dismissed: onboardingDismissed,
+    partyActive: hud.partyActive,
+    collectedCount: hud.collectedIds.length,
+    carryingCount,
+    securedCount,
+  });
+  const onboardingText =
+    onboardingGuide.stepId === 'find_otter'
+      ? ui.onboardingFindOtter(touchMode)
+      : onboardingGuide.stepId === 'bank_campfire'
+        ? ui.onboardingBankCampfire
+        : ui.onboardingFollowFireflies;
+
   const canUpgrade =
     hud.nextUpgradeStoneCost !== null && hud.stoneCount >= hud.nextUpgradeStoneCost;
 
@@ -167,6 +188,32 @@ export const GameHud = memo(function GameHud({
                 </span>
               </div>
             )}
+            <div
+              className="text-[10px] text-[#c7bfa9]/90 leading-tight mt-0.5 truncate max-w-[260px] sm:max-w-[340px]"
+              data-testid="party-music-credit"
+            >
+              <span>♪ </span>
+              <a
+                href={PARTY_MUSIC_ATTRIBUTION.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onPointerDown={(e) => e.stopPropagation()}
+                className="underline decoration-[#e6c57a]/45 hover:text-[#fbf4e1]"
+              >
+                {PARTY_MUSIC_ATTRIBUTION.title}
+              </a>
+              <span> — {PARTY_MUSIC_ATTRIBUTION.author} (</span>
+              <a
+                href={PARTY_MUSIC_ATTRIBUTION.licenseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onPointerDown={(e) => e.stopPropagation()}
+                className="underline decoration-[#e6c57a]/45 hover:text-[#fbf4e1]"
+              >
+                CC BY 4.0
+              </a>
+              <span>)</span>
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -599,15 +646,21 @@ export const GameHud = memo(function GameHud({
                   </span>
                   <span
                     className={`font-mono-num text-[10px] font-semibold ${
-                      !hud.fireLit
-                        ? 'text-[#f87171]'
-                        : fuelPct < 25
-                          ? 'text-[#fb923c]'
-                          : 'text-[#fbbf24]'
+                      hud.gameMode === 'cozy'
+                        ? 'text-[#6ee7b7]'
+                        : !hud.fireLit
+                          ? 'text-[#f87171]'
+                          : fuelPct < 25
+                            ? 'text-[#fb923c]'
+                            : 'text-[#fbbf24]'
                     }`}
                     data-testid="hud-fire-pct"
                   >
-                    {hud.fireLit ? ui.firePct(fuelPct) : ui.fireOut}
+                    {hud.gameMode === 'cozy'
+                      ? ui.cozyFireLabel
+                      : hud.fireLit
+                        ? ui.firePct(fuelPct)
+                        : ui.fireOut}
                   </span>
                 </div>
                 <div className="flex items-baseline gap-2 text-xs font-mono-num mt-0.5 leading-none">
@@ -689,15 +742,21 @@ export const GameHud = memo(function GameHud({
               )}
               <span
                 className={`sm:hidden inline-flex items-center gap-1 font-semibold ${
-                  !hud.fireLit
-                    ? 'text-[#f87171]'
-                    : fuelPct < 25
-                      ? 'text-[#fb923c]'
-                      : 'text-[#fbbf24]'
+                  hud.gameMode === 'cozy'
+                    ? 'text-[#6ee7b7]'
+                    : !hud.fireLit
+                      ? 'text-[#f87171]'
+                      : fuelPct < 25
+                        ? 'text-[#fb923c]'
+                        : 'text-[#fbbf24]'
                 }`}
               >
                 <Flame className="w-3 h-3" aria-hidden="true" />
-                {hud.fireLit ? `${fuelPct}%` : ui.fireOutShort}
+                {hud.gameMode === 'cozy'
+                  ? ui.cozyModeLabel
+                  : hud.fireLit
+                    ? `${fuelPct}%`
+                    : ui.fireOutShort}
               </span>
               <span className="inline-flex items-center gap-1 text-[#f4c678]">
                 <Trees className="w-3 h-3 text-[#d99b4e]" aria-hidden="true" />
@@ -788,6 +847,38 @@ export const GameHud = memo(function GameHud({
               </>
             )}
           </div>
+
+          {/* First-Minute Onboarding Mini-Guide Strip (auto-retires once 2+ QQs found or dismissed) */}
+          {onboardingGuide.visible && !hud.activePeekCottage && (
+            <div
+              className="pointer-events-auto flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#132528]/92 border border-[#6ee7b7]/45 shadow-[0_8px_20px_rgba(6,12,15,0.45)] w-fit max-w-[calc(100vw-118px)] sm:max-w-md"
+              data-testid="onboarding-guide-strip"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#6ee7b7] shrink-0" aria-hidden="true" />
+              <div className="flex flex-col min-w-0 leading-snug">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#6ee7b7]">
+                  {ui.onboardingEyebrow(onboardingGuide.stepNumber, onboardingGuide.totalSteps)}
+                </span>
+                <span className="text-[11px] sm:text-xs font-medium text-[#fbf4e1]">
+                  {onboardingText}
+                </span>
+              </div>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="dismiss-onboarding-btn"
+                aria-label={ui.onboardingDismiss}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onDismissOnboarding();
+                }}
+                className="ml-1 w-6 h-6 rounded-lg flex items-center justify-center text-[#9ec4bc] hover:text-[#fbf4e1] hover:bg-[#1e3a3f] transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
           {/* Secured Divine QQs Autonomous Sanctuary Passive Status (hidden while everyone is dancing at the Party!) */}
           {!hud.partyActive && hud.divineForagers.length > 0 && (

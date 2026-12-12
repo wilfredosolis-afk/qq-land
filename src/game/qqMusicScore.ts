@@ -2,6 +2,102 @@ import type { ThiefStatus, TimeOfDay } from './types';
 
 export type QQMusicMood = 'meadow' | 'dusk' | 'bandit' | 'party';
 
+/**
+ * End-game Grand Sanctuary Celebration track & required CC BY 4.0 attribution:
+ * Teaser Background Music by Migfus20 -- https://freesound.org/s/560738/ -- License: Attribution 4.0
+ */
+export const PARTY_MUSIC_TRACK_PATH = 'audio/party-celebration-migfus20.mp3';
+
+export const PARTY_MUSIC_ATTRIBUTION = {
+  title: 'Teaser Background Music',
+  author: 'Migfus20',
+  url: 'https://freesound.org/s/560738/',
+  license: 'Attribution 4.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+  fullCredit:
+    'Teaser Background Music by Migfus20 -- https://freesound.org/s/560738/ -- License: Attribution 4.0',
+} as const;
+
+/**
+ * Spatial Crystal Creek & Rainbow Waterfall Cove ambient water sound & required CC BY 4.0 attribution:
+ * Stream, Water, C.wav by InspectorJ -- https://freesound.org/s/339324/ -- License: Attribution 4.0
+ * (Normalized, mono-mixed for 3D HRTF spatialization, and seamlessly looped for game ambience.)
+ */
+export const WATER_AMBIENCE_TRACK_PATH = 'audio/stream-water-inspectorj.wav';
+
+export const WATER_AMBIENCE_ATTRIBUTION = {
+  title: 'Stream, Water, C.wav',
+  author: 'InspectorJ',
+  url: 'https://freesound.org/s/339324/',
+  license: 'Attribution 4.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+  changesNote: 'Trimmed, normalized & seamlessly looped for game ambience',
+  fullCredit:
+    'Stream, Water, C.wav by InspectorJ -- https://freesound.org/s/339324/ -- License: Attribution 4.0',
+} as const;
+
+/**
+ * Main Menu / Title Screen background music:
+ * calm_happy_rpgTownBackground.mp3 by SciCodeDev -- https://freesound.org/s/442911/ -- License: CC0 1.0
+ */
+export const MENU_MUSIC_TRACK_PATH = 'audio/title-menu-scicodedev.mp3';
+
+export const MENU_MUSIC_ATTRIBUTION = {
+  title: 'Calm Happy RPG Town Background',
+  author: 'SciCodeDev',
+  url: 'https://freesound.org/s/442911/',
+  license: 'CC0 1.0',
+  licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+  fullCredit:
+    'Calm Happy RPG Town Background by SciCodeDev -- https://freesound.org/s/442911/ -- License: CC0 1.0',
+} as const;
+
+/**
+ * Frostglen Snowfields winter wind biome ambience:
+ * Wind4.aif by pushtobreak -- https://freesound.org/s/17825/ -- License: Attribution NonCommercial 4.0
+ * (Converted from AIFF to 16-bit WAV, trimmed, normalized & seamlessly looped for Frostglen Snowfields.)
+ */
+export const WINTER_WIND_TRACK_PATH = 'audio/winter-winds-pushtobreak.wav';
+
+export const WINTER_WIND_ATTRIBUTION = {
+  title: 'Wind4.aif',
+  author: 'pushtobreak',
+  url: 'https://freesound.org/s/17825/',
+  license: 'Attribution NonCommercial 4.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by-nc/4.0/',
+  changesNote: 'Converted to WAV, trimmed, normalized & seamlessly looped for Frostglen Snowfields',
+  fullCredit:
+    'Wind4.aif by pushtobreak -- https://freesound.org/s/17825/ -- License: Attribution NonCommercial 4.0',
+} as const;
+
+/**
+ * Bandit QQ ("Umbra Snatch") proximity-reactive chase bass line:
+ * Bass Line Theme Loop by Mrthenoronha -- https://freesound.org/s/512379/
+ */
+export const BANDIT_CHASE_TRACK_PATH = 'audio/bandit-chase-mrthenoronha.wav';
+
+export const BANDIT_CHASE_ATTRIBUTION = {
+  title: 'Bass Line Theme Loop',
+  author: 'Mrthenoronha',
+  url: 'https://freesound.org/s/512379/',
+  license: 'CC BY-NC 4.0',
+  licenseUrl: 'https://freesound.org/s/512379/',
+  fullCredit: 'Bass Line Theme Loop by Mrthenoronha -- https://freesound.org/s/512379/',
+} as const;
+
+/**
+ * Computes normalized chase intensity (0.08 far away -> 1.00 right behind player)
+ * so the Bandit's bass-line theme swells unmistakably louder and brighter the closer Umbra Snatch gets!
+ */
+export function computeBanditChaseIntensity(distanceMeters: number): number {
+  if (Number.isNaN(distanceMeters) || distanceMeters <= 5) return 1.0;
+  if (!Number.isFinite(distanceMeters) || distanceMeters >= 60) return 0.08;
+  const t = (distanceMeters - 5) / (60 - 5); // 0 at 5m -> 1 at 60m
+  const smooth = t * t * (3 - 2 * t);
+  const closeness = Math.pow(1 - smooth, 1.35);
+  return 0.08 + 0.92 * closeness;
+}
+
 export interface MusicStepFrame {
   /** Duration of one 8th-note step in seconds. */
   stepSec: number;

@@ -4,6 +4,7 @@ import {
   type DroppedQQRecord,
   type EndRunSnapshot,
   type FieldShrineKind,
+  type GameMode,
   type NarrativeChoice,
   type QQCreature,
   type Rarity,
@@ -216,7 +217,17 @@ export function collectResourceInState(
 export function tickCampfireFuel(
   state: GameRulesState,
   dt: number,
+  gameMode: GameMode = 'classic',
 ): { state: GameRulesState; justExtinguished: boolean } {
+  if (gameMode === 'cozy') {
+    if (state.fireFuel >= MAX_FIRE_FUEL) {
+      return { state, justExtinguished: false };
+    }
+    return {
+      state: { ...state, fireFuel: MAX_FIRE_FUEL },
+      justExtinguished: false,
+    };
+  }
   if (state.fireFuel <= 0 || dt <= 0) {
     return { state, justExtinguished: false };
   }
@@ -661,14 +672,19 @@ export function activateSlotAbility(
 export function applyHazardDamage(
   state: GameRulesState,
   damage = 1,
-): { state: GameRulesState; blockedByWard: boolean; defeated: boolean } {
+  gameMode: GameMode = 'classic',
+): { state: GameRulesState; blockedByWard: boolean; protectedByCozy: boolean; defeated: boolean } {
+  if (gameMode === 'cozy') {
+    return { state, blockedByWard: false, protectedByCozy: true, defeated: false };
+  }
   if (state.activeBuffs.hazardWardSec > 0) {
-    return { state, blockedByWard: true, defeated: false };
+    return { state, blockedByWard: true, protectedByCozy: false, defeated: false };
   }
   const nextHearts = Math.max(0, state.hearts - damage);
   return {
     state: { ...state, hearts: nextHearts },
     blockedByWard: false,
+    protectedByCozy: false,
     defeated: nextHearts <= 0,
   };
 }

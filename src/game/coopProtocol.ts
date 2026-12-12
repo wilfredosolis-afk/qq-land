@@ -1,6 +1,7 @@
 import type { GameRulesState } from './rules';
 import type {
   DivineForagerState,
+  GameMode,
   ResourceKind,
   ThiefStatus,
   TimeOfDay,
@@ -82,6 +83,7 @@ export interface CoopDroppedResourceSnapshot {
 export interface CoopWorldSnapshot {
   seq: number;
   elapsedSec: number;
+  gameMode?: GameMode;
   timeOfDay: TimeOfDay;
   p1: CoopPlayerPose;
   p2: CoopPlayerPose | null;
@@ -147,6 +149,7 @@ export type CoopMessage =
   | {
       type: 'coop:welcome';
       seed: string;
+      gameMode?: GameMode;
       timeOfDay: TimeOfDay;
       snapshot: CoopWorldSnapshot;
     }

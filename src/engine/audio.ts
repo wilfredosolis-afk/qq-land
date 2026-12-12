@@ -1,10 +1,33 @@
 import type { HazardKind, Rarity, TimeOfDay } from '../game/types';
-import { getMusicStepEvents, midiToFreq, type QQMusicMood } from '../game/qqMusicScore';
+import {
+  BANDIT_CHASE_TRACK_PATH,
+  MENU_MUSIC_TRACK_PATH,
+  PARTY_MUSIC_TRACK_PATH,
+  WATER_AMBIENCE_TRACK_PATH,
+  WINTER_WIND_TRACK_PATH,
+  computeBanditChaseIntensity,
+  getMusicStepEvents,
+  midiToFreq,
+  type QQMusicMood,
+} from '../game/qqMusicScore';
+import {
+  WATERFALL_AUDIO_COORDS,
+  frostglenSnowWeightAt,
+  sampleWaterAudioProximity,
+} from '../game/terrain';
+
+function resolvePublicAudioUrl(trackPath: string): string {
+  const base =
+    (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  return `${base.endsWith('/') ? base : `${base}/`}${trackPath}`;
+}
 
 /**
  * 3D Spatial Audio Engine using Web Audio API (HRTF PannerNodes + procedural synthesis).
  * Features adaptive procedural QQ Land soundtrack (Golden Meadow harp/kalimba, Starlit Dusk celesta,
- * sneaky Bandit pizzicato chase), layered woodland breeze, spatialized Campfire crackling,
+ * sneaky Bandit pizzicato chase), real MP3 end-game celebration music
+ * ("Teaser Background Music" by Migfus20, https://freesound.org/s/560738/, CC BY 4.0)
+ * with graceful procedural fallback, layered woodland breeze, spatialized Campfire crackling,
  * spatialized Crystal Creek water, eerie Bandit Jail wind drone, songbirds/owls, and SFX.
  */
 export class SpatialAudioEngine {
@@ -12,6 +35,37 @@ export class SpatialAudioEngine {
   private masterGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
   private musicGain: GainNode | null = null;
+  private partyTrackGain: GainNode | null = null;
+  private partyTrackSource: AudioBufferSourceNode | null = null;
+  private partyTrackBuffer: AudioBuffer | null = null;
+  private partyTrackStatus: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  private partyTrackStartedAt = 0;
+  private partyTrackOffsetSec = 0;
+  private lastPartyTrackGainTarget = -1;
+
+  // Main menu / title screen background MP3 track ("Calm Happy RPG Town Background" by SciCodeDev, CC0)
+  private menuTrackGain: GainNode | null = null;
+  private menuTrackSource: AudioBufferSourceNode | null = null;
+  private menuTrackBuffer: AudioBuffer | null = null;
+  private menuTrackStatus: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  private menuTrackStartedAt = 0;
+  private menuTrackOffsetSec = 0;
+  private lastMenuTrackGainTarget = -1;
+  private lastIsTitle = false;
+
+  // Bandit QQ proximity-scaled chase bass-line track ("Bass Line Theme Loop" by Mrthenoronha)
+  private banditTrackFilter: BiquadFilterNode | null = null;
+  private banditTrackGain: GainNode | null = null;
+  private banditTrackSource: AudioBufferSourceNode | null = null;
+  private banditTrackBuffer: AudioBuffer | null = null;
+  private banditTrackStatus: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  private banditTrackStartedAt = 0;
+  private banditTrackOffsetSec = 0;
+  private banditDistanceMeters = 24;
+  private lastBanditTrackGainTarget = -1;
+  private lastBanditFilterTarget = -1;
+
+  private audioSessionId = 0;
 
   // Adaptive procedural QQ music sequencer state
   private musicEnabled = true;
@@ -33,6 +87,35 @@ export class SpatialAudioEngine {
   private creekSource: AudioBufferSourceNode | null = null;
   private creekGain: GainNode | null = null;
   private creekPanner: PannerNode | null = null;
+
+  // Real InspectorJ stream water ambience shared across meandering Crystal Creek + Rainbow Waterfall Cove
+  private waterBuffer: AudioBuffer | null = null;
+  private waterStatus: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  private creekWaterSource: AudioBufferSourceNode | null = null;
+  private creekWaterFilter: BiquadFilterNode | null = null;
+  private creekWaterGain: GainNode | null = null;
+  private lastCreekWaterGainTarget = -1;
+  private lastCreekFallbackGainTarget = -1;
+  private lastCreekPannerX = NaN;
+  private lastCreekPannerZ = NaN;
+  private creekQuietSec = 0;
+
+  private waterfallWaterSource: AudioBufferSourceNode | null = null;
+  private waterfallWaterFilter: BiquadFilterNode | null = null;
+  private waterfallLowShelf: BiquadFilterNode | null = null;
+  private waterfallWaterGain: GainNode | null = null;
+  private waterfallPanner: PannerNode | null = null;
+  private lastWaterfallGainTarget = -1;
+  private waterfallQuietSec = 0;
+
+  // Frostglen Snowfields stereo winter wind ambience ("Wind4.aif" by pushtobreak, CC BY-NC 4.0)
+  private winterWindBuffer: AudioBuffer | null = null;
+  private winterWindStatus: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  private winterWindSource: AudioBufferSourceNode | null = null;
+  private winterWindGain: GainNode | null = null;
+  private lastWinterWindGainTarget = -1;
+  private lastMeadowWindGainTarget = -1;
+  private winterWindQuietSec = 0;
 
   private jailSource: AudioBufferSourceNode | null = null;
   private jailGain: GainNode | null = null;
@@ -69,24 +152,56 @@ export class SpatialAudioEngine {
     if (!enabled) {
       this.musicActive = false;
       this.nextMusicTime = 0;
+      this.stopPartyTrack(true);
+      this.stopMenuTrack(true, false);
+      this.stopBanditTrack(true);
     }
-    this.applyMusicGain(false);
+    this.applyMusicGain(this.lastIsTitle);
+    this.applyPartyTrackGain(this.lastIsTitle);
+    this.applyMenuTrackGain(this.lastIsTitle);
+    this.applyBanditTrackDynamics(this.lastIsTitle);
   }
 
-  public getMusicState(): { enabled: boolean; mood: QQMusicMood; step: number; active: boolean } {
+  public getMusicState(): {
+    enabled: boolean;
+    mood: QQMusicMood;
+    step: number;
+    active: boolean;
+    partyTrackStatus: 'idle' | 'loading' | 'ready' | 'failed';
+    partyTrackPlaying: boolean;
+    banditTrackStatus: 'idle' | 'loading' | 'ready' | 'failed';
+    banditTrackPlaying: boolean;
+  } {
     return {
       enabled: this.musicEnabled,
       mood: this.musicMood,
       step: this.musicStep,
       active: this.musicActive,
+      partyTrackStatus: this.partyTrackStatus,
+      partyTrackPlaying: this.partyTrackSource !== null,
+      banditTrackStatus: this.banditTrackStatus,
+      banditTrackPlaying: this.banditTrackSource !== null,
     };
   }
 
   /** Restarts the current music phrase cleanly from bar 1 (used by the Grand Party Encore button). */
   public resetMusicStep(): void {
     this.musicStep = 0;
+    this.partyTrackOffsetSec = 0;
     if (this.ctx) {
       this.nextMusicTime = this.ctx.currentTime + 0.03;
+    }
+    if (this.partyTrackSource) {
+      this.stopPartyTrack(false);
+    }
+    if (
+      this.musicMood === 'party' &&
+      this.partyTrackStatus === 'ready' &&
+      this.musicEnabled &&
+      !this.muted &&
+      !this.paused
+    ) {
+      this.startPartyTrackSource();
     }
   }
 
@@ -99,8 +214,20 @@ export class SpatialAudioEngine {
     if (!this.ctx || !this.musicGain) return;
     const now = this.ctx.currentTime;
     const ducked = now < this.musicDuckUntil;
+    const customMenuOwnsMusic = isTitle && this.menuTrackStatus !== 'failed';
+    const customPartyOwnsMusic =
+      !isTitle && this.musicMood === 'party' && this.partyTrackStatus !== 'failed';
+    const customBanditOwnsMusic =
+      !isTitle && this.musicMood === 'bandit' && this.banditTrackStatus !== 'failed';
     let target = 0.0001;
-    if (this.musicEnabled && !this.muted && !this.paused) {
+    if (
+      this.musicEnabled &&
+      !this.muted &&
+      !this.paused &&
+      !customMenuOwnsMusic &&
+      !customPartyOwnsMusic &&
+      !customBanditOwnsMusic
+    ) {
       const base = this.musicMood === 'dusk' ? 0.36 : this.musicMood === 'bandit' ? 0.38 : 0.4;
       target = base * (isTitle ? 0.76 : 1.0) * (ducked ? 0.52 : 1.0);
     }
@@ -108,6 +235,449 @@ export class SpatialAudioEngine {
     this.lastMusicGainTarget = target;
     this.musicGain.gain.cancelScheduledValues(now);
     this.musicGain.gain.setTargetAtTime(target, now, 0.09);
+  }
+
+  private applyMenuTrackGain(isTitle: boolean): void {
+    if (!this.ctx || !this.menuTrackGain) return;
+    const now = this.ctx.currentTime;
+    let target = 0.0001;
+    if (
+      isTitle &&
+      this.menuTrackSource !== null &&
+      this.musicEnabled &&
+      !this.muted &&
+      !this.paused
+    ) {
+      target = 0.46;
+    }
+    if (Math.abs(target - this.lastMenuTrackGainTarget) < 0.003) return;
+    const fadingIn = target > this.lastMenuTrackGainTarget;
+    this.lastMenuTrackGainTarget = target;
+    this.menuTrackGain.gain.cancelScheduledValues(now);
+    this.menuTrackGain.gain.setTargetAtTime(target, now, fadingIn ? 0.2 : 0.08);
+  }
+
+  private ensureMenuTrackLoaded(): void {
+    if (!this.ctx || this.menuTrackStatus !== 'idle') return;
+    if (typeof fetch !== 'function') {
+      this.menuTrackStatus = 'failed';
+      return;
+    }
+    this.menuTrackStatus = 'loading';
+    const sessionId = this.audioSessionId;
+    const ctx = this.ctx;
+    const url = resolvePublicAudioUrl(MENU_MUSIC_TRACK_PATH);
+
+    void fetch(url)
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return res.arrayBuffer();
+      })
+      .then((arr) => {
+        if (sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return null;
+        }
+        return this.decodeAudioBuffer(ctx, arr);
+      })
+      .then((buffer) => {
+        if (!buffer || sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return;
+        }
+        // If player already entered the game while menu MP3 was decoding, release buffer to save iPad RAM
+        if (!this.lastIsTitle) {
+          this.menuTrackBuffer = null;
+          this.menuTrackStatus = 'idle';
+          return;
+        }
+        this.menuTrackBuffer = buffer;
+        this.menuTrackStatus = 'ready';
+        if (
+          this.lastIsTitle &&
+          this.unlocked &&
+          this.musicEnabled &&
+          !this.muted &&
+          !this.paused
+        ) {
+          this.startMenuTrackSource();
+        }
+      })
+      .catch(() => {
+        if (sessionId !== this.audioSessionId) return;
+        this.menuTrackStatus = 'failed';
+      });
+  }
+
+  private startMenuTrackSource(): void {
+    if (!this.ctx || !this.menuTrackGain || !this.menuTrackBuffer || this.menuTrackSource) {
+      return;
+    }
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.menuTrackBuffer;
+      src.loop = true;
+      src.connect(this.menuTrackGain);
+
+      const dur = this.menuTrackBuffer.duration;
+      const offset = dur > 0 ? ((this.menuTrackOffsetSec % dur) + dur) % dur : 0;
+      this.menuTrackGain.gain.cancelScheduledValues(now);
+      this.menuTrackGain.gain.setValueAtTime(0.0001, now);
+      this.lastMenuTrackGainTarget = 0.0001;
+
+      src.start(now, offset);
+      this.menuTrackStartedAt = now;
+      this.menuTrackSource = src;
+      this.applyMenuTrackGain(true);
+    } catch {
+      this.menuTrackSource = null;
+      this.menuTrackStatus = 'failed';
+    }
+  }
+
+  private stopMenuTrack(preserveOffset: boolean, releaseBuffer: boolean): void {
+    if (this.menuTrackSource) {
+      if (preserveOffset && this.ctx && this.menuTrackBuffer && this.menuTrackBuffer.duration > 0) {
+        const elapsed = Math.max(0, this.ctx.currentTime - this.menuTrackStartedAt);
+        this.menuTrackOffsetSec =
+          (this.menuTrackOffsetSec + elapsed) % this.menuTrackBuffer.duration;
+      } else if (!preserveOffset) {
+        this.menuTrackOffsetSec = 0;
+      }
+      const prev = this.menuTrackSource;
+      this.menuTrackSource = null;
+      try {
+        prev.stop();
+      } catch {
+        // Ignore if already stopped
+      }
+      try {
+        prev.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+    } else if (!preserveOffset) {
+      this.menuTrackOffsetSec = 0;
+    }
+
+    if (releaseBuffer && this.menuTrackBuffer) {
+      this.menuTrackBuffer = null;
+      if (this.menuTrackStatus === 'ready') {
+        this.menuTrackStatus = 'idle';
+      }
+    }
+
+    if (this.ctx && this.menuTrackGain && this.lastMenuTrackGainTarget !== 0.0001) {
+      const now = this.ctx.currentTime;
+      this.lastMenuTrackGainTarget = 0.0001;
+      this.menuTrackGain.gain.cancelScheduledValues(now);
+      this.menuTrackGain.gain.setTargetAtTime(0.0001, now, 0.05);
+    }
+  }
+
+  private applyBanditTrackDynamics(isTitle: boolean): void {
+    if (!this.ctx || !this.banditTrackGain || !this.banditTrackFilter) return;
+    const now = this.ctx.currentTime;
+    const ducked = now < this.musicDuckUntil;
+    const intensity = computeBanditChaseIntensity(this.banditDistanceMeters);
+
+    let gainTarget = 0.0001;
+    if (
+      !isTitle &&
+      this.musicMood === 'bandit' &&
+      this.banditTrackSource !== null &&
+      this.musicEnabled &&
+      !this.muted &&
+      !this.paused
+    ) {
+      // Smoothly scales from quiet ominous distant pulse (~0.15) up to punchy close-up chase (0.96)
+      gainTarget = (0.08 + 0.88 * intensity) * (ducked ? 0.5 : 1.0);
+    }
+    if (Math.abs(gainTarget - this.lastBanditTrackGainTarget) >= 0.004) {
+      const rising = gainTarget > this.lastBanditTrackGainTarget;
+      this.lastBanditTrackGainTarget = gainTarget;
+      this.banditTrackGain.gain.cancelScheduledValues(now);
+      this.banditTrackGain.gain.setTargetAtTime(gainTarget, now, rising ? 0.11 : 0.14);
+    }
+
+    // Open lowpass cutoff as Bandit closes in: muffled sneaky bass far away -> bright crisp groove nearby!
+    const cutoffTarget = 850 + Math.pow(intensity, 1.5) * 15150;
+    if (Math.abs(cutoffTarget - this.lastBanditFilterTarget) >= 45) {
+      this.lastBanditFilterTarget = cutoffTarget;
+      this.banditTrackFilter.frequency.cancelScheduledValues(now);
+      this.banditTrackFilter.frequency.setTargetAtTime(cutoffTarget, now, 0.12);
+    }
+  }
+
+  private ensureBanditTrackLoaded(): void {
+    if (!this.ctx || this.banditTrackStatus !== 'idle') return;
+    if (typeof fetch !== 'function') {
+      this.banditTrackStatus = 'failed';
+      return;
+    }
+    this.banditTrackStatus = 'loading';
+    const sessionId = this.audioSessionId;
+    const ctx = this.ctx;
+    const url = resolvePublicAudioUrl(BANDIT_CHASE_TRACK_PATH);
+
+    void fetch(url)
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return res.arrayBuffer();
+      })
+      .then((arr) => {
+        if (sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return null;
+        }
+        return this.decodeAudioBuffer(ctx, arr);
+      })
+      .then((buffer) => {
+        if (!buffer || sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return;
+        }
+        this.banditTrackBuffer = buffer;
+        this.banditTrackStatus = 'ready';
+        if (
+          !this.lastIsTitle &&
+          this.musicMood === 'bandit' &&
+          this.unlocked &&
+          this.musicEnabled &&
+          !this.muted &&
+          !this.paused
+        ) {
+          this.startBanditTrackSource();
+        }
+      })
+      .catch(() => {
+        if (sessionId !== this.audioSessionId) return;
+        this.banditTrackStatus = 'failed';
+      });
+  }
+
+  private startBanditTrackSource(): void {
+    if (
+      !this.ctx ||
+      !this.banditTrackFilter ||
+      !this.banditTrackGain ||
+      !this.banditTrackBuffer ||
+      this.banditTrackSource
+    ) {
+      return;
+    }
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.banditTrackBuffer;
+      src.loop = true;
+      src.connect(this.banditTrackFilter);
+
+      const dur = this.banditTrackBuffer.duration;
+      const offset = dur > 0 ? ((this.banditTrackOffsetSec % dur) + dur) % dur : 0;
+      this.banditTrackGain.gain.cancelScheduledValues(now);
+      this.banditTrackGain.gain.setValueAtTime(0.0001, now);
+      this.lastBanditTrackGainTarget = 0.0001;
+
+      src.start(now, offset);
+      this.banditTrackStartedAt = now;
+      this.banditTrackSource = src;
+      this.applyBanditTrackDynamics(false);
+    } catch {
+      this.banditTrackSource = null;
+      this.banditTrackStatus = 'failed';
+    }
+  }
+
+  private stopBanditTrack(preserveOffset: boolean): void {
+    if (this.banditTrackSource) {
+      if (
+        preserveOffset &&
+        this.ctx &&
+        this.banditTrackBuffer &&
+        this.banditTrackBuffer.duration > 0
+      ) {
+        const elapsed = Math.max(0, this.ctx.currentTime - this.banditTrackStartedAt);
+        this.banditTrackOffsetSec =
+          (this.banditTrackOffsetSec + elapsed) % this.banditTrackBuffer.duration;
+      } else if (!preserveOffset) {
+        this.banditTrackOffsetSec = 0;
+      }
+      const prev = this.banditTrackSource;
+      this.banditTrackSource = null;
+      try {
+        prev.stop();
+      } catch {
+        // Ignore if already stopped
+      }
+      try {
+        prev.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+    } else if (!preserveOffset) {
+      this.banditTrackOffsetSec = 0;
+    }
+
+    if (this.ctx && this.banditTrackGain && this.lastBanditTrackGainTarget !== 0.0001) {
+      const now = this.ctx.currentTime;
+      this.lastBanditTrackGainTarget = 0.0001;
+      this.banditTrackGain.gain.cancelScheduledValues(now);
+      this.banditTrackGain.gain.setTargetAtTime(0.0001, now, 0.08);
+    }
+  }
+
+  private applyPartyTrackGain(isTitle: boolean): void {
+    if (!this.ctx || !this.partyTrackGain) return;
+    const now = this.ctx.currentTime;
+    const ducked = now < this.musicDuckUntil;
+    let target = 0.0001;
+    if (
+      this.musicMood === 'party' &&
+      this.partyTrackSource !== null &&
+      this.musicEnabled &&
+      !this.muted &&
+      !this.paused &&
+      !isTitle
+    ) {
+      target = 0.58 * (ducked ? 0.48 : 1.0);
+    }
+    if (Math.abs(target - this.lastPartyTrackGainTarget) < 0.003) return;
+    const fadingIn = target > this.lastPartyTrackGainTarget;
+    this.lastPartyTrackGainTarget = target;
+    this.partyTrackGain.gain.cancelScheduledValues(now);
+    this.partyTrackGain.gain.setTargetAtTime(target, now, fadingIn ? 0.14 : 0.06);
+  }
+
+  private decodeAudioBuffer(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const doneResolve = (buf: AudioBuffer) => {
+        if (settled) return;
+        settled = true;
+        resolve(buf);
+      };
+      const doneReject = (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(err ?? new Error('Audio decode failed'));
+      };
+      try {
+        const maybePromise = ctx.decodeAudioData(data, doneResolve, doneReject);
+        if (maybePromise && typeof (maybePromise as Promise<AudioBuffer>).then === 'function') {
+          (maybePromise as Promise<AudioBuffer>).then(doneResolve, doneReject);
+        }
+      } catch (err) {
+        doneReject(err);
+      }
+    });
+  }
+
+  private ensurePartyTrackLoaded(): void {
+    if (!this.ctx || this.partyTrackStatus !== 'idle') return;
+    if (typeof fetch !== 'function') {
+      this.partyTrackStatus = 'failed';
+      return;
+    }
+    this.partyTrackStatus = 'loading';
+    const sessionId = this.audioSessionId;
+    const ctx = this.ctx;
+    const url = resolvePublicAudioUrl(PARTY_MUSIC_TRACK_PATH);
+
+    void fetch(url)
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return res.arrayBuffer();
+      })
+      .then((arr) => {
+        if (sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return null;
+        }
+        return this.decodeAudioBuffer(ctx, arr);
+      })
+      .then((buffer) => {
+        if (!buffer || sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return;
+        }
+        this.partyTrackBuffer = buffer;
+        this.partyTrackStatus = 'ready';
+        if (
+          this.musicMood === 'party' &&
+          this.unlocked &&
+          this.musicEnabled &&
+          !this.muted &&
+          !this.paused
+        ) {
+          this.startPartyTrackSource();
+        }
+      })
+      .catch(() => {
+        if (sessionId !== this.audioSessionId) return;
+        this.partyTrackStatus = 'failed';
+      });
+  }
+
+  private startPartyTrackSource(): void {
+    if (!this.ctx || !this.partyTrackGain || !this.partyTrackBuffer || this.partyTrackSource) {
+      return;
+    }
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.partyTrackBuffer;
+      src.loop = true;
+      src.connect(this.partyTrackGain);
+
+      const dur = this.partyTrackBuffer.duration;
+      const offset = dur > 0 ? ((this.partyTrackOffsetSec % dur) + dur) % dur : 0;
+      this.partyTrackGain.gain.cancelScheduledValues(now);
+      this.partyTrackGain.gain.setValueAtTime(0.0001, now);
+      this.lastPartyTrackGainTarget = 0.0001;
+
+      src.start(now, offset);
+      this.partyTrackStartedAt = now;
+      this.partyTrackSource = src;
+      this.applyPartyTrackGain(false);
+    } catch {
+      this.partyTrackSource = null;
+      this.partyTrackStatus = 'failed';
+    }
+  }
+
+  private stopPartyTrack(preserveOffset: boolean): void {
+    if (this.partyTrackSource) {
+      if (preserveOffset && this.ctx && this.partyTrackBuffer && this.partyTrackBuffer.duration > 0) {
+        const elapsed = Math.max(0, this.ctx.currentTime - this.partyTrackStartedAt);
+        this.partyTrackOffsetSec =
+          (this.partyTrackOffsetSec + elapsed) % this.partyTrackBuffer.duration;
+      } else if (!preserveOffset) {
+        this.partyTrackOffsetSec = 0;
+      }
+      const prev = this.partyTrackSource;
+      this.partyTrackSource = null;
+      try {
+        prev.stop();
+      } catch {
+        // Ignore if already stopped
+      }
+      try {
+        prev.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+    } else if (!preserveOffset) {
+      this.partyTrackOffsetSec = 0;
+    }
+
+    if (this.ctx && this.partyTrackGain && this.lastPartyTrackGainTarget !== 0.0001) {
+      const now = this.ctx.currentTime;
+      this.lastPartyTrackGainTarget = 0.0001;
+      this.partyTrackGain.gain.cancelScheduledValues(now);
+      this.partyTrackGain.gain.setTargetAtTime(0.0001, now, 0.04);
+    }
   }
 
   public setJailPosition(x: number, y: number, z: number): void {
@@ -163,6 +733,30 @@ export class SpatialAudioEngine {
       this.musicFilter.connect(this.musicGain);
       this.musicGain.connect(this.masterGain);
 
+      // Full-spectrum dedicated bus for the Grand Sanctuary Celebration MP3 track
+      this.partyTrackGain = this.ctx.createGain();
+      this.partyTrackGain.gain.value = 0.0001;
+      this.partyTrackGain.connect(this.masterGain);
+      this.lastPartyTrackGainTarget = 0.0001;
+
+      // Full-spectrum dedicated bus for the Main Menu / Title Screen MP3 track
+      this.menuTrackGain = this.ctx.createGain();
+      this.menuTrackGain.gain.value = 0.0001;
+      this.menuTrackGain.connect(this.masterGain);
+      this.lastMenuTrackGainTarget = 0.0001;
+
+      // Proximity-reactive lowpass + gain bus for Umbra Snatch's Bandit chase bass-line track
+      this.banditTrackFilter = this.ctx.createBiquadFilter();
+      this.banditTrackFilter.type = 'lowpass';
+      this.banditTrackFilter.frequency.value = 2400;
+      this.banditTrackFilter.Q.value = 0.7;
+      this.banditTrackGain = this.ctx.createGain();
+      this.banditTrackGain.gain.value = 0.0001;
+      this.banditTrackFilter.connect(this.banditTrackGain);
+      this.banditTrackGain.connect(this.masterGain);
+      this.lastBanditTrackGainTarget = 0.0001;
+      this.lastBanditFilterTarget = 2400;
+
       this.unlocked = true;
       this.startAmbientLayers();
     } catch {
@@ -189,6 +783,359 @@ export class SpatialAudioEngine {
     if (this.muted || this.paused) {
       this.musicActive = false;
       this.nextMusicTime = 0;
+      this.stopPartyTrack(true);
+      this.stopMenuTrack(true, false);
+      this.stopBanditTrack(true);
+      this.stopWaterLoops();
+      this.stopWinterWindLoop();
+    }
+  }
+
+  private ensureWaterAmbienceLoaded(): void {
+    if (!this.ctx || this.waterStatus !== 'idle') return;
+    if (typeof fetch !== 'function') {
+      this.waterStatus = 'failed';
+      return;
+    }
+    this.waterStatus = 'loading';
+    const sessionId = this.audioSessionId;
+    const ctx = this.ctx;
+    const url = resolvePublicAudioUrl(WATER_AMBIENCE_TRACK_PATH);
+
+    void fetch(url)
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return res.arrayBuffer();
+      })
+      .then((arr) => {
+        if (sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return null;
+        }
+        return this.decodeAudioBuffer(ctx, arr);
+      })
+      .then((buffer) => {
+        if (!buffer || sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return;
+        }
+        this.waterBuffer = buffer;
+        this.waterStatus = 'ready';
+        // Silence the pink-noise creek placeholder once real InspectorJ water audio is ready
+        if (this.creekGain && this.ctx) {
+          const now = this.ctx.currentTime;
+          this.lastCreekFallbackGainTarget = 0.0001;
+          this.creekGain.gain.cancelScheduledValues(now);
+          this.creekGain.gain.setTargetAtTime(0.0001, now, 0.14);
+        }
+      })
+      .catch(() => {
+        if (sessionId !== this.audioSessionId) return;
+        this.waterStatus = 'failed';
+      });
+  }
+
+  private startCreekWaterLoop(): void {
+    if (!this.ctx || !this.waterBuffer || !this.creekWaterFilter || this.creekWaterSource) return;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.waterBuffer;
+      src.loop = true;
+      src.playbackRate.value = 1.0;
+      src.connect(this.creekWaterFilter);
+      src.start(this.ctx.currentTime, 0);
+      this.creekWaterSource = src;
+      this.creekQuietSec = 0;
+    } catch {
+      this.creekWaterSource = null;
+    }
+  }
+
+  private startWaterfallWaterLoop(): void {
+    if (
+      !this.ctx ||
+      !this.waterBuffer ||
+      !this.waterfallLowShelf ||
+      this.waterfallWaterSource
+    ) {
+      return;
+    }
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.waterBuffer;
+      src.loop = true;
+      // Deeper pitch + phase offset gives Rainbow Waterfall Cove a fuller cascade roar with zero comb-filtering
+      src.playbackRate.value = 0.82;
+      src.connect(this.waterfallLowShelf);
+      const offset = this.waterBuffer.duration > 6 ? 5.7 : 0;
+      src.start(this.ctx.currentTime, offset);
+      this.waterfallWaterSource = src;
+      this.waterfallQuietSec = 0;
+    } catch {
+      this.waterfallWaterSource = null;
+    }
+  }
+
+  private stopCreekWaterLoop(): void {
+    if (!this.creekWaterSource) return;
+    const prev = this.creekWaterSource;
+    this.creekWaterSource = null;
+    try {
+      prev.stop();
+    } catch {
+      // Ignore if already stopped
+    }
+    try {
+      prev.disconnect();
+    } catch {
+      // Ignore disconnect error
+    }
+  }
+
+  private stopWaterfallWaterLoop(): void {
+    if (!this.waterfallWaterSource) return;
+    const prev = this.waterfallWaterSource;
+    this.waterfallWaterSource = null;
+    try {
+      prev.stop();
+    } catch {
+      // Ignore if already stopped
+    }
+    try {
+      prev.disconnect();
+    } catch {
+      // Ignore disconnect error
+    }
+  }
+
+  private stopWaterLoops(): void {
+    this.stopCreekWaterLoop();
+    this.stopWaterfallWaterLoop();
+    if (this.ctx && this.creekWaterGain && this.lastCreekWaterGainTarget !== 0.0001) {
+      const now = this.ctx.currentTime;
+      this.lastCreekWaterGainTarget = 0.0001;
+      this.creekWaterGain.gain.cancelScheduledValues(now);
+      this.creekWaterGain.gain.setTargetAtTime(0.0001, now, 0.05);
+    }
+    if (this.ctx && this.waterfallWaterGain && this.lastWaterfallGainTarget !== 0.0001) {
+      const now = this.ctx.currentTime;
+      this.lastWaterfallGainTarget = 0.0001;
+      this.waterfallWaterGain.gain.cancelScheduledValues(now);
+      this.waterfallWaterGain.gain.setTargetAtTime(0.0001, now, 0.05);
+    }
+  }
+
+  private updateSpatialWaterAmbience(dt: number, playerX: number, playerZ: number): void {
+    if (!this.ctx || !this.creekPanner || !this.waterfallPanner) return;
+    const prox = sampleWaterAudioProximity(playerX, playerZ);
+    const now = this.ctx.currentTime;
+
+    // Glide the Crystal Creek panner smoothly along the closest point of the meandering creek bed
+    if (
+      Number.isNaN(this.lastCreekPannerX) ||
+      Math.abs(prox.creekX - this.lastCreekPannerX) > 0.35 ||
+      Math.abs(prox.creekZ - this.lastCreekPannerZ) > 0.35
+    ) {
+      this.lastCreekPannerX = prox.creekX;
+      this.lastCreekPannerZ = prox.creekZ;
+      if (this.creekPanner.positionX) {
+        this.creekPanner.positionX.value = prox.creekX;
+        this.creekPanner.positionY.value = prox.creekY;
+        this.creekPanner.positionZ.value = prox.creekZ;
+      } else {
+        this.creekPanner.setPosition(prox.creekX, prox.creekY, prox.creekZ);
+      }
+    }
+
+    // Lazy-load the InspectorJ stream WAV the first time the player approaches either water area
+    if (
+      this.waterStatus === 'idle' &&
+      (prox.creekDist < 62 || prox.waterfallDist < 68)
+    ) {
+      this.ensureWaterAmbienceLoaded();
+    }
+
+    const partyScale = this.musicMood === 'party' ? 0.45 : 1.0;
+
+    if (this.waterStatus === 'ready' && this.waterBuffer) {
+      // Layer 1: Sparkling meandering Crystal Creek stream (distance rolloff handled cleanly by creekIntensity)
+      const creekTarget =
+        prox.creekIntensity > 0.003 ? prox.creekIntensity * 0.25 * partyScale : 0.0001;
+      if (creekTarget > 0.002) {
+        this.creekQuietSec = 0;
+        if (!this.creekWaterSource) {
+          this.startCreekWaterLoop();
+        }
+      } else if (this.creekWaterSource) {
+        this.creekQuietSec += dt;
+        if (this.creekQuietSec > 0.75) {
+          this.stopCreekWaterLoop();
+        }
+      }
+      if (
+        this.creekWaterGain &&
+        Math.abs(creekTarget - this.lastCreekWaterGainTarget) >= 0.004
+      ) {
+        this.lastCreekWaterGainTarget = creekTarget;
+        this.creekWaterGain.gain.cancelScheduledValues(now);
+        this.creekWaterGain.gain.setTargetAtTime(creekTarget, now, 0.16);
+      }
+
+      // Layer 2: Richer cascading Rainbow Waterfall Cove plunge pool
+      const wfTarget =
+        prox.waterfallIntensity > 0.003 ? prox.waterfallIntensity * 0.5 * partyScale : 0.0001;
+      if (wfTarget > 0.002) {
+        this.waterfallQuietSec = 0;
+        if (!this.waterfallWaterSource) {
+          this.startWaterfallWaterLoop();
+        }
+      } else if (this.waterfallWaterSource) {
+        this.waterfallQuietSec += dt;
+        if (this.waterfallQuietSec > 0.75) {
+          this.stopWaterfallWaterLoop();
+        }
+      }
+      if (
+        this.waterfallWaterGain &&
+        Math.abs(wfTarget - this.lastWaterfallGainTarget) >= 0.004
+      ) {
+        this.lastWaterfallGainTarget = wfTarget;
+        this.waterfallWaterGain.gain.cancelScheduledValues(now);
+        this.waterfallWaterGain.gain.setTargetAtTime(wfTarget, now, 0.18);
+      }
+      return;
+    }
+
+    // Fallback: modulate pink-noise creek placeholder cleanly while loading or if WAV unavailable
+    if (this.creekGain) {
+      const fallbackIntensity = Math.max(prox.creekIntensity, prox.waterfallIntensity * 0.95);
+      const fallbackTarget =
+        fallbackIntensity > 0.003 ? fallbackIntensity * 0.24 * partyScale : 0.0001;
+      if (Math.abs(fallbackTarget - this.lastCreekFallbackGainTarget) >= 0.004) {
+        this.lastCreekFallbackGainTarget = fallbackTarget;
+        this.creekGain.gain.cancelScheduledValues(now);
+        this.creekGain.gain.setTargetAtTime(fallbackTarget, now, 0.16);
+      }
+    }
+  }
+
+  private ensureWinterWindLoaded(): void {
+    if (!this.ctx || this.winterWindStatus !== 'idle') return;
+    if (typeof fetch !== 'function') {
+      this.winterWindStatus = 'failed';
+      return;
+    }
+    this.winterWindStatus = 'loading';
+    const sessionId = this.audioSessionId;
+    const ctx = this.ctx;
+    const url = resolvePublicAudioUrl(WINTER_WIND_TRACK_PATH);
+
+    void fetch(url)
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return res.arrayBuffer();
+      })
+      .then((arr) => {
+        if (sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return null;
+        }
+        return this.decodeAudioBuffer(ctx, arr);
+      })
+      .then((buffer) => {
+        if (!buffer || sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return;
+        }
+        this.winterWindBuffer = buffer;
+        this.winterWindStatus = 'ready';
+      })
+      .catch(() => {
+        if (sessionId !== this.audioSessionId) return;
+        this.winterWindStatus = 'failed';
+      });
+  }
+
+  private startWinterWindLoop(): void {
+    if (!this.ctx || !this.winterWindBuffer || !this.winterWindGain || this.winterWindSource) {
+      return;
+    }
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.winterWindBuffer;
+      src.loop = true;
+      src.connect(this.winterWindGain);
+      src.start(this.ctx.currentTime, 0);
+      this.winterWindSource = src;
+      this.winterWindQuietSec = 0;
+    } catch {
+      this.winterWindSource = null;
+    }
+  }
+
+  private stopWinterWindLoop(): void {
+    if (this.winterWindSource) {
+      const prev = this.winterWindSource;
+      this.winterWindSource = null;
+      try {
+        prev.stop();
+      } catch {
+        // Ignore if already stopped
+      }
+      try {
+        prev.disconnect();
+      } catch {
+        // Ignore disconnect error
+      }
+    }
+    if (this.ctx && this.winterWindGain && this.lastWinterWindGainTarget !== 0.0001) {
+      const now = this.ctx.currentTime;
+      this.lastWinterWindGainTarget = 0.0001;
+      this.winterWindGain.gain.cancelScheduledValues(now);
+      this.winterWindGain.gain.setTargetAtTime(0.0001, now, 0.08);
+    }
+  }
+
+  private updateFrostglenWinterWind(dt: number, snowWeight: number): void {
+    if (!this.ctx || !this.winterWindGain) return;
+    const now = this.ctx.currentTime;
+
+    // Crossfade warm meadow breeze down gently as player steps into snowy Frostglen
+    if (this.windGain) {
+      const meadowTarget = 0.065 * (1 - snowWeight * 0.72);
+      if (Math.abs(meadowTarget - this.lastMeadowWindGainTarget) >= 0.003) {
+        this.lastMeadowWindGainTarget = meadowTarget;
+        this.windGain.gain.cancelScheduledValues(now);
+        this.windGain.gain.setTargetAtTime(meadowTarget, now, 0.24);
+      }
+    }
+
+    // Lazy-load pushtobreak's Wind4 WAV loop the first time player approaches Frostglen Snowfields
+    if (this.winterWindStatus === 'idle' && snowWeight > 0.01) {
+      this.ensureWinterWindLoaded();
+    }
+
+    if (this.winterWindStatus !== 'ready' || !this.winterWindBuffer) return;
+
+    const partyScale = this.musicMood === 'party' ? 0.45 : 1.0;
+    const winterTarget = snowWeight > 0.005 ? snowWeight * 0.3 * partyScale : 0.0001;
+
+    if (winterTarget > 0.002) {
+      this.winterWindQuietSec = 0;
+      if (!this.winterWindSource) {
+        this.startWinterWindLoop();
+      }
+    } else if (this.winterWindSource) {
+      this.winterWindQuietSec += dt;
+      if (this.winterWindQuietSec > 0.85) {
+        this.stopWinterWindLoop();
+      }
+    }
+
+    if (Math.abs(winterTarget - this.lastWinterWindGainTarget) >= 0.004) {
+      this.lastWinterWindGainTarget = winterTarget;
+      this.winterWindGain.gain.cancelScheduledValues(now);
+      this.winterWindGain.gain.setTargetAtTime(winterTarget, now, 0.24);
     }
   }
 
@@ -245,6 +1192,14 @@ export class SpatialAudioEngine {
       this.windSource = windSrc;
       this.windGain = windGain;
       this.windLfo = windLfo;
+      this.lastMeadowWindGainTarget = 0.065;
+
+      // 1b. Frostglen Snowfields stereo winter wind bus (lazy-loaded pushtobreak Wind4 WAV)
+      const winterWindGain = this.ctx.createGain();
+      winterWindGain.gain.value = 0.0001;
+      winterWindGain.connect(this.masterGain);
+      this.winterWindGain = winterWindGain;
+      this.lastWinterWindGainTarget = 0.0001;
 
       // 2. Warm crackling Campfire hearth localized at Sanctuary (0, 1.2, 0)
       const fireSrc = this.ctx.createBufferSource();
@@ -265,7 +1220,7 @@ export class SpatialAudioEngine {
       this.fireGain = fireGain;
       this.firePanner = firePanner;
 
-      // 3. Flowing Crystal Creek water localized in expanded South valley (0, -0.1, 82)
+      // 3. Flowing Crystal Creek water (dynamic shoreline panner + InspectorJ real stream WAV with pink-noise fallback)
       const creekSrc = this.ctx.createBufferSource();
       creekSrc.buffer = noiseBuf;
       creekSrc.loop = true;
@@ -274,8 +1229,10 @@ export class SpatialAudioEngine {
       creekFilter.frequency.value = 1050;
       creekFilter.Q.value = 0.72;
       const creekGain = this.ctx.createGain();
-      creekGain.gain.value = 0.24;
-      const creekPanner = this.createPanner(0, -0.1, 82, 11.0, 68);
+      creekGain.gain.value = 0.0001;
+      // Use bright equal-power stereo panning with light rolloff because sampleWaterAudioProximity()
+      // already drives the exact smooth distance curve (avoiding double distance attenuation!).
+      const creekPanner = this.createWaterPanner(0, -0.1, 82);
       creekSrc.connect(creekFilter);
       creekFilter.connect(creekGain);
       creekGain.connect(creekPanner);
@@ -284,6 +1241,44 @@ export class SpatialAudioEngine {
       this.creekSource = creekSrc;
       this.creekGain = creekGain;
       this.creekPanner = creekPanner;
+      this.lastCreekFallbackGainTarget = 0.0001;
+
+      // Dedicated real-water chain for Crystal Creek (airy babbling stream)
+      const creekWaterFilter = this.ctx.createBiquadFilter();
+      creekWaterFilter.type = 'highpass';
+      creekWaterFilter.frequency.value = 100;
+      const creekWaterGain = this.ctx.createGain();
+      creekWaterGain.gain.value = 0.0001;
+      creekWaterFilter.connect(creekWaterGain);
+      creekWaterGain.connect(creekPanner);
+      this.creekWaterFilter = creekWaterFilter;
+      this.creekWaterGain = creekWaterGain;
+      this.lastCreekWaterGainTarget = 0.0001;
+
+      // 3b. Dedicated Rainbow Waterfall Cove cascade chain sharing the same water AudioBuffer
+      const waterfallLowShelf = this.ctx.createBiquadFilter();
+      waterfallLowShelf.type = 'lowshelf';
+      waterfallLowShelf.frequency.value = 260;
+      waterfallLowShelf.gain.value = 4.0;
+      const waterfallWaterFilter = this.ctx.createBiquadFilter();
+      waterfallWaterFilter.type = 'lowpass';
+      waterfallWaterFilter.frequency.value = 6500;
+      const waterfallWaterGain = this.ctx.createGain();
+      waterfallWaterGain.gain.value = 0.0001;
+      const waterfallPanner = this.createWaterPanner(
+        WATERFALL_AUDIO_COORDS.x,
+        WATERFALL_AUDIO_COORDS.y,
+        WATERFALL_AUDIO_COORDS.z,
+      );
+      waterfallLowShelf.connect(waterfallWaterFilter);
+      waterfallWaterFilter.connect(waterfallWaterGain);
+      waterfallWaterGain.connect(waterfallPanner);
+      waterfallPanner.connect(this.masterGain);
+      this.waterfallLowShelf = waterfallLowShelf;
+      this.waterfallWaterFilter = waterfallWaterFilter;
+      this.waterfallWaterGain = waterfallWaterGain;
+      this.waterfallPanner = waterfallPanner;
+      this.lastWaterfallGainTarget = 0.0001;
 
       // 4. Eerie hollow howling wind localized at the distant Spooky Bandit Jail
       const jailSrc = this.ctx.createBufferSource();
@@ -320,9 +1315,18 @@ export class SpatialAudioEngine {
    * Transitions seamlessly between cozy Golden Meadow harp/kalimba, dreamy Starlit Dusk celesta,
    * and playful sneaky Bandit pizzicato chase music.
    */
-  public tickMusic(mood: QQMusicMood, isTitle = false): void {
+  public tickMusic(mood: QQMusicMood, isTitle = false, banditDistanceMeters = 24): void {
+    this.lastIsTitle = isTitle;
+    this.banditDistanceMeters = banditDistanceMeters;
     if (mood !== this.musicMood) {
+      const prevMood = this.musicMood;
       this.musicMood = mood;
+      if (prevMood === 'party' && mood !== 'party') {
+        this.stopPartyTrack(false);
+      }
+      if (prevMood === 'bandit' && mood !== 'bandit') {
+        this.stopBanditTrack(false);
+      }
       if (this.ctx && this.musicFilter) {
         const cutoff =
           mood === 'party' ? 4800 : mood === 'dusk' ? 2700 : mood === 'bandit' ? 3900 : 3400;
@@ -341,7 +1345,13 @@ export class SpatialAudioEngine {
     ) {
       this.musicActive = false;
       this.nextMusicTime = 0;
+      this.stopPartyTrack(true);
+      this.stopMenuTrack(true, false);
+      this.stopBanditTrack(true);
       this.applyMusicGain(isTitle);
+      this.applyPartyTrackGain(isTitle);
+      this.applyMenuTrackGain(isTitle);
+      this.applyBanditTrackDynamics(isTitle);
       return;
     }
 
@@ -349,7 +1359,116 @@ export class SpatialAudioEngine {
       void this.ctx.resume().catch(() => {});
     }
 
+    // Main Menu / Title Screen plays SciCodeDev's cozy RPG town theme (CC0) and releases decoded
+    // PCM RAM upon entering gameplay to keep iPad Safari memory lean.
+    if (isTitle) {
+      if (this.partyTrackSource) {
+        this.stopPartyTrack(false);
+      }
+      if (this.banditTrackSource) {
+        this.stopBanditTrack(false);
+      }
+      if (this.menuTrackStatus === 'idle') {
+        this.ensureMenuTrackLoaded();
+      }
+      if (this.menuTrackStatus === 'ready') {
+        if (!this.menuTrackSource) {
+          this.startMenuTrackSource();
+        }
+        this.applyMusicGain(true);
+        this.applyPartyTrackGain(true);
+        this.applyMenuTrackGain(true);
+        this.applyBanditTrackDynamics(true);
+        this.musicActive = true;
+        return;
+      }
+      if (this.menuTrackStatus === 'loading') {
+        this.applyMusicGain(true);
+        this.applyPartyTrackGain(true);
+        this.applyMenuTrackGain(true);
+        this.applyBanditTrackDynamics(true);
+        this.musicActive = true;
+        return;
+      }
+    } else if (this.menuTrackSource || this.menuTrackBuffer) {
+      this.stopMenuTrack(false, true);
+    }
+
+    // End-game celebration plays the real MP3 track ("Teaser Background Music" by Migfus20, CC BY 4.0)
+    // and only falls back to procedural party synth if the MP3 cannot load or decode.
+    if (this.musicMood === 'party' && !isTitle) {
+      if (this.banditTrackSource) {
+        this.stopBanditTrack(false);
+      }
+      if (this.partyTrackStatus === 'idle') {
+        this.ensurePartyTrackLoaded();
+      }
+      if (this.partyTrackStatus === 'ready') {
+        if (!this.partyTrackSource) {
+          this.startPartyTrackSource();
+        }
+        this.applyMusicGain(isTitle);
+        this.applyPartyTrackGain(isTitle);
+        this.applyMenuTrackGain(isTitle);
+        this.applyBanditTrackDynamics(isTitle);
+        this.musicActive = true;
+        return;
+      }
+      if (this.partyTrackStatus === 'loading') {
+        this.applyMusicGain(isTitle);
+        this.applyPartyTrackGain(isTitle);
+        this.applyMenuTrackGain(isTitle);
+        this.applyBanditTrackDynamics(isTitle);
+        this.musicActive = true;
+        return;
+      }
+    } else if (this.partyTrackSource) {
+      this.stopPartyTrack(false);
+    }
+
+    // Preload the Bandit chase bass-line loop in Classic Mode once Umbra Snatch prowls within 55m
+    // so the bass line kicks in instantly with zero latency the moment a chase starts (0 RAM in Cozy Mode).
+    if (
+      !isTitle &&
+      this.banditTrackStatus === 'idle' &&
+      Number.isFinite(banditDistanceMeters) &&
+      banditDistanceMeters < 55
+    ) {
+      this.ensureBanditTrackLoaded();
+    }
+
+    // Bandit chase plays Mrthenoronha's bass-line loop, swelling louder & brighter as Bandit closes in!
+    if (this.musicMood === 'bandit' && !isTitle) {
+      if (this.banditTrackStatus === 'idle') {
+        this.ensureBanditTrackLoaded();
+      }
+      if (this.banditTrackStatus === 'ready') {
+        if (!this.banditTrackSource) {
+          this.startBanditTrackSource();
+        }
+        this.applyMusicGain(isTitle);
+        this.applyPartyTrackGain(isTitle);
+        this.applyMenuTrackGain(isTitle);
+        this.applyBanditTrackDynamics(isTitle);
+        this.musicActive = true;
+        return;
+      }
+      if (this.banditTrackStatus === 'loading') {
+        this.applyMusicGain(isTitle);
+        this.applyPartyTrackGain(isTitle);
+        this.applyMenuTrackGain(isTitle);
+        this.applyBanditTrackDynamics(isTitle);
+        this.musicActive = true;
+        return;
+      }
+    } else if (this.banditTrackSource) {
+      this.stopBanditTrack(false);
+    }
+
     this.applyMusicGain(isTitle);
+    this.applyPartyTrackGain(isTitle);
+    this.applyMenuTrackGain(isTitle);
+    this.applyBanditTrackDynamics(isTitle);
     const now = this.ctx.currentTime;
 
     if (this.nextMusicTime <= 0 || this.nextMusicTime < now - 0.35) {
@@ -642,7 +1761,10 @@ export class SpatialAudioEngine {
   ): void {
     if (!this.ctx || !this.masterGain || !this.unlocked || this.muted || this.paused) return;
 
+    const snowWeight = frostglenSnowWeightAt(playerX, playerZ);
     this.setCampfireLevel(fireFuelRatio);
+    this.updateSpatialWaterAmbience(dt, playerX, playerZ);
+    this.updateFrostglenWinterWind(dt, snowWeight);
 
     // Subtle spatial campfire wood crackle pops when close to lit hearth
     if (fireFuelRatio > 0.05 && Math.hypot(playerX, playerZ) < 24) {
@@ -653,22 +1775,24 @@ export class SpatialAudioEngine {
       }
     }
 
-    // Periodic ambient wildlife calls spatialized in the surrounding trees
+    // Periodic ambient wildlife calls spatialized in the surrounding trees (hushed in wintry Frostglen)
     this.wildlifeTimer -= dt;
     if (this.wildlifeTimer <= 0) {
       this.wildlifeTimer = timeOfDay === 'starlit_dusk' ? 5.5 + Math.random() * 5.0 : 4.2 + Math.random() * 4.8;
-      const angle = Math.random() * Math.PI * 2;
-      const dist = 16 + Math.random() * 18;
-      const wx = playerX + Math.cos(angle) * dist;
-      const wz = playerZ + Math.sin(angle) * dist;
-      if (timeOfDay === 'starlit_dusk') {
-        if (Math.random() < 0.55) {
-          this.playDistantOwlHoot(wx, 6, wz);
+      if (snowWeight < 0.45) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 16 + Math.random() * 18;
+        const wx = playerX + Math.cos(angle) * dist;
+        const wz = playerZ + Math.sin(angle) * dist;
+        if (timeOfDay === 'starlit_dusk') {
+          if (Math.random() < 0.55) {
+            this.playDistantOwlHoot(wx, 6, wz);
+          } else {
+            this.playCricketChirp(wx, 0.5, wz);
+          }
         } else {
-          this.playCricketChirp(wx, 0.5, wz);
+          this.playWoodlandSongbird(wx, 5.5, wz);
         }
-      } else {
-        this.playWoodlandSongbird(wx, 5.5, wz);
       }
     }
   }
@@ -821,6 +1945,23 @@ export class SpatialAudioEngine {
     });
 
     window.setTimeout(() => panner.disconnect(), 700);
+  }
+
+  private createWaterPanner(x: number, y: number, z: number): PannerNode {
+    const panner = this.ctx!.createPanner();
+    panner.panningModel = 'equalpower';
+    panner.distanceModel = 'inverse';
+    panner.refDistance = 18;
+    panner.maxDistance = 80;
+    panner.rolloffFactor = 0.12;
+    if (panner.positionX) {
+      panner.positionX.value = x;
+      panner.positionY.value = y;
+      panner.positionZ.value = z;
+    } else {
+      panner.setPosition(x, y, z);
+    }
+    return panner;
   }
 
   private createPanner(x: number, y: number, z: number, refDist = 2.5, maxDist = 34): PannerNode {
@@ -988,6 +2129,60 @@ export class SpatialAudioEngine {
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.08);
+  }
+
+  /** Crisp, airy ice-skate blade glide & edge-carve scrape on Frostglen's frozen skating pond. */
+  public playIceSkateGlide(intensity = 0.7, isCarve = false): void {
+    if (!this.ctx || !this.masterGain || this.muted || this.paused) return;
+    const now = this.ctx.currentTime;
+    const dur = isCarve ? 0.22 : 0.14;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * (1 - t * 0.35);
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    const startFreq = isCarve ? 3900 : 2850 + Math.random() * 450;
+    const endFreq = isCarve ? 1850 : 2300;
+    filter.frequency.setValueAtTime(startFreq, now);
+    filter.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+    filter.Q.value = isCarve ? 2.4 : 3.2;
+
+    const gain = this.ctx.createGain();
+    const peak = (isCarve ? 0.14 : 0.075) * Math.max(0.35, Math.min(1.15, intensity));
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + dur + 0.01);
+
+    // Subtle crystalline ice chime glint on hard edge carves
+    if (isCarve) {
+      const chime = this.ctx.createOscillator();
+      const cGain = this.ctx.createGain();
+      chime.type = 'sine';
+      chime.frequency.setValueAtTime(2550 + Math.random() * 350, now);
+      chime.frequency.exponentialRampToValueAtTime(1950, now + 0.14);
+      cGain.gain.setValueAtTime(0.0001, now);
+      cGain.gain.linearRampToValueAtTime(0.028 * Math.min(1, intensity), now + 0.015);
+      cGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+      chime.connect(cGain);
+      cGain.connect(this.masterGain);
+      chime.start(now);
+      chime.stop(now + 0.16);
+    }
   }
 
   public playJump(boosted: boolean): void {
@@ -1174,6 +2369,7 @@ export class SpatialAudioEngine {
   /** Bright festival fanfare played when triggering "Encore Dance!" during the Grand Sanctuary Party. */
   public playEncoreFanfare(): void {
     if (!this.ctx || !this.masterGain || this.muted || this.paused) return;
+    this.duckMusic(0.75);
     const now = this.ctx.currentTime;
     const fanfare = [587.33, 739.99, 880.0, 1174.66, 1479.98];
     fanfare.forEach((freq, idx) => {
@@ -1292,6 +2488,12 @@ export class SpatialAudioEngine {
   }
 
   public dispose(): void {
+    this.audioSessionId++;
+    this.stopPartyTrack(false);
+    this.stopMenuTrack(false, true);
+    this.stopBanditTrack(false);
+    this.stopWaterLoops();
+    this.stopWinterWindLoop();
     try {
       this.windSource?.stop();
       this.windLfo?.stop();
@@ -1300,17 +2502,28 @@ export class SpatialAudioEngine {
       this.jailSource?.stop();
       this.windSource?.disconnect();
       this.windGain?.disconnect();
+      this.winterWindGain?.disconnect();
       this.fireSource?.disconnect();
       this.fireGain?.disconnect();
       this.firePanner?.disconnect();
       this.creekSource?.disconnect();
       this.creekGain?.disconnect();
+      this.creekWaterFilter?.disconnect();
+      this.creekWaterGain?.disconnect();
       this.creekPanner?.disconnect();
+      this.waterfallLowShelf?.disconnect();
+      this.waterfallWaterFilter?.disconnect();
+      this.waterfallWaterGain?.disconnect();
+      this.waterfallPanner?.disconnect();
       this.jailSource?.disconnect();
       this.jailGain?.disconnect();
       this.jailPanner?.disconnect();
       this.musicFilter?.disconnect();
       this.musicGain?.disconnect();
+      this.partyTrackGain?.disconnect();
+      this.menuTrackGain?.disconnect();
+      this.banditTrackFilter?.disconnect();
+      this.banditTrackGain?.disconnect();
       void this.ctx?.close();
     } catch {
       // Ignore cleanup errors
@@ -1318,6 +2531,27 @@ export class SpatialAudioEngine {
     this.ctx = null;
     this.musicFilter = null;
     this.musicGain = null;
+    this.partyTrackGain = null;
+    this.partyTrackBuffer = null;
+    this.partyTrackStatus = 'idle';
+    this.menuTrackGain = null;
+    this.menuTrackBuffer = null;
+    this.menuTrackStatus = 'idle';
+    this.banditTrackFilter = null;
+    this.banditTrackGain = null;
+    this.banditTrackBuffer = null;
+    this.banditTrackStatus = 'idle';
+    this.waterBuffer = null;
+    this.waterStatus = 'idle';
+    this.winterWindBuffer = null;
+    this.winterWindStatus = 'idle';
+    this.winterWindGain = null;
+    this.creekWaterFilter = null;
+    this.creekWaterGain = null;
+    this.waterfallLowShelf = null;
+    this.waterfallWaterFilter = null;
+    this.waterfallWaterGain = null;
+    this.waterfallPanner = null;
     this.musicActive = false;
     this.unlocked = false;
   }
