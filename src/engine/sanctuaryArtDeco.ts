@@ -5,12 +5,19 @@ import type { ArtDecoRewardId } from '../game/cottageQuests';
 export interface SanctuaryArtDecoRig {
   root: THREE.Group;
   groups: Record<ArtDecoRewardId, THREE.Group>;
+  dynamicGroups: THREE.Object3D[];
   setInstalled: (installedIds: readonly ArtDecoRewardId[]) => void;
   setOasisLanternInstalled: (installed: boolean) => void;
   setIceFountainInstalled: (installed: boolean) => void;
   setSanctuaryTheme: (themeId: string | null) => void;
   animate: (dt: number, timeSec: number) => void;
 }
+
+const ART_DECO_REWARD_IDS: readonly ArtDecoRewardId[] = [
+  'deco_sunburst_arch',
+  'deco_obelisk_lanterns',
+  'deco_ziggurat_brazier',
+];
 
 /**
  * Builds the 3 auto-installed 1920s Art Deco Sanctuary architectural reward sets
@@ -615,9 +622,10 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
   };
 
   const animate = (dt: number, timeSec: number) => {
-    (Object.keys(groups) as ArtDecoRewardId[]).forEach((id) => {
+    for (let i = 0; i < ART_DECO_REWARD_IDS.length; i++) {
+      const id = ART_DECO_REWARD_IDS[i];
       const grp = groups[id];
-      if (!grp.visible) return;
+      if (!grp.visible) continue;
       if (progress[id] < 1) {
         progress[id] = Math.min(1, progress[id] + dt * 1.35);
         const eased = 1 - Math.pow(1 - progress[id], 3);
@@ -625,7 +633,7 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
       } else {
         grp.position.y = 0;
       }
-    });
+    }
 
     if (oasisLanternGroup.visible) {
       if (oasisLanternProgress < 1) {
@@ -673,9 +681,18 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
     }
   };
 
+  const dynamicGroups: THREE.Object3D[] = [
+    sunburstGroup,
+    obeliskGroup,
+    zigguratGroup,
+    oasisLanternGroup,
+    iceFountainGroup,
+  ];
+
   return {
     root,
     groups,
+    dynamicGroups,
     setInstalled,
     setOasisLanternInstalled,
     setIceFountainInstalled,

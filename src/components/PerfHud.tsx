@@ -21,6 +21,7 @@ export const PerfHud = memo(function PerfHud({ engineRef }: PerfHudProps) {
   const callsRef = useRef<HTMLSpanElement | null>(null);
   const trisRef = useRef<HTMLSpanElement | null>(null);
   const dprRef = useRef<HTMLSpanElement | null>(null);
+  const memRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     const apply = (m: PerfMetricsSnapshot) => {
@@ -33,6 +34,9 @@ export const PerfHud = memo(function PerfHud({ engineRef }: PerfHudProps) {
       if (callsRef.current) callsRef.current.textContent = `${m.drawCalls} calls`;
       if (trisRef.current) trisRef.current.textContent = `${formatTriangles(m.triangles)} tris`;
       if (dprRef.current) dprRef.current.textContent = `${m.dpr.toFixed(2)}x`;
+      if (memRef.current) {
+        memRef.current.textContent = `${m.frozenMatrices} static · ${m.geometries} geo · ${m.textures} tex`;
+      }
     };
 
     let boundEngine: QQWorldEngine | null = null;
@@ -82,6 +86,10 @@ export const PerfHud = memo(function PerfHud({ engineRef }: PerfHudProps) {
       <span className="text-[#e6c57a]/35">·</span>
       <span ref={dprRef} className="text-[#93c5fd]">
         --x
+      </span>
+      <span className="text-[#e6c57a]/35 hidden sm:inline">·</span>
+      <span ref={memRef} className="text-[#c7bfa9] hidden sm:inline">
+        -- static · -- geo · -- tex
       </span>
     </aside>
   );

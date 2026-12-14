@@ -106,6 +106,10 @@ export default function App() {
     engine.setLanguage(languageRef.current);
     if (import.meta.env.DEV) {
       (window as unknown as { __qqEngine?: QQWorldEngine }).__qqEngine = engine;
+      const perfZone = params.get('perf') === '1' ? params.get('zone') : null;
+      if (autostart && (perfZone === 'frostglen' || perfZone === 'sunspire')) {
+        engine.teleportForPerfInspect(perfZone);
+      }
     }
     setAllQQs(engine.getWorldLayout().qqs);
 

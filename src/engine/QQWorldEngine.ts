@@ -213,6 +213,15 @@ import { CoopNetworkManager } from './coopNetwork';
 import { SpatialAudioEngine } from './audio';
 import { createWorldMaterials, type WorldMaterials } from './textures';
 import { createWeatherSkyRig, type WeatherSkyRig } from './weatherSkyRig';
+import { getSharedQQModelResources } from './qqModels';
+import {
+  collectProtectedResources,
+  disposeObjectSubtree,
+  freezeStaticSubtree,
+  precompileSceneShaders,
+  type MatrixFreezeStats,
+  type SubtreeDisposeStats,
+} from './scenePerfUtils';
 import {
   loadWeatherAccentsEnabled,
   saveWeatherAccentsEnabled,
@@ -322,6 +331,9 @@ export interface PerfMetricsSnapshot {
   triangles: number;
   dpr: number;
   tier: string;
+  frozenMatrices: number;
+  geometries: number;
+  textures: number;
 }
 
 interface PooledParticle {
@@ -456,6 +468,13 @@ export class QQWorldEngine {
   private frameCounter = 0;
   private audio = new SpatialAudioEngine();
   private mats: WorldMaterials;
+  private protectedWorldResources: ReadonlySet<unknown>;
+  private lastFreezeStats: MatrixFreezeStats = { frozenCount: 0, dynamicCount: 0 };
+  private lastDisposeStats: SubtreeDisposeStats = {
+    geometriesDisposed: 0,
+    materialsDisposed: 0,
+    texturesDisposed: 0,
+  };
 
   // Lights & Atmosphere
   private sunLight!: THREE.DirectionalLight;
@@ -675,6 +694,9 @@ export class QQWorldEngine {
     triangles: 0,
     dpr: 1,
     tier: 'desktop',
+    frozenMatrices: 0,
+    geometries: 0,
+    textures: 0,
   };
   private burstPool: PooledParticle[] = [];
   private burstMesh!: THREE.InstancedMesh;
@@ -857,16 +879,16 @@ export class QQWorldEngine {
       lightweightPbr: this.perfBudget.lightweightPbr,
       creatureBumpSize: this.perfBudget.creatureBumpSize,
     });
+    this.protectedWorldResources = collectProtectedResources(
+      this.mats as unknown as Record<string, unknown>,
+      getSharedQQModelResources(),
+    );
 
     this.setupAtmosphere();
     this.setupParticles();
     this.scene.add(this.worldGroup);
 
     this.buildWorld(initialSeed);
-
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
-    }
 
     this.bindEvents();
     // Unlock audio immediately so browsers permitting autoplay play the Main Menu theme on load;
@@ -1112,7 +1134,11 @@ export class QQWorldEngine {
     this.scene.environmentIntensity = preset === 'starlit_dusk' ? 0.88 : 1.08;
     syncQQAtmosphereUniforms(preset, cfg.sunPos);
     this.scene.fog = new THREE.FogExp2(cfg.fogColor, cfg.fogDensity);
-    this.scene.background = new THREE.Color(cfg.fogColor);
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.setHex(cfg.fogColor);
+    } else {
+      this.scene.background = new THREE.Color(cfg.fogColor);
+    }
     this.sunLight.color.setHex(cfg.sunColor);
     this.sunLight.intensity = cfg.sunIntensity;
     this.sunBaseOffset.set(...cfg.sunPos);
@@ -1488,6 +1514,9 @@ export class QQWorldEngine {
   }
 
   private clearWorld(): void {
+    // Thoroughly dispose every non-shared per-world BufferGeometry, Material, and CanvasTexture
+    // across all 6 biomes before tearing down worldGroup so repeated "New World" seed resets never leak GPU memory.
+    this.lastDisposeStats = disposeObjectSubtree(this.worldGroup, this.protectedWorldResources);
     while (this.worldGroup.children.length > 0) {
       const child = this.worldGroup.children[0];
       this.worldGroup.remove(child);
@@ -1497,6 +1526,7 @@ export class QQWorldEngine {
     }
     this.worldDisposables = [];
     this.renderer.renderLists.dispose();
+    this.worldGroup.matrixAutoUpdate = true;
     this.qqRuntimes = [];
     this.hazardRuntimes = [];
     this.waystoneGlyphs = [];
@@ -1509,7 +1539,15 @@ export class QQWorldEngine {
     this.droppedResourceSeq = 0;
     this.campfireUpgradePillars = [];
     this.staticCullProps = [];
+    this.visibleCottages = [];
+    this.wildflowerRuntimes = [];
     this.rainbowWaterfallCoveRig = null;
+    this.frostglenRig = null;
+    this.sunspireRig = null;
+    this.sanctuaryArtDecoRig = null;
+    this.sanctuaryPartyRig = null;
+    this.otterCottageRig = null;
+    this.remotePlayerRig = null;
     this.creekFishRig = null;
     this.silverSalmonRig = null;
     this.silverSalmonLeapTimer = -1;
@@ -2010,11 +2048,93 @@ export class QQWorldEngine {
         distance: 22,
       },
     ];
+    // Freeze static world matrices across all 6 biomes once while preserving matrixAutoUpdate
+    // on every genuinely animated or interactive rig, prop, critter, and particle system.
+    const dynamicRoots = new Set<THREE.Object3D>([
+      this.playerRig.root,
+      this.thiefRig.root,
+      this.campfireFlameGroup,
+      this.campfireSafeRing,
+      this.campfireEmberBed,
+      ...this.campfireGlowSprites,
+      ...this.archLanternGlowSprites,
+      ...this.campfireSmokePuffs,
+      ...this.campfireEmberSparks,
+      ...this.campfireUpgradePillars,
+    ]);
+    if (this.remotePlayerRig) dynamicRoots.add(this.remotePlayerRig.root);
+    if (this.sanctuaryPartyRig) dynamicRoots.add(this.sanctuaryPartyRig.root);
+    if (this.sanctuaryArtDecoRig) {
+      for (const dg of this.sanctuaryArtDecoRig.dynamicGroups) dynamicRoots.add(dg);
+    }
+    if (this.creekFishRig) dynamicRoots.add(this.creekFishRig.mesh);
+    if (this.silverSalmonRig) dynamicRoots.add(this.silverSalmonRig.root);
+    if (this.rainbowWaterfallCoveRig) dynamicRoots.add(this.rainbowWaterfallCoveRig.root);
+    if (this.frostglenRig) {
+      dynamicRoots.add(this.frostglenRig.roofConeSign);
+      dynamicRoots.add(this.frostglenRig.penguin.root);
+      dynamicRoots.add(this.frostglenRig.snowPoints);
+      for (const b of this.frostglenRig.berryRuntimes) dynamicRoots.add(b.group);
+    }
+    if (this.sunspireRig) {
+      dynamicRoots.add(this.sunspireRig.merchant.root);
+      dynamicRoots.add(this.sunspireRig.oasisRippleRing);
+      dynamicRoots.add(this.sunspireRig.dustPoints);
+      for (const pc of this.sunspireRig.palmCrowns) dynamicRoots.add(pc.crown);
+      for (const sp of this.sunspireRig.bazaarLanternGlows) dynamicRoots.add(sp);
+      for (const d of this.sunspireRig.dateRuntimes) dynamicRoots.add(d.group);
+    }
+    if (this.banditJailRig) {
+      dynamicRoots.add(this.banditJailRig.gatePivot);
+      dynamicRoots.add(this.banditJailRig.lockMesh);
+      dynamicRoots.add(this.banditJailRig.beaconLight);
+      dynamicRoots.add(this.banditJailRig.mistRing);
+      for (const lan of this.banditJailRig.eerieLanterns) dynamicRoots.add(lan);
+    }
+    for (const c of this.visibleCottages) dynamicRoots.add(c.interiorGroup);
+    for (const rt of this.qqRuntimes) {
+      dynamicRoots.add(rt.qqRig.root);
+      dynamicRoots.add(rt.propRig.root);
+    }
+    for (const h of this.hazardRuntimes) dynamicRoots.add(h.rig.root);
+    for (const r of this.resourceRuntimes) dynamicRoots.add(r.root);
+    for (const wf of this.wildflowerRuntimes) dynamicRoots.add(wf.rig.root);
+    for (const bm of this.bouncyMushrooms) dynamicRoots.add(bm.group);
+    for (const sh of this.fieldShrines) dynamicRoots.add(sh.rig.root);
+    for (const ws of this.waystoneGlyphs) dynamicRoots.add(ws.glyph);
+
+    this.lastFreezeStats = freezeStaticSubtree(this.worldGroup, dynamicRoots);
+
+    // Pre-compile all custom biome & sky shaders upfront (Sunspire sand, Oasis water, Frostglen snow/aurora,
+    // Rainbow Waterfall Cove, Sanctuary Party) so the first camera pan never stutters.
+    precompileSceneShaders(this.renderer, this.scene, this.camera, [
+      this.sanctuaryPartyRig?.root,
+      this.frostglenRig?.root,
+      this.sunspireRig?.root,
+      this.weatherSkyRig?.root,
+    ]);
+
     if (this.perfBudget.shadowMapSize > 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
     this.onQQsChanged?.([...this.layout.qqs]);
+  }
+
+  public getScenePerfDiagnostics(): {
+    frozenMatrices: number;
+    dynamicMatrices: number;
+    lastSeedResetDisposed: SubtreeDisposeStats;
+    rendererGeometries: number;
+    rendererTextures: number;
+  } {
+    return {
+      frozenMatrices: this.lastFreezeStats.frozenCount,
+      dynamicMatrices: this.lastFreezeStats.dynamicCount,
+      lastSeedResetDisposed: { ...this.lastDisposeStats },
+      rendererGeometries: this.renderer.info.memory.geometries,
+      rendererTextures: this.renderer.info.memory.textures,
+    };
   }
 
   private syncSanctuaryUpgradePillars(): void {
@@ -2456,7 +2576,7 @@ export class QQWorldEngine {
       this.thiefX,
       walkableHeightAt(this.thiefX, this.thiefZ, this.layout.seedNumber) + 1.0,
       this.thiefZ,
-      new THREE.Color(RARITY_META[recovered.rarity].color).getHex(),
+      _color.set(RARITY_META[recovered.rarity].color).getHex(),
       26,
       4.8,
       1.05,
@@ -2568,7 +2688,7 @@ export class QQWorldEngine {
       qq.propPosition.x,
       qq.propPosition.y + 1.2,
       qq.propPosition.z,
-      new THREE.Color(RARITY_META[qq.rarity].color).getHex(),
+      _color.set(RARITY_META[qq.rarity].color).getHex(),
       24,
       4.2,
       1.1,
@@ -4300,7 +4420,7 @@ export class QQWorldEngine {
     const qq = res.activatedQQ;
     const potency = qq.ability.potency;
     this.audio.playAbilityCast();
-    this.spawnBurst(this.px, this.py + 1.1, this.pz, new THREE.Color(qq.dna.accentColor).getHex(), 18, 4.4, 0.9, 1.15);
+    this.spawnBurst(this.px, this.py + 1.1, this.pz, _color.set(qq.dna.accentColor).getHex(), 18, 4.4, 0.9, 1.15);
     if (qq.ability.type === 'bandit_stun') {
       this.broadcastCoopEvent({ kind: 'sfx', sound: 'stun' });
     }
@@ -4538,7 +4658,7 @@ export class QQWorldEngine {
           this.px,
           this.py + 0.9,
           this.pz,
-          new THREE.Color(RARITY_META[qq.rarity].color).getHex(),
+          _color.set(RARITY_META[qq.rarity].color).getHex(),
           20,
           4.2,
           0.95,
@@ -4764,7 +4884,7 @@ export class QQWorldEngine {
           rt.def.propPosition.x,
           rt.def.propPosition.y + 0.9,
           rt.def.propPosition.z,
-          new THREE.Color(rt.def.dna.accentColor).getHex(),
+          _color.set(rt.def.dna.accentColor).getHex(),
           14,
           3.4,
           0.75,
@@ -4920,7 +5040,7 @@ export class QQWorldEngine {
       rt.def.qqPosition.x,
       rt.def.qqPosition.y + 0.6,
       rt.def.qqPosition.z,
-      new THREE.Color(RARITY_META[rt.def.rarity].color).getHex(),
+      _color.set(RARITY_META[rt.def.rarity].color).getHex(),
       rt.def.rarity === 'divine' ? 32 : 20,
       4.6,
       1.05,
@@ -5307,7 +5427,40 @@ export class QQWorldEngine {
       triangles: this.renderer.info.render.triangles,
       dpr: this.renderer.getPixelRatio(),
       tier: this.perfBudget.tier,
+      frozenMatrices: this.lastFreezeStats.frozenCount,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
     };
+  }
+
+  /** Dev-only biome teleport helper used exclusively when `?perf=1&zone=...` is supplied. */
+  public teleportForPerfInspect(zone: 'frostglen' | 'sunspire'): void {
+    const target =
+      zone === 'frostglen'
+        ? { x: FROSTGLEN_KIOSK_COORDS.x + 8, z: FROSTGLEN_KIOSK_COORDS.z + 10, yaw: 0.65 }
+        : { x: SUNSPIRE_BAZAAR_COORDS.x - 2, z: SUNSPIRE_BAZAAR_COORDS.z + 11, yaw: -0.45 };
+    this.px = target.x;
+    this.pz = target.z;
+    this.py = walkableHeightAt(this.px, this.pz, this.layout.seedNumber);
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.playerYaw = target.yaw;
+    this.camYaw = target.yaw;
+    this.camPitch = 0.28;
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.y = this.playerYaw;
+    this.wasInWater = getWaterBodyAt(this.px, this.py, this.pz, this.layout.seedNumber).inWater;
+    const horizDist = Math.cos(this.camPitch) * this.camDist;
+    const vertOffset = Math.sin(this.camPitch) * this.camDist + 1.85;
+    this.camera.position.set(
+      this.px + Math.sin(this.camYaw) * horizDist,
+      this.py + vertOffset,
+      this.pz + Math.cos(this.camYaw) * horizDist,
+    );
+    this.camera.lookAt(this.px, this.py + 1.4, this.pz);
+    this.hudDirty = true;
+    this.pushHudSnapshot(true);
   }
 
   private tick = (): void => {
@@ -5355,6 +5508,9 @@ export class QQWorldEngine {
         s.triangles = this.renderer.info.render.triangles;
         s.dpr = this.renderer.getPixelRatio();
         s.tier = this.perfBudget.tier;
+        s.frozenMatrices = this.lastFreezeStats.frozenCount;
+        s.geometries = this.renderer.info.memory.geometries;
+        s.textures = this.renderer.info.memory.textures;
         this.perfReportAccumMs = 0;
         this.perfFramesInWindow = 0;
         this.perfReporter(s);
@@ -5782,7 +5938,7 @@ export class QQWorldEngine {
       this.camera.position.set(titlePose.pos.x, titlePose.pos.y, titlePose.pos.z);
       this.camera.lookAt(titlePose.lookAt.x, titlePose.lookAt.y, titlePose.lookAt.z);
       // Shimmer player crown sparks & gentle cheerful idle sway on title screen
-      this.animatePlayerCrownAndIdle(timeSec, 0);
+      this.animatePlayerCrownAndIdle(timeSec, 0, dt);
       this.animateQQs(dt, timeSec, false);
       this.audio.tickMusic(selectMusicMood(this.timeOfDay, null, false), true);
       return;
@@ -6387,7 +6543,7 @@ export class QQWorldEngine {
       this.playerRig.leftArm.rotation.x = -gait * swing * 0.65;
       this.playerRig.rightArm.rotation.x = gait * swing * 0.65;
     }
-    this.animatePlayerCrownAndIdle(this.elapsedSec, horizSpeed);
+    this.animatePlayerCrownAndIdle(this.elapsedSec, horizSpeed, dt);
     if (skatingOnIce && horizSpeed > 0.65) {
       const glideWeight = Math.min(1, (horizSpeed - 0.65) / 3.5);
       this.playerRig.bodyPivot.rotation.z = this.iceBankLean * 0.28;
@@ -6399,7 +6555,11 @@ export class QQWorldEngine {
       const t = 1 - this.playerSomersaultTimer / 0.68;
       this.playerRig.bodyPivot.rotation.x = -t * Math.PI * 2;
     } else {
-      this.playerRig.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.playerRig.bodyPivot.rotation.x, 0, 0.25);
+      this.playerRig.bodyPivot.rotation.x = THREE.MathUtils.lerp(
+        this.playerRig.bodyPivot.rotation.x,
+        0,
+        1 - Math.exp(-16 * dt),
+      );
     }
     this.playerRig.scarfTail.rotation.x = 0.25 + Math.min(0.6, horizSpeed * 0.05) + Math.sin(this.elapsedSec * 6) * 0.08;
 
@@ -6417,7 +6577,7 @@ export class QQWorldEngine {
     this.playerRig.shadowDisc.scale.setScalar(shadowScale);
   }
 
-  private animatePlayerCrownAndIdle(timeSec: number, horizSpeed: number): void {
+  private animatePlayerCrownAndIdle(timeSec: number, horizSpeed: number, dt: number): void {
     // Cancel active emote cleanly if the player starts running or jumping
     if (this.localEmoteId && (horizSpeed > 0.85 || !this.grounded)) {
       this.localEmoteId = null;
@@ -6458,8 +6618,9 @@ export class QQWorldEngine {
       this.playerRig.rightArm.rotation.z = -0.45 + Math.sin(beat * Math.PI * 2) * 0.45;
     } else {
       const cheerBob = Math.sin(timeSec * 3.6) * (horizSpeed < 0.4 ? 0.12 : 0.05);
-      this.playerRig.bodyPivot.position.y = THREE.MathUtils.lerp(this.playerRig.bodyPivot.position.y, 0, 0.2);
-      this.playerRig.bodyPivot.rotation.z = THREE.MathUtils.lerp(this.playerRig.bodyPivot.rotation.z, 0, 0.2);
+      const idleDamp = 1 - Math.exp(-13 * dt);
+      this.playerRig.bodyPivot.position.y = THREE.MathUtils.lerp(this.playerRig.bodyPivot.position.y, 0, idleDamp);
+      this.playerRig.bodyPivot.rotation.z = THREE.MathUtils.lerp(this.playerRig.bodyPivot.rotation.z, 0, idleDamp);
       this.playerRig.leftArm.rotation.z = cheerBob;
       this.playerRig.rightArm.rotation.z = -cheerBob;
     }
@@ -9573,7 +9734,7 @@ export class QQWorldEngine {
           rt.def.propPosition.x,
           rt.def.propPosition.y + 0.9,
           rt.def.propPosition.z,
-          new THREE.Color(rt.def.dna.accentColor).getHex(),
+          _color.set(rt.def.dna.accentColor).getHex(),
           14,
           3.4,
           0.75,
@@ -10216,10 +10377,23 @@ export class QQWorldEngine {
 
     this.coopNet.close();
     this.audio.dispose();
+    disposeObjectSubtree(this.worldGroup, this.protectedWorldResources);
     for (let i = 0; i < this.worldDisposables.length; i++) {
       this.worldDisposables[i].dispose();
     }
     this.worldDisposables = [];
+    if (this.ambientPoints) {
+      this.ambientPoints.geometry.dispose();
+      (this.ambientPoints.material as THREE.Material).dispose();
+    }
+    if (this.burstMesh) {
+      this.burstMesh.geometry.dispose();
+      (this.burstMesh.material as THREE.Material).dispose();
+    }
+    if (this.skyDome) {
+      this.skyDome.geometry.dispose();
+      this.skyMat.dispose();
+    }
     if (this.weatherSkyRig) {
       this.weatherSkyRig.dispose();
       this.weatherSkyRig = null;

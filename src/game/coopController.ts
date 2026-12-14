@@ -344,6 +344,7 @@ export function stepRemotePlayerRigInterpolation(params: {
   rig.scarfTail.rotation.x =
     0.25 + Math.min(0.6, remotePose.speed * 0.05) + Math.sin(timeSec * 6) * 0.08;
 
+  const idleDamp = 1 - Math.exp(-13 * dt);
   if (remotePose.emoteId && remotePose.speed < 0.75 && !remotePose.jumping) {
     const sample = evaluateEmoteMotion(remotePose.emoteId, remotePose.emoteElapsedSec ?? 0);
     if (!sample.finished) {
@@ -353,8 +354,8 @@ export function stepRemotePlayerRigInterpolation(params: {
       rig.leftArm.rotation.z = sample.leftArmZ;
       rig.rightArm.rotation.z = sample.rightArmZ;
     } else {
-      rig.bodyPivot.position.y = lerpScalar(rig.bodyPivot.position.y, 0, 0.2);
-      rig.bodyPivot.rotation.z = lerpScalar(rig.bodyPivot.rotation.z, 0, 0.2);
+      rig.bodyPivot.position.y = lerpScalar(rig.bodyPivot.position.y, 0, idleDamp);
+      rig.bodyPivot.rotation.z = lerpScalar(rig.bodyPivot.rotation.z, 0, idleDamp);
     }
   } else if (partyActive && remotePose.speed < 0.45) {
     const beat = getDanceBeat(partyElapsedSec) + 0.5;
@@ -366,8 +367,8 @@ export function stepRemotePlayerRigInterpolation(params: {
     rig.rightArm.rotation.z = -0.45 + Math.sin(beat * Math.PI * 2) * 0.45;
   } else {
     const cheerBob = Math.sin(timeSec * 3.6 + 1.1) * (remotePose.speed < 0.4 ? 0.12 : 0.05);
-    rig.bodyPivot.position.y = lerpScalar(rig.bodyPivot.position.y, 0, 0.2);
-    rig.bodyPivot.rotation.z = lerpScalar(rig.bodyPivot.rotation.z, 0, 0.2);
+    rig.bodyPivot.position.y = lerpScalar(rig.bodyPivot.position.y, 0, idleDamp);
+    rig.bodyPivot.rotation.z = lerpScalar(rig.bodyPivot.rotation.z, 0, idleDamp);
     rig.leftArm.rotation.z = cheerBob;
     rig.rightArm.rotation.z = -cheerBob;
   }
