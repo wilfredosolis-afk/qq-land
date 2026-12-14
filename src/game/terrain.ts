@@ -396,9 +396,12 @@ export function groundHeightAt(x: number, z: number, seedNum: number): number {
     h += duneWave;
 
     const oasisDist = Math.hypot(x - SUNSPIRE_OASIS_COORDS.x, z - SUNSPIRE_OASIS_COORDS.z);
-    if (oasisDist < 13.8) {
-      const oasisBlend = 1 - smoothstep(7.4, 13.8, oasisDist);
-      const oasisFloorY = 0.86;
+    if (oasisDist < 14.8) {
+      // Keep the entire terrain pad strictly below SUNSPIRE_OASIS_WATER_Y (1.28) out past the
+      // oasis rim (r <= 8.4) so coarse terrain triangles NEVER clip on top of the smooth 48-seg water circle.
+      // A dedicated 48-seg sculpted sand shore collar in sunspireDunesBiome.ts seals the 360° rim cleanly!
+      const oasisBlend = 1 - smoothstep(8.4, 14.8, oasisDist);
+      const oasisFloorY = 1.0;
       h = h * (1 - oasisBlend) + oasisFloorY * oasisBlend;
     }
 
@@ -709,9 +712,9 @@ export function getWaterBodyAt(
   z: number,
   seedNum: number,
 ): WaterContactInfo {
-  // 1. Sunspire Dunes Desert Oasis pool (exact visual CircleGeometry radius = SUNSPIRE_OASIS_RADIUS - 0.25)
+  // 1. Sunspire Dunes Desert Oasis pool (inside the smooth 48-segment sandy shore collar at r <= 6.65)
   const oasisDist = Math.hypot(x - SUNSPIRE_OASIS_COORDS.x, z - SUNSPIRE_OASIS_COORDS.z);
-  if (oasisDist <= SUNSPIRE_OASIS_RADIUS - 0.25 && y <= SUNSPIRE_OASIS_WATER_Y + 0.1) {
+  if (oasisDist <= SUNSPIRE_OASIS_RADIUS - 0.15 && y <= SUNSPIRE_OASIS_WATER_Y + 0.12) {
     return { inWater: true, body: 'desert_oasis', surfaceY: SUNSPIRE_OASIS_WATER_Y };
   }
 

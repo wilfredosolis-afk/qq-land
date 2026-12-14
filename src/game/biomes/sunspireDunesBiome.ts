@@ -826,7 +826,7 @@ export function buildSunspireDunesBiome(
       });
 
   const oasisWaterMesh = new THREE.Mesh(
-    new THREE.CircleGeometry(SUNSPIRE_OASIS_RADIUS - 0.25, 36),
+    new THREE.CircleGeometry(SUNSPIRE_OASIS_RADIUS + 0.05, 48),
     oasisWaterMat,
   );
   oasisWaterMesh.name = 'Sunspire_OasisWater';
@@ -834,6 +834,28 @@ export function buildSunspireDunesBiome(
   oasisWaterMesh.position.y = SUNSPIRE_OASIS_WATER_Y;
   oasisWaterMesh.receiveShadow = true;
   oasisGroup.add(oasisWaterMesh);
+
+  // Smooth 48-segment sculpted sandy shoreline embankment cradling the entire round oasis water perimeter
+  // (guarantees a perfectly circular shoreline with ZERO coarse terrain clipping AND ZERO floating water rim!)
+  const shoreCollarMat = new THREE.MeshStandardMaterial({
+    color: 0xd6c192,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  // Ordered outer -> inner so LatheGeometry normals point UPWARD (+Y) for proper sunlit shading & shadows
+  const shoreProfile: THREE.Vector2[] = [
+    new THREE.Vector2(8.62, 0.92),
+    new THREE.Vector2(8.15, 1.08),
+    new THREE.Vector2(7.52, SUNSPIRE_OASIS_WATER_Y + 0.07),
+    new THREE.Vector2(7.08, SUNSPIRE_OASIS_WATER_Y + 0.11),
+    new THREE.Vector2(6.72, SUNSPIRE_OASIS_WATER_Y + 0.03),
+    new THREE.Vector2(6.42, 1.14),
+    new THREE.Vector2(5.9, 0.94),
+  ];
+  const shoreCollarMesh = new THREE.Mesh(new THREE.LatheGeometry(shoreProfile, 48), shoreCollarMat);
+  shoreCollarMesh.name = 'Sunspire_OasisShoreCollar';
+  shoreCollarMesh.receiveShadow = true;
+  oasisGroup.add(shoreCollarMesh);
 
   // Gentle glowing shore shimmer ring inside the oasis water
   const oasisRippleRing = new THREE.Mesh(
@@ -876,7 +898,7 @@ export function buildSunspireDunesBiome(
   const shoreBoulderGeo = new THREE.DodecahedronGeometry(0.72, 1);
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2 + rng.range(-0.1, 0.1);
-    const dist = SUNSPIRE_OASIS_RADIUS + rng.range(0.15, 1.25);
+    const dist = SUNSPIRE_OASIS_RADIUS + rng.range(0.35, 1.35);
     const rx = Math.cos(a) * dist;
     const rz = Math.sin(a) * dist;
     const ry = groundHeightAt(ox + rx, oz + rz, seedNum);

@@ -60,12 +60,25 @@ test('Sunspire Dunes & Oasis terrain sits cleanly in Far-East with zero overlap 
   );
   assert.ok(Math.abs(bCenter - bEdge) < 0.12, 'Oasis Bazaar pad must be level');
 
-  // Turquoise Oasis Pool basin sits cleanly below water elevation
+  // Turquoise Oasis Pool terrain pad stays strictly below water elevation across the entire 360 deg pool
+  // footprint (so coarse terrain triangles NEVER clip on top of the smooth 48-seg water circle)
   const oasisCenterY = groundHeightAt(SUNSPIRE_OASIS_COORDS.x, SUNSPIRE_OASIS_COORDS.z, seed);
   assert.ok(
     oasisCenterY < SUNSPIRE_OASIS_WATER_Y - 0.25,
     `Oasis pool bed (${oasisCenterY}) must sit below water surface (${SUNSPIRE_OASIS_WATER_Y})`,
   );
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const edgeY = groundHeightAt(
+      SUNSPIRE_OASIS_COORDS.x + Math.cos(a) * (SUNSPIRE_OASIS_RADIUS + 0.6),
+      SUNSPIRE_OASIS_COORDS.z + Math.sin(a) * (SUNSPIRE_OASIS_RADIUS + 0.6),
+      seed,
+    );
+    assert.ok(
+      edgeY < SUNSPIRE_OASIS_WATER_Y - 0.15,
+      `Oasis terrain pad at angle ${i} (${edgeY.toFixed(2)}) must stay below water (${SUNSPIRE_OASIS_WATER_Y}) so sand never clips over water`,
+    );
+  }
   assert.ok(SUNSPIRE_OASIS_RADIUS >= 6);
 
   // All 3 golden Sunfire Date clusters sit inside playable desert dunes
