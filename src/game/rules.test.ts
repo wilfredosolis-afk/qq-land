@@ -62,7 +62,7 @@ test('world layout generation is deterministic per seed and includes Hero Otter,
   const a2 = generateWorldLayout('AURORA-420');
   const b = generateWorldLayout('VESPER-812');
 
-  assert.equal(a1.qqs.length, 16);
+  assert.equal(a1.qqs.length, 17);
   assert.ok(PLAYABLE_RADIUS >= 150);
   assert.deepEqual(
     a1.qqs.map((q) => q.name),
@@ -95,6 +95,7 @@ test('world layout generation is deterministic per seed and includes Hero Otter,
   assert.ok(a1.qqs.some((q) => q.dna.archetype === 'qq_octopus'), 'Expected QQ Octopus in world layout');
   assert.ok(a1.qqs.some((q) => q.dna.archetype === 'qq_koala'), 'Expected QQ Koala in world layout');
   assert.ok(a1.qqs.some((q) => q.dna.archetype === 'qq_polar_bear'), 'Expected QQ Polar Bear in Frostglen Snowfields');
+  assert.ok(a1.qqs.some((q) => q.dna.archetype === 'qq_snake'), 'Expected QQ Snake in Sunspire Dunes & Oasis');
   assert.ok(
     a1.qqs.some((q) => q.dna.archetype === 'qq_axolotl' && q.ability.type === 'ribbon_swim'),
     'Expected QQ Axolotl with Ribbon-Swim near Rainbow Waterfall Cove',
@@ -149,7 +150,7 @@ test('procedural QQ roster includes all 5 rarities, all 3 hiding placements, and
     [...placements].sort(),
     ['behind', 'on_top', 'underneath'],
   );
-  assert.equal(names.size, 16);
+  assert.equal(names.size, 17);
 
   // Every QQ and hazard must sit within playable bounds
   for (const qq of layout.qqs) {
@@ -265,7 +266,7 @@ test('Sanctuary starts at 4 capacity and expands cleanly using collected Stone',
   assert.equal(sec2.state.securedIds.length, 5);
   assert.equal(sec2.state.carryingIds.length, 0);
 
-  // Collecting all 16 QQs triggers victory and gatherAllQQsForParty reunites everyone at the Sanctuary
+  // Collecting all 17 QQs triggers victory and gatherAllQQsForParty reunites everyone at the Sanctuary
   let partyState = sec2.state;
   let lastVictory = false;
   for (const qq of layout.qqs) {
@@ -275,7 +276,7 @@ test('Sanctuary starts at 4 capacity and expands cleanly using collected Stone',
   }
   assert.equal(lastVictory, true);
   const reunited = gatherAllQQsForParty(partyState, layout.qqs);
-  assert.equal(reunited.securedIds.length, 16);
+  assert.equal(reunited.securedIds.length, 17);
   assert.equal(reunited.carryingIds.length, 0);
   assert.equal(reunited.fireFuel, MAX_FIRE_FUEL);
   assert.equal(reunited.hearts, reunited.maxHearts);
@@ -632,6 +633,8 @@ test('only Hero Otter spawns near Sanctuary; all other 14 QQs live in ecological
           frostglenSnowWeightAt(px, pz) >= 0.65,
           `Polar Bear QQ should sit cleanly inside snowy Frostglen in ${seed}`,
         );
+      } else if (qq.dna.archetype === 'qq_snake') {
+        assert.equal(qq.zone, 'sunspire_dunes', `Snake QQ must live in sunspire_dunes (${seed})`);
       }
     }
 

@@ -84,6 +84,7 @@ test('all species, zones, rarities, finishes, props, abilities, and landmarks tr
     'qq_octopus',
     'qq_koala',
     'qq_polar_bear',
+    'qq_snake',
   ];
   const zones: ZoneId[] = [
     'sanctuary_meadow',
@@ -91,6 +92,7 @@ test('all species, zones, rarities, finishes, props, abilities, and landmarks tr
     'sunken_ruins',
     'crystal_creek',
     'frostglen_hollow',
+    'sunspire_dunes',
   ];
   const rarities: Rarity[] = ['common', 'uncommon', 'rare', 'legendary', 'divine'];
   const finishes: DivineFinish[] = ['gold', 'silver', 'bronze', 'fire', 'rainbow'];
@@ -191,9 +193,9 @@ test('all species, zones, rarities, finishes, props, abilities, and landmarks tr
   }
 });
 
-test('dynamically localizes all 16 generated QQ clues and special powers across EN/ES/DE', () => {
+test('dynamically localizes all 17 generated QQ clues and special powers across EN/ES/DE', () => {
   const layout = generateWorldLayout('AURORA-420');
-  assert.equal(layout.qqs.length, 16);
+  assert.equal(layout.qqs.length, 17);
 
   for (const qq of layout.qqs) {
     const enRiddle = getLocalizedQQRiddle(qq, 'en');
@@ -225,6 +227,11 @@ test('dynamically localizes all 16 generated QQ clues and special powers across 
   assert.equal(getLocalizedQQAbility(polarBear, 'en').name, 'Glacier Aegis');
   assert.equal(getLocalizedQQAbility(polarBear, 'es').name, 'Escudo Glaciar');
   assert.equal(getLocalizedQQAbility(polarBear, 'de').name, 'Gletscher-Schild');
+  const snake = layout.qqs.find((q) => q.dna.archetype === 'qq_snake');
+  assert.ok(snake);
+  assert.equal(getLocalizedQQAbility(snake, 'en').name, 'Sun-Coil Glide');
+  assert.equal(getLocalizedQQAbility(snake, 'es').name, 'Desliz Solar');
+  assert.equal(getLocalizedQQAbility(snake, 'de').name, 'Sonnen-Schlängler');
 });
 
 test('localizes all adaptive narrative events and reward banners while preserving choice IDs', () => {

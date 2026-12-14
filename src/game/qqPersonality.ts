@@ -349,6 +349,20 @@ export function selectQQParticleProfile(
       trailBoost: 1.45,
     };
   }
+  if (archetype === 'qq_snake') {
+    // Sunspire Desert Snake — shimmering golden sun-sparks & turquoise oasis motes!
+    return {
+      shape: 0,
+      primaryHex: 0xfde047,
+      accentHex: 0x2dd4bf,
+      emitIntervalSec: 0.26,
+      riseSpeed: 0.38,
+      driftSpeed: 0.3,
+      maxAgeSec: 1.45,
+      baseSize: 0.28,
+      trailBoost: 1.55,
+    };
+  }
   if (archetype === 'qq_koala') {
     return {
       shape: 1, // soft eucalyptus sage & warm golden woodland pollen

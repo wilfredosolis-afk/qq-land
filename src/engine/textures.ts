@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { FROSTGLEN_COORDS, FROSTGLEN_RADIUS } from '../game/terrain';
+import {
+  FROSTGLEN_COORDS,
+  FROSTGLEN_RADIUS,
+  SUNSPIRE_COORDS,
+  SUNSPIRE_OASIS_COORDS,
+  SUNSPIRE_RADIUS,
+} from '../game/terrain';
 
 const MEADOW_TEX_URL = '/src/assets/images/tex_meadow_moss_1796491521179.jpg';
 const STONE_TEX_URL = '/src/assets/images/tex_sanctuary_stone_1796491520738.jpg';
@@ -2064,15 +2070,23 @@ export function createWorldMaterials(
     metalness: 0.02,
     vertexColors: true,
   });
-  // Blend crisp powdery Frostglen winter snow directly per-pixel on the terrain mesh
-  // (eliminates any separate snow overlay mesh -> 0% grass clipping, 0 alpha overdraw, faster on iPad!)
-  meadowTerrain.customProgramCacheKey = () => 'meadow-terrain-frostglen-snow-v3';
+  // Blend crisp powdery Frostglen winter snow AND golden wind-rippled Sunspire desert sand
+  // directly per-pixel on the single terrain mesh (0% grass clipping, 0 alpha overdraw, iPad-fast!)
+  meadowTerrain.customProgramCacheKey = () => 'meadow-terrain-frostglen-desert-v4';
   meadowTerrain.onBeforeCompile = (shader) => {
     const fgX = FROSTGLEN_COORDS.x.toFixed(1);
     const fgZ = FROSTGLEN_COORDS.z.toFixed(1);
     const fgIn = (FROSTGLEN_RADIUS - 13).toFixed(1);
     const fgOut = (FROSTGLEN_RADIUS + 3).toFixed(1);
     const fgRejectSq = Math.pow(FROSTGLEN_RADIUS + 8, 2).toFixed(1);
+
+    const dsX = SUNSPIRE_COORDS.x.toFixed(1);
+    const dsZ = SUNSPIRE_COORDS.z.toFixed(1);
+    const dsIn = (SUNSPIRE_RADIUS - 12).toFixed(1);
+    const dsOut = (SUNSPIRE_RADIUS + 3).toFixed(1);
+    const dsRejectSq = Math.pow(SUNSPIRE_RADIUS + 8, 2).toFixed(1);
+    const oaX = SUNSPIRE_OASIS_COORDS.x.toFixed(1);
+    const oaZ = SUNSPIRE_OASIS_COORDS.z.toFixed(1);
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -2099,6 +2113,15 @@ float frostglenSnowMask(vec2 wxz) {
   float ang = atan(d.y, d.x);
   float scallop = sin(ang * 5.0 + 0.4) * 2.4 + cos(ang * 3.0 - 0.7) * 1.8;
   return 1.0 - smoothstep(${fgIn}, ${fgOut}, dist + scallop);
+}
+float sunspireSandMask(vec2 wxz) {
+  vec2 d = wxz - vec2(${dsX}, ${dsZ});
+  float distSq = dot(d, d);
+  if (distSq > ${dsRejectSq}) return 0.0;
+  float dist = sqrt(distSq);
+  float ang = atan(d.y, d.x);
+  float scallop = sin(ang * 4.0 - 0.6) * 2.3 + cos(ang * 3.0 + 0.9) * 1.6;
+  return 1.0 - smoothstep(${dsIn}, ${dsOut}, dist + scallop);
 }`,
       )
       .replace(
@@ -2111,6 +2134,18 @@ if (fgSnowW > 0.001) {
     + 0.24 * cos(vTerrainWorldXZ.x * 0.08 - vTerrainWorldXZ.y * 0.16);
   vec3 snowCol = mix(vec3(0.87, 0.92, 0.98), vec3(0.97, 0.99, 1.0), clamp(drift, 0.0, 1.0));
   diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, smoothstep(0.02, 0.78, fgSnowW));
+}
+float dsSandW = sunspireSandMask(vTerrainWorldXZ);
+if (dsSandW > 0.001) {
+  float ripple = 0.5
+    + 0.30 * sin(vTerrainWorldXZ.x * 0.52 + vTerrainWorldXZ.y * 0.31 + sin(vTerrainWorldXZ.y * 0.12) * 1.8)
+    + 0.20 * cos(vTerrainWorldXZ.x * 0.14 - vTerrainWorldXZ.y * 0.19);
+  vec3 sandWarm = mix(vec3(0.84, 0.65, 0.36), vec3(0.96, 0.84, 0.56), clamp(ripple, 0.0, 1.0));
+  // Lush damp oasis rim right around the Sunspire palm pool
+  float oasisD = length(vTerrainWorldXZ - vec2(${oaX}, ${oaZ}));
+  float oasisWet = 1.0 - smoothstep(5.5, 11.2, oasisD);
+  vec3 oasisTone = mix(sandWarm, vec3(0.56, 0.66, 0.39), oasisWet * 0.52);
+  diffuseColor.rgb = mix(diffuseColor.rgb, oasisTone, smoothstep(0.02, 0.74, dsSandW));
 }`,
       )
       .replace(
@@ -2119,6 +2154,9 @@ if (fgSnowW > 0.001) {
 #include <normal_fragment_maps>
 if (fgSnowW > 0.001) {
   normal = normalize(mix(normal, fgBaseNormal, smoothstep(0.05, 0.75, fgSnowW) * 0.94));
+}
+if (dsSandW > 0.001) {
+  normal = normalize(mix(normal, fgBaseNormal, smoothstep(0.05, 0.75, dsSandW) * 0.88));
 }`,
       )
       .replace(
@@ -2126,6 +2164,9 @@ if (fgSnowW > 0.001) {
         `#include <roughnessmap_fragment>
 if (fgSnowW > 0.001) {
   roughnessFactor = mix(roughnessFactor, 0.64, fgSnowW);
+}
+if (dsSandW > 0.001) {
+  roughnessFactor = mix(roughnessFactor, 0.84, dsSandW);
 }`,
       );
   };

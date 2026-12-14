@@ -234,9 +234,9 @@ export const DIVINE_FINISH_PALETTES: Record<
 
 const ARCHETYPES_BY_RARITY: Record<Rarity, readonly QQArchetype[]> = {
   common: ['fox_sprig', 'cloud_puff', 'moss_turtle', 'qq_cat', 'qq_puffer', 'qq_koala'],
-  uncommon: ['fox_sprig', 'cloud_puff', 'crystal_owl', 'moss_turtle', 'qq_cat', 'qq_puffer', 'qq_crocodile', 'qq_koala', 'qq_polar_bear'],
-  rare: ['crystal_owl', 'star_fawn', 'fox_sprig', 'qq_cat', 'qq_puffer', 'qq_crocodile', 'qq_axolotl', 'qq_red_panda', 'qq_octopus', 'qq_koala', 'qq_polar_bear'],
-  legendary: ['star_fawn', 'crystal_owl', 'celestial_wyrm', 'qq_crocodile', 'qq_cat', 'qq_red_panda', 'qq_octopus', 'qq_polar_bear'],
+  uncommon: ['fox_sprig', 'cloud_puff', 'crystal_owl', 'moss_turtle', 'qq_cat', 'qq_puffer', 'qq_crocodile', 'qq_koala', 'qq_polar_bear', 'qq_snake'],
+  rare: ['crystal_owl', 'star_fawn', 'fox_sprig', 'qq_cat', 'qq_puffer', 'qq_crocodile', 'qq_axolotl', 'qq_red_panda', 'qq_octopus', 'qq_koala', 'qq_polar_bear', 'qq_snake'],
+  legendary: ['star_fawn', 'crystal_owl', 'celestial_wyrm', 'qq_crocodile', 'qq_cat', 'qq_red_panda', 'qq_octopus', 'qq_polar_bear', 'qq_snake'],
   divine: DIVINE_ARCHETYPES,
 };
 
@@ -265,6 +265,7 @@ const ZONE_HINTS: Record<ZoneId, string> = {
   sunken_ruins: 'in Sunken Ruins (east)',
   crystal_creek: 'by Crystal Creek (south)',
   frostglen_hollow: 'in snowy Frostglen (northwest)',
+  sunspire_dunes: 'in sunny Sunspire Dunes (east)',
 };
 
 function hslToHex(hDeg: number, sPct: number, lPct: number): string {
@@ -316,6 +317,9 @@ export function rollProceduralRarity(
   } else if (zone === 'frostglen_hollow') {
     weights.rare += 6;
     weights.legendary += 2;
+  } else if (zone === 'sunspire_dunes') {
+    weights.rare += 6;
+    weights.legendary += 3;
   }
 
   // Player resonance/exploration luck gently shifts weight toward higher rarities
@@ -385,6 +389,7 @@ export function synthesizeQQAppearance(
     sunken_ruins: 36,
     crystal_creek: 202,
     frostglen_hollow: 206,
+    sunspire_dunes: 42,
   };
 
   let primaryHue = zoneBaseHue[zone] + rng.range(-38, 38);
@@ -432,6 +437,11 @@ export function synthesizeQQAppearance(
     primaryHue = rng.pick([204, 210, 198, 214]) + rng.range(-4, 4);
     primarySat = rng.range(16, 26);
     primaryLight = rng.range(91, 96);
+  } else if (archetype === 'qq_snake') {
+    // Sunlit desert-jade & emerald-teal iridescent serpent scales paired with golden sun markings
+    primaryHue = rng.pick([158, 166, 150, 172]) + rng.range(-5, 5);
+    primarySat = rng.range(58, 74);
+    primaryLight = rng.range(42, 52);
   } else if (rarity === 'rare') {
     primaryHue = rng.pick([266, 318, 188]) + rng.range(-18, 18);
     primarySat = rng.range(54, 72);
@@ -446,6 +456,7 @@ export function synthesizeQQAppearance(
     archetype === 'qq_cat' ||
     archetype === 'qq_crocodile' ||
     archetype === 'qq_axolotl' ||
+    archetype === 'qq_snake' ||
     rarity === 'legendary'
       ? 44
       : archetype === 'qq_red_panda'
@@ -466,7 +477,9 @@ export function synthesizeQQAppearance(
         ? '#f5f2ea'
         : archetype === 'qq_polar_bear'
           ? '#ffffff'
-          : archetype === 'qq_octopus'
+          : archetype === 'qq_snake'
+            ? '#fef3c7'
+            : archetype === 'qq_octopus'
           ? '#ffd8c4'
           : archetype === 'qq_axolotl'
             ? '#fff0f6'
@@ -489,7 +502,9 @@ export function synthesizeQQAppearance(
         ? '#21150e'
         : archetype === 'qq_polar_bear'
           ? '#0c3b5e'
-          : archetype === 'qq_octopus'
+          : archetype === 'qq_snake'
+            ? '#f59e0b'
+            : archetype === 'qq_octopus'
           ? '#1a0e2e'
           : hslToHex(primaryHue + 180, 32, 16);
 
@@ -498,7 +513,8 @@ export function synthesizeQQAppearance(
     archetype === 'qq_puffer' ||
     archetype === 'qq_crocodile' ||
     archetype === 'qq_axolotl' ||
-    archetype === 'qq_octopus';
+    archetype === 'qq_octopus' ||
+    archetype === 'qq_snake';
   const keepPureSilhouette =
     isAquaticOrReptile ||
     archetype === 'qq_cat' ||
@@ -538,7 +554,8 @@ export function synthesizeQQAppearance(
         : archetype === 'qq_puffer' ||
             archetype === 'divine_phoenix' ||
             archetype === 'qq_axolotl' ||
-            archetype === 'qq_octopus'
+            archetype === 'qq_octopus' ||
+            archetype === 'qq_snake'
           ? 'ribbon'
           : archetype === 'qq_red_panda' || archetype === 'qq_koala' || archetype === 'qq_polar_bear'
             ? 'fluffy'
@@ -578,7 +595,9 @@ export function assignProceduralAbility(
                     ? ['harmony_call', 'gale_leap', 'seeker_pulse']
                     : archetype === 'qq_polar_bear'
                       ? ['hazard_ward', 'harmony_call', 'swift_paws']
-                      : archetype === 'qq_crocodile'
+                      : archetype === 'qq_snake'
+                        ? ['swift_paws', 'seeker_pulse', 'somersault_dash']
+                        : archetype === 'qq_crocodile'
                   ? ['hazard_ward', 'swift_paws', 'seeker_pulse']
                   : archetype === 'moss_turtle'
                     ? ['hazard_ward', 'harmony_call', 'true_sight']

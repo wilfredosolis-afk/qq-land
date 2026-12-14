@@ -611,6 +611,35 @@ export const QQPortraitSVG = memo(
           <circle cx="30.9" cy="31.9" r="0.8" fill="#ffffff" opacity="0.7" />
           <path d="M 29.2 36.2 Q 32 38.4 34.8 36.2" fill="none" stroke="#1e293b" strokeWidth="1.2" strokeLinecap="round" />
         </g>
+      ) : archetype === 'qq_snake' ? (
+        <g>
+          {/* Coiled desert-jade & sun-gold serpent base with golden rattle tip */}
+          <ellipse cx="32" cy="49.5" rx="16.5" ry="6.2" fill={primaryColor} stroke="#0f5c4d" strokeWidth="1.1" />
+          <ellipse cx="32" cy="45.2" rx="13.0" ry="5.0" fill={primaryColor} stroke="#0f5c4d" strokeWidth="1.0" />
+          <path d="M 22 46 Q 32 49.5 42 46" fill="none" stroke={secondaryColor} strokeWidth="2.4" strokeLinecap="round" />
+          {/* Golden rattling tail beads curling up on right */}
+          <circle cx="48.5" cy="42.5" r="2.3" fill="#f59e0b" />
+          <circle cx="50.5" cy="38.5" r="2.0" fill="#fbbf24" />
+          <circle cx="51.2" cy="34.8" r="1.7" fill="#fde047" />
+          {/* Flared royal desert cobra hood with golden sun-eye markings */}
+          <path
+            d="M 18 33 C 16 21, 24 16, 32 16 C 40 16, 48 21, 46 33 C 44 40, 39 43, 32 43 C 25 43, 20 40, 18 33 Z"
+            fill={primaryColor}
+            stroke="#f59e0b"
+            strokeWidth="1.4"
+          />
+          <ellipse cx="32" cy="36" rx="6.2" ry="7.4" fill={secondaryColor} />
+          <circle cx="22.4" cy="28" r="2.1" fill="#fde047" />
+          <circle cx="41.6" cy="28" r="2.1" fill="#fde047" />
+          {/* Sculpted adorable desert serpent head & brass sun-circlet crown */}
+          <ellipse cx="32" cy="24.5" rx="10.4" ry="8.4" fill={primaryColor} stroke="#0f5c4d" strokeWidth="1.0" />
+          <path d="M 25.5 18.2 Q 32 14.5 38.5 18.2" fill="none" stroke="#fbbf24" strokeWidth="1.8" strokeLinecap="round" />
+          <polygon points="32,12.5 34.4,16.4 32,18.2 29.6,16.4" fill="#2dd4bf" stroke="#fde047" strokeWidth="0.7" />
+          {renderSoulfulEyes(26.5, 37.5, 24.4, 2.6)}
+          {/* Cute smile & playful little forked coral tongue */}
+          <path d="M 28.5 29.2 Q 32 31.2 35.5 29.2" fill="none" stroke="#0d3b32" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M 32 30.2 L 32 34.2 M 32 34.2 L 30.2 36.2 M 32 34.2 L 33.8 36.2" fill="none" stroke="#fb7185" strokeWidth="1.3" strokeLinecap="round" />
+        </g>
       ) : (
         <g>
           {/* Fox Sprig: bushy curled tail, plush ruff, tall cupped fox ears, slender snout */}

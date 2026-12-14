@@ -7,7 +7,7 @@ import {
 } from './qqRealism';
 import type { QQArchetype, TimeOfDay } from './types';
 
-test('getQQMaterialRealismProfile returns distinct, valid realism profiles for all 16 QQ archetypes', () => {
+test('getQQMaterialRealismProfile returns distinct, valid realism profiles for all 17 QQ archetypes', () => {
   const archetypes: QQArchetype[] = [
     'fox_sprig',
     'cloud_puff',
@@ -25,6 +25,7 @@ test('getQQMaterialRealismProfile returns distinct, valid realism profiles for a
     'qq_octopus',
     'qq_koala',
     'qq_polar_bear',
+    'qq_snake',
   ];
 
   for (const arch of archetypes) {
@@ -42,6 +43,7 @@ test('getQQMaterialRealismProfile returns distinct, valid realism profiles for a
   const octopus = getQQMaterialRealismProfile('qq_octopus', 'rare');
   const koala = getQQMaterialRealismProfile('qq_koala', 'uncommon');
   const polarBear = getQQMaterialRealismProfile('qq_polar_bear', 'rare');
+  const snake = getQQMaterialRealismProfile('qq_snake', 'rare');
 
   assert.equal(cat.surface, 'velvet_fur');
   assert.equal(cat.eyeStyle, 'slit');
@@ -56,6 +58,9 @@ test('getQQMaterialRealismProfile returns distinct, valid realism profiles for a
   assert.ok(koala.normalScale >= 0.72, 'Koala should have plush thick woolly fur normal relief');
   assert.equal(polarBear.surface, 'velvet_fur');
   assert.ok(polarBear.pearlGlowStrength >= 0.2, 'Polar Bear should have subtle glacial arctic rim shimmer');
+  assert.equal(snake.surface, 'reptile_scale');
+  assert.equal(snake.eyeStyle, 'slit');
+  assert.ok(snake.normalScale >= 0.8, 'Snake QQ should have crisp desert scale normal relief');
 });
 
 test('computeAtmosphereRimUniforms returns warm golden, sunlit noon, and moonlit dusk rim presets', () => {

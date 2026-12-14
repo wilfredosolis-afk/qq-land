@@ -4,6 +4,7 @@ import {
   MENU_MUSIC_ATTRIBUTION,
   PARTY_MUSIC_ATTRIBUTION,
   WATER_AMBIENCE_ATTRIBUTION,
+  WATER_SPLASH_ATTRIBUTION,
   WINTER_WIND_ATTRIBUTION,
 } from '../game/qqMusicScore';
 import {
@@ -281,6 +282,27 @@ export function StatusModal({
                   className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
                 >
                   {BANDIT_CHASE_ATTRIBUTION.license}
+                </a>
+                )
+              </p>
+              <p>
+                {ui.waterSplashCreditLabel}:{' '}
+                <a
+                  href={WATER_SPLASH_ATTRIBUTION.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {WATER_SPLASH_ATTRIBUTION.title}
+                </a>{' '}
+                by {WATER_SPLASH_ATTRIBUTION.author} (
+                <a
+                  href={WATER_SPLASH_ATTRIBUTION.licenseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
+                >
+                  {WATER_SPLASH_ATTRIBUTION.license}
                 </a>
                 )
               </p>

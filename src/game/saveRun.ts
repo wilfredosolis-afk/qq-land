@@ -175,7 +175,7 @@ export function parseSavedRun(raw: string | null): SavedRunData | null {
     const totalQQs =
       typeof obj.totalQQs === 'number' && Number.isFinite(obj.totalQQs) && obj.totalQQs > 0
         ? Math.round(obj.totalQQs)
-        : 16;
+        : 17;
 
     return {
       version: 1,

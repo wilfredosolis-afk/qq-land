@@ -54,35 +54,53 @@ export const MENU_MUSIC_ATTRIBUTION = {
 
 /**
  * Frostglen Snowfields winter wind biome ambience:
- * Wind4.aif by pushtobreak -- https://freesound.org/s/17825/ -- License: Attribution NonCommercial 4.0
- * (Converted from AIFF to 16-bit WAV, trimmed, normalized & seamlessly looped for Frostglen Snowfields.)
+ * Winter Wind Mash-Up fast 2 by a23spyro -- https://freesound.org/s/329037/ -- License: Creative Commons 0
+ * (Trimmed to a smooth 12s section, equal-power crossfaded, and normalized for seamless looping in Frostglen Snowfields.)
  */
-export const WINTER_WIND_TRACK_PATH = 'audio/winter-winds-pushtobreak.wav';
+export const WINTER_WIND_TRACK_PATH = 'audio/winter-winds-a23spyro.wav';
 
 export const WINTER_WIND_ATTRIBUTION = {
-  title: 'Wind4.aif',
-  author: 'pushtobreak',
-  url: 'https://freesound.org/s/17825/',
-  license: 'Attribution NonCommercial 4.0',
-  licenseUrl: 'https://creativecommons.org/licenses/by-nc/4.0/',
-  changesNote: 'Converted to WAV, trimmed, normalized & seamlessly looped for Frostglen Snowfields',
+  title: 'Winter Wind Mash-Up fast 2',
+  author: 'a23spyro',
+  url: 'https://freesound.org/s/329037/',
+  license: 'Creative Commons 0',
+  licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+  changesNote: 'Trimmed to 12s, equal-power crossfaded & normalized for seamless Frostglen loop',
   fullCredit:
-    'Wind4.aif by pushtobreak -- https://freesound.org/s/17825/ -- License: Attribution NonCommercial 4.0',
+    'Winter Wind Mash-Up fast 2 by a23spyro -- https://freesound.org/s/329037/ -- License: Creative Commons 0',
 } as const;
 
 /**
- * Bandit QQ ("Umbra Snatch") proximity-reactive chase bass line:
- * Bass Line Theme Loop by Mrthenoronha -- https://freesound.org/s/512379/
+ * Bandit QQ ("Umbra Snatch") proximity-reactive chase loop:
+ * Horror Chase Music loop by PearceWilsonKing -- https://freesound.org/s/422274/ -- License: Creative Commons 0
  */
-export const BANDIT_CHASE_TRACK_PATH = 'audio/bandit-chase-mrthenoronha.wav';
+export const BANDIT_CHASE_TRACK_PATH = 'audio/bandit-chase-pearcewilsonking.mp3';
 
 export const BANDIT_CHASE_ATTRIBUTION = {
-  title: 'Bass Line Theme Loop',
-  author: 'Mrthenoronha',
-  url: 'https://freesound.org/s/512379/',
-  license: 'CC BY-NC 4.0',
-  licenseUrl: 'https://freesound.org/s/512379/',
-  fullCredit: 'Bass Line Theme Loop by Mrthenoronha -- https://freesound.org/s/512379/',
+  title: 'Horror Chase Music loop',
+  author: 'PearceWilsonKing',
+  url: 'https://freesound.org/s/422274/',
+  license: 'Creative Commons 0',
+  licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+  fullCredit:
+    'Horror Chase Music loop by PearceWilsonKing -- https://freesound.org/s/422274/ -- License: Creative Commons 0',
+} as const;
+
+/**
+ * Water entry splash SFX (Crystal Creek, Rainbow Waterfall Cove, & Sunspire Desert Oasis):
+ * Waboba Moon Ball Water Splash 4 by qubodup -- https://freesound.org/s/867459/ -- License: Creative Commons 0
+ * (Decoded from 96kHz FLAC to 44.1kHz 16-bit PCM WAV for universal Web Audio & iPad Safari support.)
+ */
+export const WATER_SPLASH_TRACK_PATH = 'audio/water-splash-qubodup.wav';
+
+export const WATER_SPLASH_ATTRIBUTION = {
+  title: 'Waboba Moon Ball Water Splash 4',
+  author: 'qubodup',
+  url: 'https://freesound.org/s/867459/',
+  license: 'Creative Commons 0',
+  licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+  fullCredit:
+    'Waboba Moon Ball Water Splash 4 by qubodup -- https://freesound.org/s/867459/ -- License: Creative Commons 0',
 } as const;
 
 /**

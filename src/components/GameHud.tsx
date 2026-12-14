@@ -11,7 +11,10 @@ import {
   Mountain,
   Music,
   Pause,
+  Shirt,
+  Smile,
   Sparkles,
+  Sun,
   Trees,
   Trophy,
   Users,
@@ -19,6 +22,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import type { GuardianEmoteId } from '../game/cosmetics';
 import {
   RARITY_META,
   type HudSnapshot,
@@ -61,6 +65,8 @@ interface GameHudProps {
   onUpgradeSanctuary: () => void;
   onActivateSlot: (slot: 0 | 1 | 2) => void;
   onOpenSatchel: () => void;
+  onOpenStyleModal: () => void;
+  onTriggerEmote: (emoteId: GuardianEmoteId) => void;
   onToggleMute: () => void;
   onPause: () => void;
   onLaunchFireworks: () => void;
@@ -87,6 +93,8 @@ export const GameHud = memo(function GameHud({
   onUpgradeSanctuary,
   onActivateSlot,
   onOpenSatchel,
+  onOpenStyleModal,
+  onTriggerEmote,
   onToggleMute,
   onPause,
   onLaunchFireworks,
@@ -94,6 +102,7 @@ export const GameHud = memo(function GameHud({
   onOpenVictorySummary,
 }: GameHudProps) {
   const [copiedRoomCode, setCopiedRoomCode] = useState(false);
+  const [emoteWheelOpen, setEmoteWheelOpen] = useState(false);
   const ui = getUi(language);
   const qqById = useMemo(() => {
     const map = new Map<string, QQCreature>();
@@ -709,6 +718,10 @@ export const GameHud = memo(function GameHud({
                     <Mountain className="w-3.5 h-3.5 text-[#93c5fd]" aria-hidden="true" />
                     <span data-testid="hud-stone-count">{hud.stoneCount}</span>
                   </span>
+                  <span className="inline-flex items-center gap-1 text-[#fde047]" title={ui.sunTokensLabel}>
+                    <Sun className="w-3.5 h-3.5 text-[#fbbf24]" aria-hidden="true" />
+                    <span data-testid="hud-sun-tokens">{hud.shopInventory.wallet.sun_tokens}</span>
+                  </span>
                 </div>
               </div>
 
@@ -765,6 +778,10 @@ export const GameHud = memo(function GameHud({
               <span className="inline-flex items-center gap-1 text-[#b8d4e8]">
                 <Mountain className="w-3 h-3 text-[#93c5fd]" aria-hidden="true" />
                 <span>{hud.stoneCount}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 text-[#fde047]">
+                <Sun className="w-3 h-3 text-[#fbbf24]" aria-hidden="true" />
+                <span>{hud.shopInventory.wallet.sun_tokens}</span>
               </span>
             </div>
           </div>
@@ -1044,6 +1061,26 @@ export const GameHud = memo(function GameHud({
               <button
                 type="button"
                 tabIndex={-1}
+                data-testid="hud-emote-menu-btn"
+                aria-label={ui.emotesLabel}
+                aria-expanded={emoteWheelOpen}
+                title={touchMode ? ui.emotesLabel : `${ui.emotesLabel} [Z/X/C] · ${ui.wardrobeLabel}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setEmoteWheelOpen((prev) => !prev);
+                }}
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center shadow-[0_6px_16px_rgba(8,12,15,0.45)] cursor-pointer transition-colors active:scale-95 ${
+                  emoteWheelOpen || hud.activeEmote
+                    ? 'bg-[#2a223a]/92 border-[#f472b6]/75 text-[#fbcfe8]'
+                    : 'bg-[#131e22]/88 hover:bg-[#1f3137] border-[#e3c37d]/40 text-[#f6ebd0]'
+                }`}
+              >
+                <Smile className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
                 data-testid="hud-mute-btn"
                 aria-label={ui.tooltipAudio}
                 title={touchMode ? ui.tooltipAudio : `${ui.tooltipAudio} [M]`}
@@ -1096,6 +1133,62 @@ export const GameHud = memo(function GameHud({
                 <Pause className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
+
+            {/* Quick Emotes (Wave / Cheer / Dance) & Guardian Style Wardrobe Popover */}
+            {emoteWheelOpen && (
+              <div
+                className="pointer-events-auto flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-[#111c22]/94 border border-[#f472b6]/45 shadow-[0_10px_28px_rgba(6,10,16,0.68)]"
+                data-testid="hud-emote-wheel"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                {(
+                  [
+                    { id: 'wave', label: ui.emoteWave, keyHint: 'Z' },
+                    { id: 'cheer', label: ui.emoteCheer, keyHint: 'X' },
+                    { id: 'dance', label: ui.emoteDance, keyHint: 'C' },
+                  ] as const
+                ).map((em) => {
+                  const active = hud.activeEmote === em.id;
+                  return (
+                    <button
+                      key={em.id}
+                      type="button"
+                      tabIndex={-1}
+                      data-testid={`emote-btn-${em.id}`}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onTriggerEmote(em.id);
+                      }}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer active:scale-95 transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#f472b6] text-[#1a1019]'
+                          : 'bg-[#1c2b33] hover:bg-[#273a45] text-[#f6ebd0] border border-[#e3c37d]/25'
+                      }`}
+                    >
+                      {em.label}
+                      {!touchMode && (
+                        <span className="ml-1 text-[10px] opacity-70">[{em.keyHint}]</span>
+                      )}
+                    </button>
+                  );
+                })}
+                <div className="w-px h-5 bg-[#e3c37d]/25" aria-hidden="true" />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="hud-wardrobe-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setEmoteWheelOpen(false);
+                    onOpenStyleModal();
+                  }}
+                  className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#e4ba64] hover:bg-[#f0ca78] text-[#152024] font-bold text-xs inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-transform whitespace-nowrap"
+                >
+                  <Shirt className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{ui.wardrobeLabel}</span>
+                </button>
+              </div>
+            )}
 
             {/* Compact Co-op Room & Connection Pill (only shown in 2-Player Co-op; zero overlap with Solo HUD) */}
             {hud.coop.role !== 'solo' && hud.coop.roomCode && (
@@ -1222,6 +1315,38 @@ export const GameHud = memo(function GameHud({
                       <circle cx={bx - 0.8} cy={bz - 0.6} r="1.4" fill="#7fe5d8" />
                       <circle cx={bx + 0.9} cy={bz - 0.6} r="1.4" fill="#ff99b8" />
                       <circle cx={bx} cy={bz - 1.8} r="1.2" fill="#fffbeb" />
+                    </g>
+                  );
+                }
+                if (b.kind === 'oasis_bazaar') {
+                  return (
+                    <g key={idx}>
+                      <circle cx={bx} cy={bz} r="5.2" fill="#f59e0b" fillOpacity="0.26" />
+                      {/* Warm crimson-and-gold Oasis Bazaar tent icon on Far-East Sunspire Dunes */}
+                      <polygon
+                        points={`${bx},${bz - 3.6} ${bx + 3.4},${bz - 0.2} ${bx - 3.4},${bz - 0.2}`}
+                        fill="#dc4437"
+                        stroke="#fde047"
+                        strokeWidth="0.6"
+                      />
+                      <rect x={bx - 2.6} y={bz - 0.3} width="5.2" height="3.2" rx="0.5" fill="#f4c259" />
+                      <circle cx={bx} cy={bz + 1.2} r="1.0" fill="#2dd4bf" />
+                    </g>
+                  );
+                }
+                if (b.kind === 'sunfire_date') {
+                  return (
+                    <g key={idx}>
+                      <circle cx={bx} cy={bz} r="2.8" fill="#fbbf24" fillOpacity="0.34" />
+                      <circle cx={bx} cy={bz} r="1.5" fill="#fde047" stroke="#b45309" strokeWidth="0.5" />
+                    </g>
+                  );
+                }
+                if (b.kind === 'frostberry') {
+                  return (
+                    <g key={idx}>
+                      <circle cx={bx} cy={bz} r="2.8" fill="#67e8f9" fillOpacity="0.34" />
+                      <circle cx={bx} cy={bz} r="1.5" fill="#a5f3fc" stroke="#0e7490" strokeWidth="0.5" />
                     </g>
                   );
                 }

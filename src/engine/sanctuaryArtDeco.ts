@@ -6,6 +6,9 @@ export interface SanctuaryArtDecoRig {
   root: THREE.Group;
   groups: Record<ArtDecoRewardId, THREE.Group>;
   setInstalled: (installedIds: readonly ArtDecoRewardId[]) => void;
+  setOasisLanternInstalled: (installed: boolean) => void;
+  setIceFountainInstalled: (installed: boolean) => void;
+  setSanctuaryTheme: (themeId: string | null) => void;
   animate: (dt: number, timeSec: number) => void;
 }
 
@@ -17,6 +20,7 @@ export interface SanctuaryArtDecoRig {
  */
 export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDecoRig {
   const root = new THREE.Group();
+  root.name = 'Sanctuary_ArtDecoRewards';
 
   // Signature Art Deco material palette: brushed gold brass, polished black onyx, warm ivory marble, frosted amber & jade glass
   const decoGoldMat = new THREE.MeshStandardMaterial({
@@ -279,6 +283,267 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
   zigguratGroup.visible = false;
   root.add(zigguratGroup);
 
+  // =========================================================================
+  // 4. SUNSPIRE OASIS LANTERN PAVILION (Merchant Scorch Desert Quest Reward)
+  // Twin desert-brass lantern arches with floating turquoise oasis gems at E/W plaza flanks
+  // =========================================================================
+  const oasisLanternGroup = new THREE.Group();
+  oasisLanternGroup.name = 'Sanctuary_SunspireOasisLantern';
+  const oasisTurquoiseMat = new THREE.MeshStandardMaterial({
+    color: '#2dd4bf',
+    emissive: '#0d9488',
+    emissiveIntensity: 0.92,
+    roughness: 0.18,
+  });
+  const oasisSandstoneMat = new THREE.MeshStandardMaterial({
+    color: '#e5b36e',
+    roughness: 0.72,
+    metalness: 0.08,
+  });
+  const oasisFloatingLanterns: THREE.Group[] = [];
+
+  for (const side of [-1, 1]) {
+    const lanternPost = new THREE.Group();
+    lanternPost.position.set(side * 7.6, 0, 1.8);
+    lanternPost.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.72, 0.42, 8), oasisSandstoneMat);
+    base.position.y = 0.21;
+    base.castShadow = true;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.8, 10), decoGoldMat);
+    pole.position.y = 2.15;
+    pole.castShadow = true;
+    const arm = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.065, 8, 16, Math.PI), decoGoldMat);
+    arm.position.set(0, 3.92, 0.65);
+    arm.rotation.y = Math.PI / 2;
+    const gemCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), oasisTurquoiseMat);
+    gemCrest.position.set(0, 4.74, 0.65);
+
+    const hang = new THREE.Group();
+    hang.position.set(0, 3.55, 1.32);
+    const lTop = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.22, 8), decoGoldMat);
+    lTop.position.y = 0.24;
+    const lCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 1), decoAmberGlassMat);
+    lCore.scale.set(0.9, 1.32, 0.9);
+    const lTrim = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.032, 6, 14), oasisTurquoiseMat);
+    lTrim.rotation.x = Math.PI / 2;
+    const lHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: mats.glowHaloMap,
+        color: 0xffd166,
+        transparent: true,
+        opacity: 0.56,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    lHalo.scale.setScalar(2.15);
+    hang.add(lTop, lCore, lTrim, lHalo);
+    oasisFloatingLanterns.push(hang);
+
+    lanternPost.add(base, pole, arm, gemCrest, hang);
+    oasisLanternGroup.add(lanternPost);
+  }
+  oasisLanternGroup.visible = false;
+  root.add(oasisLanternGroup);
+
+  // =========================================================================
+  // 5. SUNSPIRE OASIS CAMP THEME (Purchasable Sanctuary Skin from Merchant Scorch)
+  // Golden sandstone plinth ring, turquoise mosaic trim, and crimson-gold silk bunting
+  // =========================================================================
+  const oasisThemeGroup = new THREE.Group();
+  oasisThemeGroup.name = 'Sanctuary_SunspireOasisTheme';
+  const silkCrimsonMat = new THREE.MeshStandardMaterial({
+    color: '#c83e37',
+    roughness: 0.68,
+    side: THREE.DoubleSide,
+  });
+
+  // Glowing turquoise & gold desert mosaic border inlaid flush atop the Sanctuary plaza
+  const mosaicRing = new THREE.Mesh(
+    new THREE.RingGeometry(8.25, 8.85, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0x2dd4bf,
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  mosaicRing.rotation.x = -Math.PI / 2;
+  mosaicRing.position.y = 0.03;
+  oasisThemeGroup.add(mosaicRing);
+
+  // 8 golden sandstone desert bollards framing the Safe Haven perimeter
+  for (let b = 0; b < 8; b++) {
+    const ba = (b / 8) * Math.PI * 2;
+    const bx = Math.cos(ba) * 9.35;
+    const bz = Math.sin(ba) * 9.35;
+    // Leave southern front entrance clear
+    if (bz > 7.8 && Math.abs(bx) < 3.2) continue;
+    const bollard = new THREE.Group();
+    bollard.position.set(bx, 0, bz);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.95, 8), oasisSandstoneMat);
+    body.position.y = 0.48;
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 6, 12), oasisTurquoiseMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 0.92;
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), decoAmberGlassMat);
+    orb.position.y = 1.18;
+    bollard.add(body, collar, orb);
+    oasisThemeGroup.add(bollard);
+  }
+
+  // Festive crimson & gold desert silk pennant drapes along the Grand Lantern Arch crossbeam
+  for (let s = -4; s <= 4; s++) {
+    const pennant = new THREE.Mesh(
+      new THREE.ConeGeometry(0.32, 0.85, 3),
+      s % 2 === 0 ? silkCrimsonMat : decoGoldMat,
+    );
+    pennant.rotation.x = Math.PI;
+    pennant.position.set(s * 0.96, 6.25, -6.88);
+    oasisThemeGroup.add(pennant);
+  }
+  oasisThemeGroup.visible = false;
+  root.add(oasisThemeGroup);
+
+  // =========================================================================
+  // 6. WINTER ICE-LANTERN FOUNTAIN (Chef Pippin Frostglen Quest Reward)
+  // Sparkling glacial-marble & aurora-crystal lantern fountain on NE plaza flank
+  // =========================================================================
+  const iceFountainGroup = new THREE.Group();
+  iceFountainGroup.name = 'Sanctuary_FrostglenIceFountain';
+  const frostMarbleMat = new THREE.MeshStandardMaterial({
+    color: '#e6f6ff',
+    roughness: 0.34,
+    metalness: 0.12,
+  });
+  const frostCrystalMat = new THREE.MeshStandardMaterial({
+    color: '#7fe5f8',
+    emissive: '#06b6d4',
+    emissiveIntensity: 0.88,
+    roughness: 0.16,
+    metalness: 0.18,
+  });
+  const frostWaterMat = new THREE.MeshStandardMaterial({
+    color: '#67e8f9',
+    emissive: '#0891b2',
+    emissiveIntensity: 0.45,
+    roughness: 0.12,
+    transparent: true,
+    opacity: 0.86,
+  });
+
+  const fountainPivot = new THREE.Group();
+  fountainPivot.position.set(4.85, 0, -4.55);
+  const fPlinth = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.68, 0.34, 16), frostMarbleMat);
+  fPlinth.position.y = 0.17;
+  fPlinth.receiveShadow = true;
+  const fBasinRim = new THREE.Mesh(new THREE.TorusGeometry(1.24, 0.18, 10, 22), frostMarbleMat);
+  fBasinRim.rotation.x = Math.PI / 2;
+  fBasinRim.position.y = 0.62;
+  fBasinRim.castShadow = true;
+  const fBasinWall = new THREE.Mesh(new THREE.CylinderGeometry(1.26, 1.12, 0.48, 16), frostMarbleMat);
+  fBasinWall.position.y = 0.46;
+  const fPool = new THREE.Mesh(new THREE.CircleGeometry(1.18, 20), frostWaterMat);
+  fPool.rotation.x = -Math.PI / 2;
+  fPool.position.y = 0.68;
+  const fPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 1.38, 10), frostMarbleMat);
+  fPedestal.position.y = 1.18;
+  fPedestal.castShadow = true;
+  const fUpperBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.32, 0.28, 12), frostMarbleMat);
+  fUpperBowl.position.y = 1.9;
+  const fUpperPool = new THREE.Mesh(new THREE.CircleGeometry(0.68, 16), frostWaterMat);
+  fUpperPool.rotation.x = -Math.PI / 2;
+  fUpperPool.position.y = 2.05;
+
+  // Spinning crystalline ice lantern spire hovering gently above the upper basin!
+  const iceFountainSpire = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), frostCrystalMat);
+  iceFountainSpire.scale.set(0.84, 1.48, 0.84);
+  iceFountainSpire.position.y = 2.86;
+  const iceFountainRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.036, 8, 20), frostCrystalMat);
+  iceFountainRing.rotation.x = Math.PI / 2;
+  iceFountainRing.position.y = 2.86;
+  const iceFountainHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: mats.glowHaloMap,
+      color: 0x7fe5f8,
+      transparent: true,
+      opacity: 0.58,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  iceFountainHalo.position.set(0, 2.86, 0);
+  iceFountainHalo.scale.setScalar(2.45);
+
+  fountainPivot.add(
+    fPlinth,
+    fBasinWall,
+    fBasinRim,
+    fPool,
+    fPedestal,
+    fUpperBowl,
+    fUpperPool,
+    iceFountainSpire,
+    iceFountainRing,
+    iceFountainHalo,
+  );
+  iceFountainGroup.add(fountainPivot);
+  iceFountainGroup.visible = false;
+  root.add(iceFountainGroup);
+
+  // =========================================================================
+  // 7. FROSTGLEN ICE-LANTERN CAMP THEME (Purchasable Sanctuary Skin from Chef Pippin)
+  // Luminous glacier-cyan mosaic ring, crystalline frost bollards & icicle arch trim
+  // =========================================================================
+  const frostThemeGroup = new THREE.Group();
+  frostThemeGroup.name = 'Sanctuary_FrostglenIceTheme';
+  const frostMosaicRing = new THREE.Mesh(
+    new THREE.RingGeometry(8.25, 8.85, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  frostMosaicRing.rotation.x = -Math.PI / 2;
+  frostMosaicRing.position.y = 0.032;
+  frostThemeGroup.add(frostMosaicRing);
+
+  for (let b = 0; b < 8; b++) {
+    const ba = (b / 8) * Math.PI * 2;
+    const bx = Math.cos(ba) * 9.35;
+    const bz = Math.sin(ba) * 9.35;
+    if (bz > 7.8 && Math.abs(bx) < 3.2) continue;
+    const bollard = new THREE.Group();
+    bollard.position.set(bx, 0, bz);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.96, 6), frostMarbleMat);
+    body.position.y = 0.48;
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.04, 6, 12), frostCrystalMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 0.94;
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), frostCrystalMat);
+    crystal.scale.set(0.85, 1.35, 0.85);
+    crystal.position.y = 1.24;
+    bollard.add(body, collar, crystal);
+    frostThemeGroup.add(bollard);
+  }
+
+  for (let s = -4; s <= 4; s++) {
+    const icicle = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, s % 2 === 0 ? 0.92 : 0.64, 5),
+      s % 2 === 0 ? frostCrystalMat : frostMarbleMat,
+    );
+    icicle.rotation.x = Math.PI;
+    icicle.position.set(s * 0.96, 6.26, -6.88);
+    frostThemeGroup.add(icicle);
+  }
+  frostThemeGroup.visible = false;
+  root.add(frostThemeGroup);
+
   const groups: Record<ArtDecoRewardId, THREE.Group> = {
     deco_sunburst_arch: sunburstGroup,
     deco_obelisk_lanterns: obeliskGroup,
@@ -291,6 +556,8 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
     deco_obelisk_lanterns: 0,
     deco_ziggurat_brazier: 0,
   };
+  let oasisLanternProgress = 0;
+  let iceFountainProgress = 0;
   const installedSet = new Set<ArtDecoRewardId>();
 
   const setInstalled = (installedIds: readonly ArtDecoRewardId[]) => {
@@ -314,6 +581,39 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
     });
   };
 
+  const setOasisLanternInstalled = (installed: boolean) => {
+    if (installed) {
+      if (!oasisLanternGroup.visible) {
+        oasisLanternGroup.visible = true;
+        oasisLanternProgress = 0.01;
+        oasisLanternGroup.position.y = -1.6;
+      }
+    } else {
+      oasisLanternGroup.visible = false;
+      oasisLanternProgress = 0;
+      oasisLanternGroup.position.y = 0;
+    }
+  };
+
+  const setIceFountainInstalled = (installed: boolean) => {
+    if (installed) {
+      if (!iceFountainGroup.visible) {
+        iceFountainGroup.visible = true;
+        iceFountainProgress = 0.01;
+        iceFountainGroup.position.y = -1.6;
+      }
+    } else {
+      iceFountainGroup.visible = false;
+      iceFountainProgress = 0;
+      iceFountainGroup.position.y = 0;
+    }
+  };
+
+  const setSanctuaryTheme = (themeId: string | null) => {
+    oasisThemeGroup.visible = themeId === 'sunspire_oasis';
+    frostThemeGroup.visible = themeId === 'frostglen_ice';
+  };
+
   const animate = (dt: number, timeSec: number) => {
     (Object.keys(groups) as ArtDecoRewardId[]).forEach((id) => {
       const grp = groups[id];
@@ -326,6 +626,35 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
         grp.position.y = 0;
       }
     });
+
+    if (oasisLanternGroup.visible) {
+      if (oasisLanternProgress < 1) {
+        oasisLanternProgress = Math.min(1, oasisLanternProgress + dt * 1.35);
+        const eased = 1 - Math.pow(1 - oasisLanternProgress, 3);
+        oasisLanternGroup.position.y = (1 - eased) * -1.6;
+      } else {
+        oasisLanternGroup.position.y = 0;
+      }
+      for (let i = 0; i < oasisFloatingLanterns.length; i++) {
+        const lan = oasisFloatingLanterns[i];
+        lan.rotation.z = Math.sin(timeSec * 1.9 + i * Math.PI) * 0.08;
+        lan.rotation.y = timeSec * 0.65 * (i === 0 ? 1 : -1);
+      }
+    }
+
+    if (iceFountainGroup.visible) {
+      if (iceFountainProgress < 1) {
+        iceFountainProgress = Math.min(1, iceFountainProgress + dt * 1.35);
+        const eased = 1 - Math.pow(1 - iceFountainProgress, 3);
+        iceFountainGroup.position.y = (1 - eased) * -1.6;
+      } else {
+        iceFountainGroup.position.y = 0;
+      }
+      iceFountainSpire.rotation.y = timeSec * 1.25;
+      iceFountainSpire.position.y = 2.86 + Math.sin(timeSec * 2.2) * 0.08;
+      iceFountainRing.rotation.z = Math.sin(timeSec * 1.6) * 0.25;
+      iceFountainRing.position.y = iceFountainSpire.position.y;
+    }
 
     if (obeliskGroup.visible) {
       for (let i = 0; i < floatingSpireGems.length; i++) {
@@ -344,5 +673,13 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
     }
   };
 
-  return { root, groups, setInstalled, animate };
+  return {
+    root,
+    groups,
+    setInstalled,
+    setOasisLanternInstalled,
+    setIceFountainInstalled,
+    setSanctuaryTheme,
+    animate,
+  };
 }

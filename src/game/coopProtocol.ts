@@ -1,3 +1,8 @@
+import type {
+  GuardianEmoteId,
+  GuardianPlayerSlot,
+  GuardianStyleSelection,
+} from './cosmetics';
 import type { GameRulesState } from './rules';
 import type {
   DivineForagerState,
@@ -41,6 +46,8 @@ export interface CoopPlayerPose {
   yaw: number;
   speed: number;
   jumping: boolean;
+  emoteId?: GuardianEmoteId | null;
+  emoteElapsedSec?: number;
 }
 
 export interface CoopThiefSnapshot {
@@ -96,6 +103,7 @@ export interface CoopWorldSnapshot {
   droppedResources: CoopDroppedResourceSnapshot[];
   divines: CoopDivineSnapshot[];
   fieldShrineCooldowns?: number[];
+  penguinKioskCooldown?: number;
   partyActive: boolean;
   partySpotlight: { qqName: string; danceLabel: string } | null;
 }
@@ -113,7 +121,18 @@ export type CoopIntent =
   | { kind: 'launchFireworks' }
   | { kind: 'encoreDance' }
   | { kind: 'mushroomBounce'; mushroomId: string }
-  | { kind: 'toggleParadeWhistle' };
+  | { kind: 'toggleParadeWhistle' }
+  | { kind: 'acceptOasisQuest' }
+  | { kind: 'completeOasisQuest' }
+  | { kind: 'purchaseShopItem'; itemId: string; slot?: GuardianPlayerSlot }
+  | { kind: 'useShopTreat'; itemId: string }
+  | { kind: 'equipGuardianStyle'; partial: Partial<GuardianStyleSelection>; slot?: GuardianPlayerSlot }
+  | { kind: 'equipSanctuaryTheme'; themeId: string | null }
+  | { kind: 'acceptPippinQuest' }
+  | { kind: 'craftPolarBearScoop' }
+  | { kind: 'deliverPolarBearScoop' }
+  | { kind: 'claimFreePippinScoop' }
+  | { kind: 'triggerEmote'; emoteId: GuardianEmoteId };
 
 export type CoopEvent =
   | {
@@ -127,6 +146,7 @@ export type CoopEvent =
   | { kind: 'encore_dance' }
   | { kind: 'mini_celebration'; qqIds: string[]; leadQQId: string }
   | { kind: 'mushroom_bounce'; mushroomId: string }
+  | { kind: 'emote'; playerSlot: GuardianPlayerSlot; emoteId: GuardianEmoteId }
   | {
       kind: 'sfx';
       sound:
@@ -142,7 +162,8 @@ export type CoopEvent =
         | 'bounce'
         | 'celebrate'
         | 'splash'
-        | 'whistle';
+        | 'whistle'
+        | 'emote';
     };
 
 export type CoopMessage =
@@ -273,5 +294,7 @@ export function interpolatePlayerPose(
     yaw: lerpAngleShortest(current.yaw, target.yaw, t),
     speed: current.speed + (target.speed - current.speed) * t,
     jumping: target.jumping,
+    emoteId: target.emoteId ?? null,
+    emoteElapsedSec: target.emoteElapsedSec ?? 0,
   };
 }

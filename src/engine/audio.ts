@@ -4,6 +4,7 @@ import {
   MENU_MUSIC_TRACK_PATH,
   PARTY_MUSIC_TRACK_PATH,
   WATER_AMBIENCE_TRACK_PATH,
+  WATER_SPLASH_TRACK_PATH,
   WINTER_WIND_TRACK_PATH,
   computeBanditChaseIntensity,
   getMusicStepEvents,
@@ -53,7 +54,7 @@ export class SpatialAudioEngine {
   private lastMenuTrackGainTarget = -1;
   private lastIsTitle = false;
 
-  // Bandit QQ proximity-scaled chase bass-line track ("Bass Line Theme Loop" by Mrthenoronha)
+  // Bandit QQ proximity-scaled chase loop ("Horror Chase Music loop" by PearceWilsonKing, CC0)
   private banditTrackFilter: BiquadFilterNode | null = null;
   private banditTrackGain: GainNode | null = null;
   private banditTrackSource: AudioBufferSourceNode | null = null;
@@ -108,7 +109,7 @@ export class SpatialAudioEngine {
   private lastWaterfallGainTarget = -1;
   private waterfallQuietSec = 0;
 
-  // Frostglen Snowfields stereo winter wind ambience ("Wind4.aif" by pushtobreak, CC BY-NC 4.0)
+  // Frostglen Snowfields stereo winter wind ambience ("Winter Wind Mash-Up fast 2" by a23spyro, CC0)
   private winterWindBuffer: AudioBuffer | null = null;
   private winterWindStatus: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
   private winterWindSource: AudioBufferSourceNode | null = null;
@@ -116,6 +117,10 @@ export class SpatialAudioEngine {
   private lastWinterWindGainTarget = -1;
   private lastMeadowWindGainTarget = -1;
   private winterWindQuietSec = 0;
+
+  // Water-entry splash SFX ("Waboba Moon Ball Water Splash 4" by qubodup, CC0)
+  private waterSplashBuffer: AudioBuffer | null = null;
+  private waterSplashStatus: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
 
   private jailSource: AudioBufferSourceNode | null = null;
   private jailGain: GainNode | null = null;
@@ -391,8 +396,8 @@ export class SpatialAudioEngine {
       !this.muted &&
       !this.paused
     ) {
-      // Smoothly scales from quiet ominous distant pulse (~0.15) up to punchy close-up chase (0.96)
-      gainTarget = (0.08 + 0.88 * intensity) * (ducked ? 0.5 : 1.0);
+      // Smoothly scales from quiet ominous distant pulse (~0.052) up to balanced close-up chase (~0.62, reduced another 10%)
+      gainTarget = (0.05184 + 0.57024 * intensity) * (ducked ? 0.5 : 1.0);
     }
     if (Math.abs(gainTarget - this.lastBanditTrackGainTarget) >= 0.004) {
       const rising = gainTarget > this.lastBanditTrackGainTarget;
@@ -759,6 +764,7 @@ export class SpatialAudioEngine {
 
       this.unlocked = true;
       this.startAmbientLayers();
+      this.ensureWaterSplashLoaded();
     } catch {
       // Audio unavailable in restricted headless context
     }
@@ -1110,7 +1116,7 @@ export class SpatialAudioEngine {
       }
     }
 
-    // Lazy-load pushtobreak's Wind4 WAV loop the first time player approaches Frostglen Snowfields
+    // Lazy-load a23spyro's CC0 winter wind WAV loop the first time player approaches Frostglen Snowfields
     if (this.winterWindStatus === 'idle' && snowWeight > 0.01) {
       this.ensureWinterWindLoaded();
     }
@@ -1118,7 +1124,7 @@ export class SpatialAudioEngine {
     if (this.winterWindStatus !== 'ready' || !this.winterWindBuffer) return;
 
     const partyScale = this.musicMood === 'party' ? 0.45 : 1.0;
-    const winterTarget = snowWeight > 0.005 ? snowWeight * 0.3 * partyScale : 0.0001;
+    const winterTarget = snowWeight > 0.005 ? snowWeight * 0.27 * partyScale : 0.0001;
 
     if (winterTarget > 0.002) {
       this.winterWindQuietSec = 0;
@@ -1194,7 +1200,7 @@ export class SpatialAudioEngine {
       this.windLfo = windLfo;
       this.lastMeadowWindGainTarget = 0.065;
 
-      // 1b. Frostglen Snowfields stereo winter wind bus (lazy-loaded pushtobreak Wind4 WAV)
+      // 1b. Frostglen Snowfields stereo winter wind bus (lazy-loaded a23spyro CC0 winter wind WAV)
       const winterWindGain = this.ctx.createGain();
       winterWindGain.gain.value = 0.0001;
       winterWindGain.connect(this.masterGain);
@@ -1437,7 +1443,7 @@ export class SpatialAudioEngine {
       this.ensureBanditTrackLoaded();
     }
 
-    // Bandit chase plays Mrthenoronha's bass-line loop, swelling louder & brighter as Bandit closes in!
+    // Bandit chase plays PearceWilsonKing's CC0 chase loop, swelling louder & brighter as Bandit closes in!
     if (this.musicMood === 'bandit' && !isTitle) {
       if (this.banditTrackStatus === 'idle') {
         this.ensureBanditTrackLoaded();
@@ -2419,12 +2425,79 @@ export class SpatialAudioEngine {
     window.setTimeout(() => panner.disconnect(), 750);
   }
 
-  /** Crisp sparkling water-splash sound when scooping the Silver King Salmon out of Crystal Creek! */
-  public playWaterSplash(): void {
+  private ensureWaterSplashLoaded(): void {
+    if (!this.ctx || this.waterSplashStatus !== 'idle') return;
+    if (typeof fetch !== 'function') {
+      this.waterSplashStatus = 'failed';
+      return;
+    }
+    this.waterSplashStatus = 'loading';
+    const sessionId = this.audioSessionId;
+    const ctx = this.ctx;
+    const url = resolvePublicAudioUrl(WATER_SPLASH_TRACK_PATH);
+
+    void fetch(url)
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return res.arrayBuffer();
+      })
+      .then((arr) => {
+        if (sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return null;
+        }
+        return this.decodeAudioBuffer(ctx, arr);
+      })
+      .then((buffer) => {
+        if (!buffer || sessionId !== this.audioSessionId || this.ctx !== ctx) {
+          return;
+        }
+        this.waterSplashBuffer = buffer;
+        this.waterSplashStatus = 'ready';
+      })
+      .catch(() => {
+        if (sessionId !== this.audioSessionId) return;
+        this.waterSplashStatus = 'failed';
+      });
+  }
+
+  /**
+   * Plays the real CC0 water splash SFX when stepping or jumping into Crystal Creek,
+   * Rainbow Waterfall Cove, or the Sunspire Desert Oasis pool (with procedural fallback).
+   */
+  public playWaterEntrySplash(intensity = 0.7): void {
     if (!this.ctx || !this.masterGain || this.muted || this.paused) return;
     const now = this.ctx.currentTime;
+    const clamped = Math.max(0.35, Math.min(1.0, intensity));
 
-    // Short filtered noise splash burst
+    if (this.waterSplashBuffer) {
+      try {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.waterSplashBuffer;
+        src.playbackRate.value = 0.94 + Math.random() * 0.13;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.24 + 0.22 * clamped, now);
+        src.connect(g);
+        g.connect(this.masterGain);
+        src.onended = () => {
+          try {
+            src.disconnect();
+            g.disconnect();
+          } catch {
+            // Ignore cleanup errors
+          }
+        };
+        src.start(now);
+        return;
+      } catch {
+        // Fall through to procedural fallback
+      }
+    } else if (this.waterSplashStatus === 'idle') {
+      this.ensureWaterSplashLoaded();
+    }
+
+    // Procedural water splash fallback while WAV finishes loading
     const len = Math.floor(this.ctx.sampleRate * 0.28);
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const ch = buf.getChannelData(0);
@@ -2436,16 +2509,23 @@ export class SpatialAudioEngine {
     src.buffer = buf;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1400, now);
-    filter.frequency.exponentialRampToValueAtTime(520, now + 0.26);
-    filter.Q.value = 1.2;
+    filter.frequency.setValueAtTime(1350, now);
+    filter.frequency.exponentialRampToValueAtTime(480, now + 0.26);
+    filter.Q.value = 1.1;
     const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(0.24, now);
+    nGain.gain.setValueAtTime(0.18 + 0.12 * clamped, now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     src.connect(filter);
     filter.connect(nGain);
     nGain.connect(this.masterGain);
     src.start(now);
+  }
+
+  /** Crisp sparkling water-splash sound when scooping the Silver King Salmon out of Crystal Creek! */
+  public playWaterSplash(): void {
+    if (!this.ctx || !this.masterGain || this.muted || this.paused) return;
+    const now = this.ctx.currentTime;
+    this.playWaterEntrySplash(0.9);
 
     // Sparkling aqua droplet arpeggio celebrating the hero fish catch
     [659.25, 880, 1174.66, 1567.98].forEach((freq, i) => {
@@ -2546,6 +2626,8 @@ export class SpatialAudioEngine {
     this.winterWindBuffer = null;
     this.winterWindStatus = 'idle';
     this.winterWindGain = null;
+    this.waterSplashBuffer = null;
+    this.waterSplashStatus = 'idle';
     this.creekWaterFilter = null;
     this.creekWaterGain = null;
     this.waterfallLowShelf = null;

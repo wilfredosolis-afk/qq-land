@@ -42,7 +42,9 @@ interface CottageShellParts {
  */
 function buildHollowCottageShell(theme: CottageShellTheme, mats: WorldMaterials): CottageShellParts {
   const root = new THREE.Group();
+  root.name = 'Cottage_HollowShell';
   const interiorGroup = new THREE.Group();
+  interiorGroup.name = 'Cottage_Interior';
   root.add(interiorGroup);
 
   const exteriorWallMat = new THREE.MeshStandardMaterial({
@@ -1480,7 +1482,9 @@ export function buildSpecialtyWildflowerRig(
   mats: WorldMaterials,
 ): SpecialtyWildflowerRig {
   const root = new THREE.Group();
+  root.name = `Prop_Wildflower_${kind}`;
   const blossomGroup = new THREE.Group();
+  blossomGroup.name = `Prop_WildflowerBlossom_${kind}`;
   root.add(blossomGroup);
 
   const isMoonpetal = kind === 'moonpetal_lily';

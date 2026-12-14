@@ -1112,8 +1112,11 @@ function buildBranchedAntlers(parent: THREE.Object3D, y: number, z: number, mat:
  */
 export function buildQQCreatureRig(qq: QQCreature, mats: WorldMaterials): QQVisualRig {
   const root = new THREE.Group();
+  root.name = `QQ_${qq.dna.archetype}_${qq.id}`;
   const bodyGroup = new THREE.Group();
+  bodyGroup.name = `QQ_Body_${qq.dna.archetype}`;
   const headGroup = new THREE.Group();
+  headGroup.name = `QQ_Head_${qq.dna.archetype}`;
   // Slightly elevate scale so detailed anatomy reads crisply from third-person camera
   // (Octopus and Divine QQs are trimmed by 20% via computeQQVisualScale for harmonious proportions)
   const visualScale = computeQQVisualScale(qq.dna.archetype, qq.rarity, qq.dna.scale);
@@ -1142,7 +1145,7 @@ export function buildQQCreatureRig(qq: QQCreature, mats: WorldMaterials): QQVisu
   const coatNormalMap =
     arch === 'crystal_owl' || arch === 'divine_phoenix'
       ? mats.featherNormal
-      : arch === 'celestial_wyrm' || arch === 'qq_puffer' || arch === 'qq_crocodile'
+      : arch === 'celestial_wyrm' || arch === 'qq_puffer' || arch === 'qq_crocodile' || arch === 'qq_snake'
         ? mats.scaleNormal
         : arch === 'moss_turtle'
           ? mats.shellNormal
@@ -4528,6 +4531,257 @@ export function buildQQCreatureRig(qq: QQCreature, mats: WorldMaterials): QQVisu
     bodyGroup.add(headGroup);
 
     haloHeightY = 1.18;
+  } else if (arch === 'qq_snake') {
+    // =========================================================================
+    // SHOWSTOPPER SPECIES #17 — ROYAL DESERT SNAKE QQ ("Sunspire Cobra-Serpent")
+    // Iridescent desert-jade scaled coil, sculpted ventral belly plates, flared
+    // golden sun-eye royal hood, adorable jewel-viper head with flicking forked
+    // tongue, brass sun-circlet crown, and animated rattling golden tail beads!
+    // =========================================================================
+    const snakeScaleMat = createCreatureMaterial(mats, realism, {
+      color: divineFinish ? primaryColor : primaryColor.clone(),
+      normalMap: mats.scaleNormal,
+      normalScale: 0.84,
+      roughness: 0.34,
+      metalness: 0.14,
+      clearcoat: 0.52,
+      clearcoatRoughness: 0.24,
+      iridescence: 0.42,
+      iridescenceIOR: 1.38,
+    });
+    const snakeBellyMat = createCreatureMaterial(mats, realism, {
+      color: new THREE.Color('#fef3c7'),
+      roughness: 0.48,
+      metalness: 0.04,
+      sheen: 0.35,
+      sheenColor: new THREE.Color('#fde68a'),
+    });
+    const snakeGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xf5b83d,
+      emissive: 0x7c4a08,
+      emissiveIntensity: 0.24,
+      roughness: 0.24,
+      metalness: 0.72,
+    });
+    const snakeTurquoiseMat = new THREE.MeshStandardMaterial({
+      color: 0x2dd4bf,
+      emissive: 0x0d9488,
+      emissiveIntensity: 0.55,
+      roughness: 0.18,
+      metalness: 0.16,
+    });
+    const tongueMat = new THREE.MeshStandardMaterial({
+      color: 0xfb7185,
+      emissive: 0x881337,
+      emissiveIntensity: 0.28,
+      roughness: 0.32,
+    });
+
+    // 1. Continuous 1.5-turn coiled serpent body rising gracefully into a proud S-curve neck
+    const coilCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.24, 0.11, 0.24),
+      new THREE.Vector3(-0.08, 0.12, 0.36),
+      new THREE.Vector3(-0.34, 0.14, 0.12),
+      new THREE.Vector3(-0.32, 0.16, -0.2),
+      new THREE.Vector3(-0.02, 0.18, -0.34),
+      new THREE.Vector3(0.28, 0.21, -0.14),
+      new THREE.Vector3(0.26, 0.26, 0.16),
+      new THREE.Vector3(-0.02, 0.32, 0.24),
+      new THREE.Vector3(-0.18, 0.42, 0.06),
+      new THREE.Vector3(-0.06, 0.56, -0.06),
+      new THREE.Vector3(0.0, 0.72, -0.09),
+      new THREE.Vector3(0.0, 0.85, -0.16),
+    ]);
+    const coilGeo = createTaperedTubeGeometry(
+      coilCurve,
+      44,
+      0.112,
+      0.082,
+      14,
+      0.72,
+      0.028,
+      3.0,
+    );
+    const coilMesh = new THREE.Mesh(coilGeo, snakeScaleMat);
+    coilMesh.castShadow = true;
+    coilMesh.receiveShadow = true;
+    bodyGroup.add(coilMesh);
+
+    // 2. Sculpted golden-amber diamond dorsal markings along the curving spine
+    const diamondGeo = new THREE.OctahedronGeometry(0.048, 0);
+    for (let d = 0; d < 9; d++) {
+      const u = 0.14 + (d / 8) * 0.68;
+      const pt = coilCurve.getPoint(u);
+      const tan = coilCurve.getTangent(u);
+      const mark = new THREE.Mesh(diamondGeo, d % 2 === 0 ? snakeGoldMat : snakeTurquoiseMat);
+      mark.position.set(pt.x, pt.y + 0.095, pt.z);
+      mark.scale.set(0.82, 0.26, 1.35);
+      mark.rotation.y = Math.atan2(tan.x, tan.z);
+      bodyGroup.add(mark);
+    }
+
+    // 3. Cream-gold ridged ventral belly plates curving up the proud chest
+    for (let v = 0; v < 7; v++) {
+      const u = 0.7 + (v / 6) * 0.26;
+      const pt = coilCurve.getPoint(u);
+      const plate = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 8), snakeBellyMat);
+      plate.scale.set(1.16, 0.44, 0.54);
+      plate.position.set(pt.x, pt.y - 0.01, pt.z - 0.068);
+      bodyGroup.add(plate);
+    }
+
+    // 4. Flared Royal Desert Cobra Hood behind the neck with golden sun-eye chevron rings
+    const hoodGroup = new THREE.Group();
+    hoodGroup.position.set(0, 0.72, -0.09);
+    hoodGroup.rotation.x = 0.12;
+    [-1, 1].forEach((side) => {
+      const wing = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 14), snakeScaleMat);
+      wing.scale.set(0.76, 1.18, 0.26);
+      wing.position.set(side * 0.135, 0.02, 0.025);
+      wing.rotation.z = side * -0.18;
+      wing.rotation.y = side * -0.24;
+      wing.castShadow = true;
+
+      const innerGlow = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), snakeBellyMat);
+      innerGlow.scale.set(0.62, 1.04, 0.18);
+      innerGlow.position.set(side * 0.115, 0.01, -0.015);
+      innerGlow.rotation.z = side * -0.18;
+      innerGlow.rotation.y = side * -0.24;
+
+      const eyeSpotRing = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.012, 8, 16), snakeGoldMat);
+      eyeSpotRing.position.set(side * 0.165, 0.045, -0.032);
+      eyeSpotRing.rotation.y = side * -0.28;
+      const eyeSpotCore = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), snakeTurquoiseMat);
+      eyeSpotCore.scale.set(1, 1.2, 0.45);
+      eyeSpotCore.position.set(side * 0.165, 0.045, -0.036);
+
+      hoodGroup.add(wing, innerGlow, eyeSpotRing, eyeSpotCore);
+    });
+    const hoodCollar = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.022, 8, 20), snakeGoldMat);
+    hoodCollar.rotation.x = Math.PI / 2 + 0.22;
+    hoodCollar.position.set(0, -0.1, -0.02);
+    hoodGroup.add(hoodCollar);
+    bodyGroup.add(hoodGroup);
+
+    // 5. Animated Rattling Golden Tail Tip curling playfully up on the back-right flank
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0.26, 0.13, 0.24);
+    const tailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.14, 0.08, 0.08),
+      new THREE.Vector3(0.18, 0.24, 0.02),
+      new THREE.Vector3(0.13, 0.4, -0.04),
+    ]);
+    const tailStem = new THREE.Mesh(
+      createTaperedTubeGeometry(tailCurve, 14, 0.068, 0.03, 10, 0.82, 0.008, 1.8),
+      snakeScaleMat,
+    );
+    tailStem.castShadow = true;
+    tailPivot.add(tailStem);
+    // 4 stacked golden rattle beads + glowing turquoise tip charm
+    const rattleOffsets: [number, number, number, number][] = [
+      [0.135, 0.43, -0.045, 0.052],
+      [0.125, 0.49, -0.052, 0.046],
+      [0.115, 0.545, -0.058, 0.038],
+      [0.108, 0.595, -0.062, 0.028],
+    ];
+    rattleOffsets.forEach(([rx, ry, rz, rad], idx) => {
+      const bead = new THREE.Mesh(
+        new THREE.SphereGeometry(rad, 12, 10),
+        idx === 3 ? snakeTurquoiseMat : snakeGoldMat,
+      );
+      bead.scale.set(1.05, 0.85, 1.05);
+      bead.position.set(rx, ry, rz);
+      tailPivot.add(bead);
+    });
+    bodyGroup.add(tailPivot);
+    tail = tailPivot;
+
+    // 6. Expressive Sculpted Desert Serpent Head + Sun-Circlet Diadem + Playful Forked Tongue
+    headGroup.position.set(0, 0.89, -0.2);
+
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.185, 22, 18), snakeScaleMat);
+    skull.scale.set(1.14, 0.82, 1.24);
+    skull.castShadow = true;
+
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.125, 18, 14), snakeScaleMat);
+    snout.scale.set(1.02, 0.66, 1.18);
+    snout.position.set(0, -0.022, -0.155);
+    snout.castShadow = true;
+
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), snakeBellyMat);
+    jaw.scale.set(0.96, 0.44, 1.08);
+    jaw.position.set(0, -0.064, -0.115);
+
+    // Sculpted cute brow ridges framing the soulful golden slit eyes
+    [-1, 1].forEach((side) => {
+      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.075, 6, 10), snakeScaleMat);
+      brow.position.set(side * 0.115, 0.088, -0.1);
+      brow.rotation.z = Math.PI / 2 + side * -0.25;
+      brow.rotation.y = side * 0.35;
+      headGroup.add(brow);
+
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), SHARED_EYE_LASH_MAT);
+      nostril.position.set(side * 0.044, -0.008, -0.275);
+      headGroup.add(nostril);
+    });
+
+    // Ornate golden desert sun-circlet crown & central glowing turquoise crest gem
+    const circlet = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.016, 8, 20, Math.PI * 1.2), snakeGoldMat);
+    circlet.rotation.x = Math.PI / 2 - 0.18;
+    circlet.rotation.z = -Math.PI * 0.6;
+    circlet.position.set(0, 0.115, -0.055);
+    const crownGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.044, 0), snakeTurquoiseMat);
+    crownGem.scale.set(0.82, 1.35, 0.62);
+    crownGem.position.set(0, 0.155, -0.135);
+    headGroup.add(circlet, crownGem);
+
+    // Gentle friendly smile & cute flicking coral forked tongue
+    const snakeSmileCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.085, -0.052, -0.215),
+      new THREE.Vector3(-0.042, -0.068, -0.268),
+      new THREE.Vector3(0.0, -0.062, -0.285),
+      new THREE.Vector3(0.042, -0.068, -0.268),
+      new THREE.Vector3(0.085, -0.052, -0.215),
+    ]);
+    const snakeSmile = new THREE.Mesh(
+      new THREE.TubeGeometry(snakeSmileCurve, 18, 0.009, 6, false),
+      SHARED_EYE_LASH_MAT,
+    );
+
+    const tongueGroup = new THREE.Group();
+    tongueGroup.position.set(0, -0.064, -0.278);
+    const tongueStem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.011, 0.095, 6), tongueMat);
+    tongueStem.rotation.x = Math.PI / 2 + 0.18;
+    tongueStem.position.set(0, -0.008, -0.042);
+    [-1, 1].forEach((side) => {
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.044, 5), tongueMat);
+      tip.rotation.x = -Math.PI / 2 + 0.16;
+      tip.rotation.z = side * -0.36;
+      tip.position.set(side * 0.016, -0.018, -0.098);
+      tongueGroup.add(tip);
+    });
+    tongueGroup.add(tongueStem);
+
+    // Soulful luminous golden-amber slit eyes
+    eyes = buildSoulfulEyes(
+      headGroup,
+      0.114,
+      0.036,
+      -0.142,
+      0.046,
+      '#fbbf24',
+      '#1e1408',
+      snakeScaleMat,
+      mats,
+      true,
+      'slit',
+    );
+
+    headGroup.add(skull, snout, jaw, snakeSmile, tongueGroup);
+    bodyGroup.add(headGroup);
+
+    haloHeightY = 1.32;
   }
 
   // Optional procedural trait wings for non-winged species (Fox Sprig, Moss Turtle, Star Fawn, QQ Cat)
@@ -4675,7 +4929,9 @@ export function buildQQCreatureRig(qq: QQCreature, mats: WorldMaterials): QQVisu
  */
 export function buildThiefQQRig(mats: WorldMaterials): ThiefQQRig {
   const root = new THREE.Group();
+  root.name = 'QQ_Bandit_UmbraSnatch';
   const bodyGroup = new THREE.Group();
+  bodyGroup.name = 'QQ_Bandit_Body';
   bodyGroup.scale.setScalar(1.28);
   root.add(bodyGroup);
 

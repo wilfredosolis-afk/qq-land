@@ -1,4 +1,7 @@
 import type { CoopHudState } from './coopProtocol';
+import type { GuardianEmoteId, GuardianStyleSelection } from './cosmetics';
+import type { SideQuestStatus } from './questState';
+import type { ShopInventoryState } from './shopCatalog';
 
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'legendary' | 'divine';
 
@@ -20,7 +23,8 @@ export type QQArchetype =
   | 'qq_red_panda'
   | 'qq_octopus'
   | 'qq_koala'
-  | 'qq_polar_bear';
+  | 'qq_polar_bear'
+  | 'qq_snake';
 
 export type DivineFinish = 'gold' | 'silver' | 'bronze' | 'fire' | 'rainbow';
 
@@ -81,7 +85,8 @@ export type ZoneId =
   | 'mushroom_grove'
   | 'sunken_ruins'
   | 'crystal_creek'
-  | 'frostglen_hollow';
+  | 'frostglen_hollow'
+  | 'sunspire_dunes';
 
 export type PropKind =
   | 'hollow_log'
@@ -243,7 +248,11 @@ export interface ActivePrompt {
     | 'wildflower'
     | 'field_shrine'
     | 'silver_salmon'
-    | 'penguin_kiosk';
+    | 'penguin_kiosk'
+    | 'oasis_bazaar'
+    | 'sunfire_date'
+    | 'frostberry'
+    | 'deliver_polar_scoop';
   rarity?: Rarity;
   hint?: string;
 }
@@ -323,7 +332,10 @@ export interface MinimapBlip {
     | 'waterfall_cove'
     | 'mushroom_landmark'
     | 'silver_salmon'
-    | 'frostglen_kiosk';
+    | 'frostglen_kiosk'
+    | 'oasis_bazaar'
+    | 'sunfire_date'
+    | 'frostberry';
   rarity?: Rarity;
   completed?: boolean;
   colorHex?: string;
@@ -427,6 +439,23 @@ export interface HudSnapshot {
   paradeCount: number;
   completedCottageQuests: string[];
   installedArtDecoIds: string[];
+  shopInventory: ShopInventoryState;
+  oasisQuestStatus: SideQuestStatus;
+  sunfireDatesCollected: number;
+  sunfireDatesTarget: number;
+  oasisLanternInstalled: boolean;
+  guardianStyle: GuardianStyleSelection;
+  p2GuardianStyle: GuardianStyleSelection;
+  activeEmote: GuardianEmoteId | null;
+  styleModalOpen: boolean;
+  oasisShopOpen: boolean;
+  pippinShopOpen: boolean;
+  pippinQuestStatus: SideQuestStatus;
+  frostberriesCollected: number;
+  frostberriesTarget: number;
+  hasPolarBearScoop: boolean;
+  iceFountainInstalled: boolean;
+  penguinDailyTreatCooldown: number;
   activePeekCottage: ActivePeekCottageHud | null;
   partyActive: boolean;
   partySpotlight: { qqName: string; danceLabel: string } | null;
@@ -501,4 +530,5 @@ export const ZONE_LABELS: Record<ZoneId, string> = {
   sunken_ruins: 'Sunken Ruin Steps',
   crystal_creek: 'Crystal Creek & Moonlit Shrine',
   frostglen_hollow: 'Frostglen Snowfields',
+  sunspire_dunes: 'Sunspire Dunes & Oasis',
 };

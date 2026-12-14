@@ -10,6 +10,11 @@ import {
   MOONLIT_SHRINE_COORDS,
   PLAYABLE_RADIUS,
   RAINBOW_WATERFALL_COVE_COORDS,
+  SUNSPIRE_BAZAAR_COORDS,
+  SUNSPIRE_COORDS,
+  SUNSPIRE_DATE_SPOTS,
+  SUNSPIRE_OASIS_COORDS,
+  SUNSPIRE_SNAKE_COORDS,
   WATER_LEVEL,
   creekCenterRadius,
   getZoneAt,
@@ -61,6 +66,8 @@ function getZoneAngleRange(zone: ZoneId): [number, number] {
       return [0.55, 2.55];
     case 'frostglen_hollow':
       return [-2.28, -1.85];
+    case 'sunspire_dunes':
+      return [-0.28, 0.28];
   }
 }
 
@@ -259,6 +266,24 @@ export function generateWorldLayout(seed: string): WorldLayout {
       forcedPropRotationY: 0.72,
     },
 
+    // Sunspire Dunes & Oasis (Far-East Golden Desert Biome): Showstopper Species #17 — QQ Desert Snake!
+    // Coiled on a sunlit sandstone terrace overlooking the Scorpion Merchant's Oasis Bazaar & Palm Pool.
+    {
+      rarity: 'rare',
+      zone: 'sunspire_dunes',
+      placement: 'behind',
+      ability: 'swift_paws',
+      minR: 98,
+      maxR: 132,
+      fixedPos: {
+        x: SUNSPIRE_SNAKE_COORDS.x,
+        z: SUNSPIRE_SNAKE_COORDS.z,
+      },
+      forcedArchetype: 'qq_snake',
+      forcedPropKind: 'ruin_pillar',
+      forcedPropRotationY: -1.15,
+    },
+
     // Divine QQ #1 (Wood Forager — Timber Whisper) perched atop the southern Moonlit Shrine Crystal Altar
     {
       rarity: 'divine',
@@ -318,6 +343,11 @@ export function generateWorldLayout(seed: string): WorldLayout {
     { x: FROSTGLEN_KIOSK_COORDS.x, z: FROSTGLEN_KIOSK_COORDS.z, minDist: 14.0 },
     { x: FROSTGLEN_POND_COORDS.x, z: FROSTGLEN_POND_COORDS.z, minDist: 12.0 },
     { x: FROSTGLEN_POLAR_BEAR_COORDS.x, z: FROSTGLEN_POLAR_BEAR_COORDS.z, minDist: 14.0 },
+    { x: SUNSPIRE_COORDS.x, z: SUNSPIRE_COORDS.z, minDist: 14.0 },
+    { x: SUNSPIRE_BAZAAR_COORDS.x, z: SUNSPIRE_BAZAAR_COORDS.z, minDist: 14.0 },
+    { x: SUNSPIRE_OASIS_COORDS.x, z: SUNSPIRE_OASIS_COORDS.z, minDist: 13.0 },
+    { x: SUNSPIRE_SNAKE_COORDS.x, z: SUNSPIRE_SNAKE_COORDS.z, minDist: 14.0 },
+    ...SUNSPIRE_DATE_SPOTS.map((d) => ({ x: d.x, z: d.z, minDist: 7.5 })),
     { x: FROSTGLEN_COORDS.x, z: FROSTGLEN_COORDS.z, minDist: 22.0 },
     ...riversideCottages.map((c) => ({ x: c.x, z: c.z, minDist: 12.5 })),
     ...specialtyWildflowers.map((w) => ({ x: w.x, z: w.z, minDist: 8.0 })),
@@ -528,6 +558,16 @@ export function generateWorldLayout(seed: string): WorldLayout {
       };
       qq.riddle =
         `Go northwest to snowy Frostglen! Look for ${qq.name} the Polar Bear near the frozen pond and Penguin Ice Cream stand.`;
+    } else if (qq.dna.archetype === 'qq_snake') {
+      qq.ability = {
+        ...qq.ability,
+        name: 'Sun-Coil Glide',
+        shortRole: 'Golden desert sprint burst & stamina refill',
+        description:
+          'Glides across sand and grass at top speed with a sparkling golden trail and full energy!',
+      };
+      qq.riddle =
+        `Travel east to sunny Sunspire Dunes! Look for ${qq.name} the Snake coiled by a stone pillar near the Scorpion Oasis Bazaar.`;
     } else if (qq.dna.archetype === 'star_fawn' && qq.rarity === 'legendary') {
       qq.ability = {
         ...qq.ability,

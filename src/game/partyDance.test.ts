@@ -12,9 +12,9 @@ import {
 } from './partyDance';
 import { generateWorldLayout } from './qqGenerator';
 
-test('every QQ in a generated 16-QQ unique world gets a valid special dance move covering all 7 styles', () => {
+test('every QQ in a generated 17-QQ unique world gets a valid special dance move covering all 7 styles', () => {
   const layout = generateWorldLayout('AURORA-420');
-  assert.equal(layout.qqs.length, 16);
+  assert.equal(layout.qqs.length, 17);
 
   const seenStyles = new Set<PartyDanceStyle>();
   for (const qq of layout.qqs) {
@@ -91,9 +91,9 @@ test('all dance animations run at 10% slower tempo and produce distinctive, fini
   }
 });
 
-test('computePartyDanceSpots arranges all 16 QQs in clear concentric dance rings around the Campfire', () => {
-  const spots = computePartyDanceSpots(16);
-  assert.equal(spots.length, 16);
+test('computePartyDanceSpots arranges all 17 QQs in clear concentric dance rings around the Campfire', () => {
+  const spots = computePartyDanceSpots(17);
+  assert.equal(spots.length, 17);
 
   // Every spot stays safely outside the Campfire pit (>= 3.2m) and well separated from neighbors
   for (let i = 0; i < spots.length; i++) {

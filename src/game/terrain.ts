@@ -27,6 +27,25 @@ export const FROSTGLEN_POND_COORDS = { x: -69, z: -102 };
 export const FROSTGLEN_POND_RADIUS = 7.6;
 export const FROSTGLEN_POND_ICE_Y = 1.46;
 export const FROSTGLEN_POLAR_BEAR_COORDS = { x: -64.5, z: -90.5 };
+export const FROSTGLEN_BERRY_SPOTS: readonly { id: string; x: number; z: number }[] = [
+  { id: 'frostberry-1', x: -45, z: -105 },
+  { id: 'frostberry-2', x: -75, z: -84 },
+  { id: 'frostberry-3', x: -56, z: -115 },
+] as const;
+
+// New outer landmark #4: Sunspire Dunes & Oasis — Sunlit Golden Desert Biome in the Far-East expanse!
+export const SUNSPIRE_COORDS = { x: 112, z: 4 };
+export const SUNSPIRE_RADIUS = 34;
+export const SUNSPIRE_BAZAAR_COORDS = { x: 103, z: 0 };
+export const SUNSPIRE_OASIS_COORDS = { x: 119, z: 12 };
+export const SUNSPIRE_OASIS_RADIUS = 6.8;
+export const SUNSPIRE_OASIS_WATER_Y = 1.28;
+export const SUNSPIRE_SNAKE_COORDS = { x: 115, z: -9.5 };
+export const SUNSPIRE_DATE_SPOTS: readonly { id: string; x: number; z: number }[] = [
+  { id: 'sunfire-date-1', x: 105, z: 16 },
+  { id: 'sunfire-date-2', x: 127, z: -2 },
+  { id: 'sunfire-date-3', x: 107, z: -18 },
+] as const;
 
 export const CREEK_ARC_MIN = 0.46;
 export const CREEK_ARC_MAX = 2.68;
@@ -187,10 +206,25 @@ export function frostglenSnowWeightAt(x: number, z: number): number {
 }
 
 /**
- * Classifies world coordinates into one of QQ Land's 5 interconnected biomes.
+ * Smooth organic desert sand coverage factor [0..1] for Sunspire Dunes & Oasis in the East expanse.
+ * Returns 1 across the golden dunes & oasis heart and feathers smoothly to 0 along its wind-carved edge.
+ */
+export function sunspireSandWeightAt(x: number, z: number): number {
+  const dx = x - SUNSPIRE_COORDS.x;
+  const dz = z - SUNSPIRE_COORDS.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist >= SUNSPIRE_RADIUS + 8) return 0;
+  const angle = Math.atan2(dz, dx);
+  const scalloped = Math.sin(angle * 4 - 0.6) * 2.3 + Math.cos(angle * 3 + 0.9) * 1.6;
+  return 1 - smoothstep(SUNSPIRE_RADIUS - 12, SUNSPIRE_RADIUS + 3, dist + scalloped);
+}
+
+/**
+ * Classifies world coordinates into one of QQ Land's 6 interconnected biomes.
  * Central Sanctuary Meadow surrounds the Campfire Safe Haven (r <= 24m).
  * Outside the sanctuary, sweeping radial regions form Whispering Mushroom Grove (W),
- * Frostglen Snowfields (NW winter clearing), Sunken Ruin Steps (NE/E), and Crystal Creek (South).
+ * Frostglen Snowfields (NW winter clearing), Sunspire Dunes & Oasis (E golden desert),
+ * Sunken Ruin Steps (NE/E), and Crystal Creek (South).
  */
 export function getZoneAt(x: number, z: number): ZoneId {
   const r = Math.hypot(x, z);
@@ -198,6 +232,10 @@ export function getZoneAt(x: number, z: number): ZoneId {
 
   if (frostglenSnowWeightAt(x, z) >= 0.52) {
     return 'frostglen_hollow';
+  }
+
+  if (sunspireSandWeightAt(x, z) >= 0.52) {
+    return 'sunspire_dunes';
   }
 
   const angle = Math.atan2(z, x); // -PI to PI
@@ -344,6 +382,38 @@ export function groundHeightAt(x: number, z: number, seedNum: number): number {
       const kioskBlend = 1 - smoothstep(5.4, 11.0, kioskDist);
       const kioskPadY = 2.05;
       h = h * (1 - kioskBlend) + kioskPadY * kioskBlend;
+    }
+  }
+
+  // Sunspire Dunes & Oasis sweeping golden sand dunes, level Scorpion Bazaar terrace, & palm oasis pool
+  const sandW = sunspireSandWeightAt(x, z);
+  if (sandW > 0.001) {
+    const duneWave =
+      (Math.sin(x * 0.105 + z * 0.065 + seedNum * 0.017) * 0.78 +
+        Math.cos(x * 0.06 - z * 0.095) * 0.45 +
+        1.15) *
+      sandW;
+    h += duneWave;
+
+    const oasisDist = Math.hypot(x - SUNSPIRE_OASIS_COORDS.x, z - SUNSPIRE_OASIS_COORDS.z);
+    if (oasisDist < 13.8) {
+      const oasisBlend = 1 - smoothstep(7.4, 13.8, oasisDist);
+      const oasisFloorY = 0.86;
+      h = h * (1 - oasisBlend) + oasisFloorY * oasisBlend;
+    }
+
+    const bazaarDist = Math.hypot(x - SUNSPIRE_BAZAAR_COORDS.x, z - SUNSPIRE_BAZAAR_COORDS.z);
+    if (bazaarDist < 11.5) {
+      const bazaarBlend = 1 - smoothstep(5.6, 11.5, bazaarDist);
+      const bazaarPadY = 2.08;
+      h = h * (1 - bazaarBlend) + bazaarPadY * bazaarBlend;
+    }
+
+    const snakeDist = Math.hypot(x - SUNSPIRE_SNAKE_COORDS.x, z - SUNSPIRE_SNAKE_COORDS.z);
+    if (snakeDist < 8.0) {
+      const snakeBlend = 1 - smoothstep(3.8, 8.0, snakeDist);
+      const snakePadY = 2.28;
+      h = h * (1 - snakeBlend) + snakePadY * snakeBlend;
     }
   }
 
@@ -617,4 +687,67 @@ export function sampleWaterAudioProximity(playerX: number, playerZ: number): Wat
     waterfallDist,
     waterfallIntensity,
   };
+}
+
+export type WaterBodyKind = 'crystal_creek' | 'rainbow_waterfall' | 'desert_oasis';
+
+export interface WaterContactInfo {
+  inWater: boolean;
+  body: WaterBodyKind | null;
+  surfaceY: number;
+}
+
+/**
+ * Pure water-body contact check across all 3 walkable bodies of water in QQ Land:
+ * 1. Sunspire Dunes Desert Oasis pool (elevated turquoise spring)
+ * 2. Rainbow Waterfall Cove plunge basin
+ * 3. Crystal Creek meandering southern river (ignoring walkers high on the wooden footbridge)
+ */
+export function getWaterBodyAt(
+  x: number,
+  y: number,
+  z: number,
+  seedNum: number,
+): WaterContactInfo {
+  // 1. Sunspire Dunes Desert Oasis pool (exact visual CircleGeometry radius = SUNSPIRE_OASIS_RADIUS - 0.25)
+  const oasisDist = Math.hypot(x - SUNSPIRE_OASIS_COORDS.x, z - SUNSPIRE_OASIS_COORDS.z);
+  if (oasisDist <= SUNSPIRE_OASIS_RADIUS - 0.25 && y <= SUNSPIRE_OASIS_WATER_Y + 0.1) {
+    return { inWater: true, body: 'desert_oasis', surfaceY: SUNSPIRE_OASIS_WATER_Y };
+  }
+
+  // Walking across the arched wooden footbridge stays dry above Crystal Creek
+  if (isOnCreekBridge(x, z) && y >= WATER_LEVEL + 0.16) {
+    return { inWater: false, body: null, surfaceY: WATER_LEVEL };
+  }
+
+  // 2. Rainbow Waterfall Cove plunge pool (strictly inside cove pool & submerged below visible WATER_LEVEL)
+  const coveDist = Math.hypot(
+    x - RAINBOW_WATERFALL_COVE_COORDS.x,
+    z - RAINBOW_WATERFALL_COVE_COORDS.z,
+  );
+  if (
+    coveDist <= 10.2 &&
+    groundHeightAt(x, z, seedNum) < WATER_LEVEL - 0.02 &&
+    y <= WATER_LEVEL + 0.14
+  ) {
+    return { inWater: true, body: 'rainbow_waterfall', surfaceY: WATER_LEVEL };
+  }
+
+  // 3. Crystal Creek river (strictly inside the sculpted southern CrystalCreek_WaterRibbon bounds & below WATER_LEVEL)
+  const r = Math.hypot(x, z);
+  const angle = Math.atan2(z, x);
+  if (angle >= CREEK_ARC_MIN && angle <= CREEK_ARC_MAX && r > 46 && r < 118) {
+    const u = (angle - CREEK_ARC_MIN) / (CREEK_ARC_MAX - CREEK_ARC_MIN);
+    const endTaper = Math.min(1, Math.min(u / 0.1, (1 - u) / 0.1));
+    const localHalfSpan = 6.2 + (10.6 - 6.2) * endTaper;
+    if (
+      Math.abs(r - creekCenterRadius(angle)) <= localHalfSpan &&
+      groundHeightAt(x, z, seedNum) < WATER_LEVEL - 0.02 &&
+      y <= WATER_LEVEL + 0.14
+    ) {
+      return { inWater: true, body: 'crystal_creek', surfaceY: WATER_LEVEL };
+    }
+  }
+
+  return { inWater: false, body: null, surfaceY: WATER_LEVEL };
 }

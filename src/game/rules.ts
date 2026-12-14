@@ -13,6 +13,31 @@ import {
 } from './types';
 import type { ArtDecoRewardId, WildflowerKind } from './cottageQuests';
 import { getDominantResonance } from './narrative';
+import {
+  awardCurrency,
+  consumeShopTreat,
+  createInitialShopInventoryState,
+  equipSanctuaryTheme,
+  purchaseShopItem,
+  type PurchaseCheckResult,
+  type ShopInventoryState,
+  type ShopItemDef,
+  type ShopTreatEffect,
+} from './shopCatalog';
+import {
+  acceptQuest,
+  advanceQuestProgress,
+  completeQuest,
+  createInitialSideQuestState,
+  syncLegacyCottageQuestsIntoState,
+  type SideQuestState,
+} from './questState';
+import {
+  getDefaultGuardianStyle,
+  sanitizeGuardianStyle,
+  type GuardianPlayerSlot,
+  type GuardianStyleSelection,
+} from './cosmetics';
 
 /**
  * Balanced Sanctuary & Campfire pacing constants:
@@ -30,7 +55,7 @@ export const SANCTUARY_TIERS: readonly { level: number; capacity: number; upgrad
   { level: 1, capacity: 4, upgradeStoneCost: 2 },
   { level: 2, capacity: 8, upgradeStoneCost: 2 },
   { level: 3, capacity: 12, upgradeStoneCost: 3 },
-  { level: 4, capacity: 16, upgradeStoneCost: null },
+  { level: 4, capacity: 17, upgradeStoneCost: null },
 ];
 
 export function getSanctuaryTier(level: number): { level: number; capacity: number; upgradeStoneCost: number | null } {
@@ -68,6 +93,15 @@ export interface GameRulesState {
   paradeActive: boolean;
   completedCottageQuests: string[];
   installedArtDecoIds: ArtDecoRewardId[];
+  shopInventory: ShopInventoryState;
+  sideQuests: SideQuestState;
+  collectedSunfireDateIds: string[];
+  oasisLanternInstalled: boolean;
+  collectedFrostberryIds: string[];
+  hasPolarBearScoop: boolean;
+  iceFountainInstalled: boolean;
+  guardianStyle: GuardianStyleSelection;
+  p2GuardianStyle: GuardianStyleSelection;
 }
 
 export function createInitialRulesState(qqs: readonly QQCreature[]): GameRulesState {
@@ -114,6 +148,15 @@ export function createInitialRulesState(qqs: readonly QQCreature[]): GameRulesSt
     paradeActive: false,
     completedCottageQuests: [],
     installedArtDecoIds: [],
+    shopInventory: createInitialShopInventoryState(),
+    sideQuests: createInitialSideQuestState(),
+    collectedSunfireDateIds: [],
+    oasisLanternInstalled: false,
+    collectedFrostberryIds: [],
+    hasPolarBearScoop: false,
+    iceFountainInstalled: false,
+    guardianStyle: getDefaultGuardianStyle('p1'),
+    p2GuardianStyle: getDefaultGuardianStyle('p2'),
   };
 }
 
@@ -155,6 +198,28 @@ export function collectQQInState(
     nextRiddles.push(nextUnfound.id);
   }
 
+  // Award soft currency on every new QQ befriended so players build their wallet naturally
+  const sunTokenGain =
+    qq.rarity === 'divine'
+      ? 35
+      : qq.rarity === 'legendary'
+        ? 25
+        : qq.rarity === 'rare'
+          ? 15
+          : 10;
+  const starPearlGain =
+    qq.rarity === 'divine'
+      ? 30
+      : qq.rarity === 'legendary'
+        ? 20
+        : qq.rarity === 'rare'
+          ? 10
+          : 0;
+  let nextShopInventory = awardCurrency(state.shopInventory, 'sun_tokens', sunTokenGain);
+  if (starPearlGain > 0) {
+    nextShopInventory = awardCurrency(nextShopInventory, 'star_pearls', starPearlGain);
+  }
+
   const nextState: GameRulesState = {
     ...state,
     score: state.score + qq.points,
@@ -163,6 +228,7 @@ export function collectQQInState(
     revealedIds: nextRevealed,
     equippedSlots: nextEquipped,
     unlockedRiddleIds: nextRiddles,
+    shopInventory: nextShopInventory,
   };
 
   return {
@@ -915,6 +981,9 @@ export function completeOtterSalmonFeastInState(state: GameRulesState): {
   const nextCompleted = state.completedCottageQuests.includes('otter_family')
     ? [...state.completedCottageQuests]
     : [...state.completedCottageQuests, 'otter_family'];
+  let nextShop = awardCurrency(state.shopInventory, 'sun_tokens', 30);
+  nextShop = awardCurrency(nextShop, 'star_pearls', 10);
+  const nextSideQuests = syncLegacyCottageQuestsIntoState(state.sideQuests, nextCompleted, true);
   return {
     state: {
       ...state,
@@ -922,6 +991,8 @@ export function completeOtterSalmonFeastInState(state: GameRulesState): {
       otterFeastCompleted: true,
       paradeWhistleUnlocked: true,
       completedCottageQuests: nextCompleted,
+      shopInventory: nextShop,
+      sideQuests: nextSideQuests,
       score: state.score + 400,
     },
     completed: true,
@@ -997,5 +1068,383 @@ export function applyPenguinIceCreamTreat(
     flavor,
     healed: nextHearts > state.hearts,
     refillStamina: true,
+  };
+}
+
+/**
+ * Accepts Merchant Scorch's Sunfire Dates desert quest at the Oasis Bazaar.
+ */
+export function acceptOasisDatesQuestInState(
+  state: GameRulesState,
+  elapsedSec = 0,
+): GameRulesState {
+  const nextSideQuests = acceptQuest(state.sideQuests, 'oasis_sunfire_dates', elapsedSec);
+  if (nextSideQuests === state.sideQuests) return state;
+  return {
+    ...state,
+    sideQuests: nextSideQuests,
+  };
+}
+
+/**
+ * Collects one of the 3 golden Sunfire Dates hidden in Sunspire Dunes.
+ * Automatically activates and advances the `oasis_sunfire_dates` quest!
+ */
+export function collectSunfireDateInState(
+  state: GameRulesState,
+  dateId: string,
+): {
+  state: GameRulesState;
+  collected: boolean;
+  totalCollected: number;
+  readyToTurnIn: boolean;
+} {
+  if (state.collectedSunfireDateIds.includes(dateId)) {
+    return {
+      state,
+      collected: false,
+      totalCollected: state.collectedSunfireDateIds.length,
+      readyToTurnIn: state.sideQuests.quests.oasis_sunfire_dates?.status === 'ready_to_turn_in',
+    };
+  }
+  const nextDates = [...state.collectedSunfireDateIds, dateId];
+  const nextSideQuests = advanceQuestProgress(
+    state.sideQuests,
+    'oasis_sunfire_dates',
+    'gather_sunfire_dates',
+    1,
+  );
+  const nextShop = awardCurrency(state.shopInventory, 'sun_tokens', 5);
+  return {
+    state: {
+      ...state,
+      collectedSunfireDateIds: nextDates,
+      sideQuests: nextSideQuests,
+      shopInventory: nextShop,
+      score: state.score + 45,
+    },
+    collected: true,
+    totalCollected: nextDates.length,
+    readyToTurnIn: nextSideQuests.quests.oasis_sunfire_dates?.status === 'ready_to_turn_in',
+  };
+}
+
+/**
+ * Turns in the 3 Sunfire Dates to Merchant Scorch: awards +220 Score, +50 Sun Tokens,
+ * +15 Star Pearls, and permanently installs the Sunspire Oasis Lantern Pavilion at Sanctuary!
+ */
+export function completeOasisDatesQuestInState(
+  state: GameRulesState,
+  elapsedSec = 0,
+): {
+  state: GameRulesState;
+  completed: boolean;
+  sunTokensAwarded: number;
+  starPearlsAwarded: number;
+} {
+  const res = completeQuest(state.sideQuests, 'oasis_sunfire_dates', elapsedSec);
+  if (!res.completed) {
+    return { state, completed: false, sunTokensAwarded: 0, starPearlsAwarded: 0 };
+  }
+  const sunTokensAwarded = res.reward?.currency?.kind === 'sun_tokens' ? res.reward.currency.amount : 50;
+  const starPearlsAwarded = 15;
+  let nextShop = awardCurrency(state.shopInventory, 'sun_tokens', sunTokensAwarded);
+  nextShop = awardCurrency(nextShop, 'star_pearls', starPearlsAwarded);
+  return {
+    state: {
+      ...state,
+      sideQuests: res.state,
+      shopInventory: nextShop,
+      oasisLanternInstalled: true,
+      score: state.score + (res.reward?.score ?? 220),
+    },
+    completed: true,
+    sunTokensAwarded,
+    starPearlsAwarded,
+  };
+}
+
+/**
+ * Purchases an item from the shared Shop Catalog (Oasis Bazaar / Frost Scoops) and
+ * immediately auto-equips unlocked Guardian cloaks, hats, or auras so players see it live!
+ */
+export function buyShopItemInState(
+  state: GameRulesState,
+  itemId: string,
+  buyerSlot: GuardianPlayerSlot = 'p1',
+): {
+  state: GameRulesState;
+  purchased: boolean;
+  item?: ShopItemDef;
+  reason?: PurchaseCheckResult['reason'];
+  missingAmount?: number;
+} {
+  const outcome = purchaseShopItem(state.shopInventory, itemId);
+  if (!outcome.purchased || !outcome.item) {
+    return {
+      state,
+      purchased: false,
+      reason: outcome.reason,
+      missingAmount: outcome.missingAmount,
+    };
+  }
+  const baseStyle = buyerSlot === 'p2' ? state.p2GuardianStyle : state.guardianStyle;
+  let nextStyle = baseStyle;
+  if (outcome.item.cosmeticId) {
+    if (outcome.item.category === 'guardian_cloak') {
+      nextStyle = sanitizeGuardianStyle(
+        { ...nextStyle, cloakId: outcome.item.cosmeticId },
+        outcome.state.ownedItemIds,
+        buyerSlot,
+      );
+    } else if (outcome.item.category === 'guardian_hat') {
+      nextStyle = sanitizeGuardianStyle(
+        { ...nextStyle, hatId: outcome.item.cosmeticId },
+        outcome.state.ownedItemIds,
+        buyerSlot,
+      );
+    } else if (outcome.item.category === 'guardian_aura') {
+      nextStyle = sanitizeGuardianStyle(
+        { ...nextStyle, auraId: outcome.item.cosmeticId },
+        outcome.state.ownedItemIds,
+        buyerSlot,
+      );
+    }
+  }
+  return {
+    state: {
+      ...state,
+      shopInventory: outcome.state,
+      guardianStyle: buyerSlot === 'p1' ? nextStyle : state.guardianStyle,
+      p2GuardianStyle: buyerSlot === 'p2' ? nextStyle : state.p2GuardianStyle,
+    },
+    purchased: true,
+    item: outcome.item,
+  };
+}
+
+/**
+ * Equips an unlocked Guardian cloak, hat, or crown aura preset for Player 1 or Player 2.
+ */
+export function equipGuardianCosmeticInState(
+  state: GameRulesState,
+  partial: Partial<GuardianStyleSelection>,
+  slot: GuardianPlayerSlot = 'p1',
+): GameRulesState {
+  const baseStyle = slot === 'p2' ? state.p2GuardianStyle : state.guardianStyle;
+  const nextStyle = sanitizeGuardianStyle(
+    { ...baseStyle, ...partial },
+    state.shopInventory.ownedItemIds,
+    slot,
+  );
+  return {
+    ...state,
+    guardianStyle: slot === 'p1' ? nextStyle : state.guardianStyle,
+    p2GuardianStyle: slot === 'p2' ? nextStyle : state.p2GuardianStyle,
+  };
+}
+
+/**
+ * Equips an owned Sanctuary architectural camp theme (or null for classic meadow).
+ */
+export function equipSanctuaryThemeInState(
+  state: GameRulesState,
+  themeId: string | null,
+): GameRulesState {
+  const nextShop = equipSanctuaryTheme(state.shopInventory, themeId);
+  if (nextShop === state.shopInventory) return state;
+  return {
+    ...state,
+    shopInventory: nextShop,
+  };
+}
+
+/**
+ * Consumes 1 charge of a purchased shop treat or firework pack and applies its gameplay buff.
+ */
+export function useShopTreatInState(
+  state: GameRulesState,
+  itemId: string,
+): {
+  state: GameRulesState;
+  consumed: boolean;
+  effect?: ShopTreatEffect;
+  launchFireworks: number;
+} {
+  const outcome = consumeShopTreat(state.shopInventory, itemId);
+  if (!outcome.consumed || !outcome.effect) {
+    return { state, consumed: false, launchFireworks: 0 };
+  }
+  const nextBuffs: ActiveBuffs = { ...state.activeBuffs };
+  let nextHearts = state.hearts;
+  let launchFireworks = 0;
+
+  switch (outcome.effect.kind) {
+    case 'prismatic_luck':
+      nextBuffs.swiftPawsSec = Math.max(nextBuffs.swiftPawsSec, outcome.effect.durationSec);
+      nextBuffs.trueSightSec = Math.max(nextBuffs.trueSightSec, outcome.effect.durationSec);
+      nextBuffs.harmonyCallSec = Math.max(nextBuffs.harmonyCallSec, outcome.effect.durationSec);
+      nextHearts = Math.min(state.maxHearts, state.hearts + 1);
+      break;
+    case 'swift_paws':
+      nextBuffs.swiftPawsSec = Math.max(nextBuffs.swiftPawsSec, outcome.effect.durationSec);
+      break;
+    case 'gale_leap':
+      nextBuffs.galeLeapSec = Math.max(nextBuffs.galeLeapSec, outcome.effect.durationSec);
+      break;
+    case 'firework_burst':
+      launchFireworks = Math.max(1, Math.round(outcome.effect.potency));
+      break;
+  }
+
+  return {
+    state: {
+      ...state,
+      hearts: nextHearts,
+      shopInventory: outcome.state,
+      activeBuffs: nextBuffs,
+      score: state.score + 35,
+    },
+    consumed: true,
+    effect: outcome.effect,
+    launchFireworks,
+  };
+}
+
+/**
+ * Accepts Chef Pippin's Frostberry Special quest at the Frostglen Penguin Kiosk.
+ */
+export function acceptPippinQuestInState(
+  state: GameRulesState,
+  elapsedSec = 0,
+): GameRulesState {
+  const nextSideQuests = acceptQuest(state.sideQuests, 'pippin_frostberry_scoop', elapsedSec);
+  if (nextSideQuests === state.sideQuests) return state;
+  return {
+    ...state,
+    sideQuests: nextSideQuests,
+  };
+}
+
+/**
+ * Collects one of the 3 glowing Frostberries hidden across Frostglen Snowfields.
+ * Automatically activates and advances the `gather_frostberries` objective (+5 Sun Tokens).
+ */
+export function collectFrostberryInState(
+  state: GameRulesState,
+  berryId: string,
+): {
+  state: GameRulesState;
+  collected: boolean;
+  totalCollected: number;
+  allBerriesGathered: boolean;
+} {
+  if (state.collectedFrostberryIds.includes(berryId)) {
+    return {
+      state,
+      collected: false,
+      totalCollected: state.collectedFrostberryIds.length,
+      allBerriesGathered: state.collectedFrostberryIds.length >= 3,
+    };
+  }
+  const nextBerries = [...state.collectedFrostberryIds, berryId];
+  const nextSideQuests = advanceQuestProgress(
+    state.sideQuests,
+    'pippin_frostberry_scoop',
+    'gather_frostberries',
+    1,
+  );
+  const nextShop = awardCurrency(state.shopInventory, 'sun_tokens', 5);
+  return {
+    state: {
+      ...state,
+      collectedFrostberryIds: nextBerries,
+      sideQuests: nextSideQuests,
+      shopInventory: nextShop,
+      score: state.score + 45,
+    },
+    collected: true,
+    totalCollected: nextBerries.length,
+    allBerriesGathered: nextBerries.length >= 3,
+  };
+}
+
+/**
+ * Chef Pippin whips up the Fresh Frostberry Scoop once all 3 Frostberries are gathered,
+ * placing it in the Keeper's hands to deliver to the Polar Bear QQ!
+ */
+export function craftPolarBearScoopInState(state: GameRulesState): {
+  state: GameRulesState;
+  crafted: boolean;
+} {
+  const q = state.sideQuests.quests.pippin_frostberry_scoop;
+  if (!q || q.status === 'completed' || state.hasPolarBearScoop) {
+    return { state, crafted: false };
+  }
+  if ((q.counts.gather_frostberries ?? 0) < 3 && state.collectedFrostberryIds.length < 3) {
+    return { state, crafted: false };
+  }
+  const ensured =
+    q.status === 'available'
+      ? acceptQuest(state.sideQuests, 'pippin_frostberry_scoop', 0)
+      : state.sideQuests;
+  return {
+    state: {
+      ...state,
+      sideQuests: ensured,
+      hasPolarBearScoop: true,
+    },
+    crafted: true,
+  };
+}
+
+/**
+ * Delivers Chef Pippin's fresh Frostberry Scoop to the Polar Bear QQ (wild in Frostglen
+ * or secured/befriended at Sanctuary), completing the quest, awarding +220 Score,
+ * +45 Sun Tokens, +15 Star Pearls, and permanently installing the Winter Ice-Lantern Fountain!
+ */
+export function deliverPolarBearScoopInState(
+  state: GameRulesState,
+  elapsedSec = 0,
+): {
+  state: GameRulesState;
+  completed: boolean;
+  sunTokensAwarded: number;
+  starPearlsAwarded: number;
+} {
+  const q = state.sideQuests.quests.pippin_frostberry_scoop;
+  if (!q || q.status === 'completed') {
+    return { state, completed: false, sunTokensAwarded: 0, starPearlsAwarded: 0 };
+  }
+  if (!state.hasPolarBearScoop) {
+    return { state, completed: false, sunTokensAwarded: 0, starPearlsAwarded: 0 };
+  }
+  const advanced = advanceQuestProgress(
+    state.sideQuests,
+    'pippin_frostberry_scoop',
+    'deliver_polar_scoop',
+    1,
+  );
+  const res = completeQuest(advanced, 'pippin_frostberry_scoop', elapsedSec);
+  if (!res.completed) {
+    return { state, completed: false, sunTokensAwarded: 0, starPearlsAwarded: 0 };
+  }
+  const sunTokensAwarded =
+    res.reward?.currency?.kind === 'sun_tokens' ? res.reward.currency.amount : 45;
+  const starPearlsAwarded = 15;
+  let nextShop = awardCurrency(state.shopInventory, 'sun_tokens', sunTokensAwarded);
+  nextShop = awardCurrency(nextShop, 'star_pearls', starPearlsAwarded);
+  return {
+    state: {
+      ...state,
+      sideQuests: res.state,
+      shopInventory: nextShop,
+      hasPolarBearScoop: false,
+      iceFountainInstalled: true,
+      score: state.score + (res.reward?.score ?? 220),
+    },
+    completed: true,
+    sunTokensAwarded,
+    starPearlsAwarded,
   };
 }

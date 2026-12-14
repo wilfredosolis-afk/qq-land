@@ -68,9 +68,15 @@ export function getQQDanceMove(qq: Pick<QQCreature, 'rarity' | 'dna'>): QQDanceM
       return { style: 'moonwalk_twirl', label: 'Moonwalk Pirouette', beatSpeed: 1.0 };
     case 'qq_axolotl':
     case 'qq_octopus':
+    case 'qq_snake':
       return {
         style: 'ribbon_twirl',
-        label: qq.dna.archetype === 'qq_octopus' ? 'Tentacle Wave Twirl' : 'Ribbon-Swim Twirl',
+        label:
+          qq.dna.archetype === 'qq_snake'
+            ? 'Desert Coil Charm'
+            : qq.dna.archetype === 'qq_octopus'
+              ? 'Tentacle Wave Twirl'
+              : 'Ribbon-Swim Twirl',
         beatSpeed: 1.0,
       };
     case 'qq_red_panda':

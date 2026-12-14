@@ -1,3 +1,5 @@
+import type { GuardianEmoteId } from './cosmetics';
+import type { TrophyBadgeId } from './trophyAlmanac';
 import type {
   ArtDecoRewardId,
   CottageId,
@@ -82,6 +84,7 @@ const SPECIES_LABELS: Record<Language, Record<QQArchetype, string>> = {
     qq_octopus: 'Octopus',
     qq_koala: 'Koala',
     qq_polar_bear: 'Polar Bear',
+    qq_snake: 'Snake',
   },
   es: {
     fox_sprig: 'Zorro',
@@ -100,6 +103,7 @@ const SPECIES_LABELS: Record<Language, Record<QQArchetype, string>> = {
     qq_octopus: 'Pulpo',
     qq_koala: 'Koala',
     qq_polar_bear: 'Oso Polar',
+    qq_snake: 'Serpiente',
   },
   de: {
     fox_sprig: 'Fuchs',
@@ -118,6 +122,7 @@ const SPECIES_LABELS: Record<Language, Record<QQArchetype, string>> = {
     qq_octopus: 'Oktopus',
     qq_koala: 'Koala',
     qq_polar_bear: 'Eisbär',
+    qq_snake: 'Schlange',
   },
 };
 
@@ -128,6 +133,7 @@ const ZONE_FULL_LABELS: Record<Language, Record<ZoneId, string>> = {
     sunken_ruins: 'Sunken Ruin Steps',
     crystal_creek: 'Crystal Creek & Moonlit Shrine',
     frostglen_hollow: 'Frostglen Snowfields',
+    sunspire_dunes: 'Sunspire Dunes & Oasis',
   },
   es: {
     sanctuary_meadow: 'Pradera del Santuario',
@@ -135,6 +141,7 @@ const ZONE_FULL_LABELS: Record<Language, Record<ZoneId, string>> = {
     sunken_ruins: 'Ruinas Antiguas',
     crystal_creek: 'Arroyo Cristal y Santuario Lunar',
     frostglen_hollow: 'Campos Nevados de Frostglen',
+    sunspire_dunes: 'Dunas Solares y Oasis',
   },
   de: {
     sanctuary_meadow: 'Sonnige Lagerwiese',
@@ -142,6 +149,7 @@ const ZONE_FULL_LABELS: Record<Language, Record<ZoneId, string>> = {
     sunken_ruins: 'Versunkene Ruinenstufen',
     crystal_creek: 'Kristallbach & Mondschrein',
     frostglen_hollow: 'Frostglen-Schneefelder',
+    sunspire_dunes: 'Sonnenspitzen-Dünen & Oase',
   },
 };
 
@@ -152,6 +160,7 @@ const ZONE_SHORT_LABELS: Record<Language, Record<ZoneId, string>> = {
     sunken_ruins: 'Sunken Ruins',
     crystal_creek: 'Crystal Creek',
     frostglen_hollow: 'Frostglen Snow',
+    sunspire_dunes: 'Sunspire Dunes',
   },
   es: {
     sanctuary_meadow: 'Campamento',
@@ -159,6 +168,7 @@ const ZONE_SHORT_LABELS: Record<Language, Record<ZoneId, string>> = {
     sunken_ruins: 'Ruinas Antiguas',
     crystal_creek: 'Arroyo Cristal',
     frostglen_hollow: 'Nieve Frostglen',
+    sunspire_dunes: 'Dunas Solares',
   },
   de: {
     sanctuary_meadow: 'Lagerplatz',
@@ -166,6 +176,7 @@ const ZONE_SHORT_LABELS: Record<Language, Record<ZoneId, string>> = {
     sunken_ruins: 'Ruinenstufen',
     crystal_creek: 'Kristallbach',
     frostglen_hollow: 'Frostglen-Schnee',
+    sunspire_dunes: 'Sonnendünen',
   },
 };
 
@@ -507,6 +518,7 @@ const SPECIAL_ABILITY_OVERRIDES: Record<
   {
     solarBlaze: { name: string; shortRole: string; description: string };
     glacierAegis: { name: string; shortRole: string; description: string };
+    sunCoilGlide: { name: string; shortRole: string; description: string };
   }
 > = {
   en: {
@@ -520,6 +532,11 @@ const SPECIAL_ABILITY_OVERRIDES: Record<
       shortRole: 'Icy shield against traps & Bandit',
       description: 'Makes an icy shield that blocks traps and stops the Bandit from stealing!',
     },
+    sunCoilGlide: {
+      name: 'Sun-Coil Glide',
+      shortRole: 'Fast golden dune sprint',
+      description: 'Glides smoothly over warm sands and fills up all your running energy!',
+    },
   },
   es: {
     solarBlaze: {
@@ -532,6 +549,11 @@ const SPECIAL_ABILITY_OVERRIDES: Record<
       shortRole: 'Escudo de hielo contra trampas y Bandido',
       description: '¡Crea un escudo de hielo que bloquea trampas y detiene al Bandido!',
     },
+    sunCoilGlide: {
+      name: 'Desliz Solar',
+      shortRole: 'Velocidad dorada en las dunas',
+      description: '¡Deslízate súper rápido sobre la arena y llena toda tu energía para correr!',
+    },
   },
   de: {
     solarBlaze: {
@@ -543,6 +565,11 @@ const SPECIAL_ABILITY_OVERRIDES: Record<
       name: 'Gletscher-Schild',
       shortRole: 'Eisschild gegen Fallen & Bandit',
       description: 'Bildet einen Eisschild gegen Fallen und stoppt den QQ-Banditen!',
+    },
+    sunCoilGlide: {
+      name: 'Sonnen-Schlängler',
+      shortRole: 'Flotter goldener Dünensprint',
+      description: 'Sause blitzschnell über die warmen Dünen und fülle deine ganze Laufenergie auf!',
     },
   },
 };
@@ -583,7 +610,7 @@ const DIVINE_PASSIVE_LABELS: Record<
   },
 };
 
-const DANCE_LABELS: Record<Language, Record<PartyDanceStyle | 'octopus' | 'koala' | 'polar_bear', string>> = {
+const DANCE_LABELS: Record<Language, Record<PartyDanceStyle | 'octopus' | 'koala' | 'polar_bear' | 'snake', string>> = {
   en: {
     backflip_spin: 'Backflip Spin',
     puff_bounce: 'Disco Puff-Pop',
@@ -595,6 +622,7 @@ const DANCE_LABELS: Record<Language, Record<PartyDanceStyle | 'octopus' | 'koala
     octopus: 'Tentacle Wave Twirl',
     koala: 'Eucalyptus Tumble Groove',
     polar_bear: 'Arctic Paw Slide',
+    snake: 'Desert Coil Charm',
   },
   es: {
     backflip_spin: 'Giro Mortal',
@@ -607,6 +635,7 @@ const DANCE_LABELS: Record<Language, Record<PartyDanceStyle | 'octopus' | 'koala
     octopus: 'Baile de Tentáculos',
     koala: 'Giro de Eucalipto',
     polar_bear: 'Desliz Polar',
+    snake: 'Baile de la Cobra',
   },
   de: {
     backflip_spin: 'Rückwärts-Salto',
@@ -619,6 +648,7 @@ const DANCE_LABELS: Record<Language, Record<PartyDanceStyle | 'octopus' | 'koala
     octopus: 'Tentakel-Welle',
     koala: 'Eukalyptus-Rolle',
     polar_bear: 'Eisbären-Rutscher',
+    snake: 'Wüstenschlangen-Tanz',
   },
 };
 
@@ -902,6 +932,7 @@ export interface UiStrings {
   waterAmbienceCreditLabel: string;
   winterWindCreditLabel: string;
   banditMusicCreditLabel: string;
+  waterSplashCreditLabel: string;
   resumeExploration: string;
   generateNewSeed: string;
   returnToTitle: string;
@@ -1101,6 +1132,19 @@ export interface UiStrings {
   promptPenguinKiosk: string;
   promptPenguinReadyHint: string;
   promptPenguinWaitHint: (sec: number) => string;
+  promptVisitBazaar: string;
+  promptOasisBazaarSubject: string;
+  promptOasisBazaarHint: string;
+  promptGatherSunfireDate: string;
+  promptSunfireDateSubject: string;
+  promptSunfireDateHint: (collected: number, target: number) => string;
+  promptGatherFrostberry: string;
+  promptFrostberrySubject: string;
+  promptFrostberryHint: (collected: number, target: number) => string;
+  promptDeliverPolarScoop: string;
+  promptDeliverPolarScoopHint: string;
+  promptVisitPippin: string;
+  promptPippinShopHint: string;
   promptRecharging: string;
   promptShrineWaitHint: (sec: number) => string;
   promptStepBack: string;
@@ -1118,6 +1162,67 @@ export interface UiStrings {
   bannerFoundHiding: (name: string) => string;
   bannerPenguinChilling: (sec: number) => string;
   bannerPenguinServed: (flavor: string, healed: boolean) => string;
+  bannerSunfireDateFound: (collected: number, target: number) => string;
+  bannerOasisQuestAccepted: string;
+  bannerOasisQuestCompleted: (tokens: number, pearls: number) => string;
+  bannerShopBought: (name: string, vendor?: 'oasis_bazaar' | 'pippin_frost_scoops') => string;
+  bannerShopNotEnough: (missing: number, currencyLabel: string) => string;
+  bannerShopEquipped: (name: string) => string;
+  bannerShopTreatUsed: (name: string) => string;
+  bannerShopFireworks: string;
+  sunTokensLabel: string;
+  starPearlsLabel: string;
+  oasisShopTitle: string;
+  oasisShopSubtitle: string;
+  oasisQuestTitle: string;
+  oasisQuestSummary: string;
+  oasisQuestAcceptBtn: string;
+  oasisQuestTurnInBtn: string;
+  oasisQuestProgress: (collected: number, target: number) => string;
+  oasisQuestDoneBadge: string;
+  oasisQuestRewardLine: string;
+  shopBuyBtn: string;
+  shopOwnedLabel: string;
+  shopEquippedLabel: string;
+  shopEquipBtn: string;
+  shopClassicThemeBtn: string;
+  shopUseBtn: (charges: number) => string;
+  shopNeedMore: (missing: number) => string;
+  shopSectionWares: string;
+  shopCloseBtn: string;
+  pippinShopTitle: string;
+  pippinShopSubtitle: string;
+  pippinQuestTitle: string;
+  pippinQuestSummary: string;
+  pippinQuestAcceptBtn: string;
+  pippinQuestCraftBtn: string;
+  pippinQuestDeliverHint: string;
+  pippinQuestDeliverNowBtn: string;
+  pippinQuestProgress: (collected: number, target: number) => string;
+  pippinQuestDoneBadge: string;
+  pippinQuestRewardLine: string;
+  pippinFreeTreatBtn: string;
+  pippinFreeTreatWait: (sec: number) => string;
+  pippinSectionWares: string;
+  pippinCloseBtn: string;
+  bannerFrostberryFound: (collected: number, target: number) => string;
+  bannerPippinQuestAccepted: string;
+  bannerPippinScoopCrafted: string;
+  bannerPippinQuestCompleted: (tokens: number, pearls: number) => string;
+  emotesLabel: string;
+  emoteWave: string;
+  emoteCheer: string;
+  emoteDance: string;
+  wardrobeLabel: string;
+  wardrobeTitle: string;
+  wardrobeSubtitle: (playerShort: string) => string;
+  wardrobeCloaks: string;
+  wardrobeHats: string;
+  wardrobeAuras: string;
+  wardrobeLockedOasis: string;
+  wardrobeLockedPippin: string;
+  wardrobeCloseBtn: string;
+  bannerPartnerEmote: (playerShort: string, emoteLabel: string) => string;
   bannerShrineWait: (name: string, sec: number) => string;
   bannerAegisAbsorbed: string;
   bannerEncoreDance: (total: number) => string;
@@ -1202,13 +1307,37 @@ export interface UiStrings {
   bannerP2PickedFlower: (flowerName: string) => string;
   bannerP2ParadeCalled: (n: number) => string;
   bannerP2ParadeHome: string;
+  // Lifetime Trophy Almanac & Seed History
+  trophiesTab: (earned: number, total: number) => string;
+  trophiesModalTitle: string;
+  trophiesModalSubtitle: string;
+  trophyOpenTitleBtn: string;
+  trophySpeciesLabel: string;
+  trophyFinishesLabel: string;
+  trophyVictoriesLabel: string;
+  trophyBestTimeLabel: string;
+  trophyBestScoreLabel: string;
+  trophyFinishesHeading: string;
+  trophyFinishFound: string;
+  trophyFinishHidden: string;
+  trophyBadgesHeading: string;
+  trophyBadgeEarned: string;
+  trophyBadgeLocked: string;
+  trophySeedsHeading: string;
+  trophyNoSeedsYet: string;
+  trophySeedActiveBadge: string;
+  trophySeedDoneBadge: string;
+  trophyPlaySeedBtn: string;
+  trophyStarSeedLabel: string;
+  trophyUnstarSeedLabel: string;
+  trophySeedBestMeta: (collected: number, total: number, score: number) => string;
 }
 
 const UI_STRINGS: Record<Language, UiStrings> = {
   en: {
     languageLabel: 'Language',
     titleTagline:
-      'Find 16 unique QQs—including the Polar Bear, Octopus, Koala, Hero Otter, Axolotl, and Red Panda! Keep your Campfire lit, visit snowy Frostglen, and throw a Grand Sanctuary Party.',
+      'Find 17 unique QQs—from the Polar Bear and Sunspire Snake to the Octopus, Koala, Hero Otter, and Red Panda! Keep your Campfire lit, explore snow & dunes, and throw a Grand Sanctuary Party.',
     enterGame: 'Enter QQ Land',
     resumeSavedRun: 'Continue Saved Game',
     newAdventure: 'Start New Game',
@@ -1252,6 +1381,7 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     waterAmbienceCreditLabel: 'Water Ambience',
     winterWindCreditLabel: 'Winter Winds',
     banditMusicCreditLabel: 'Bandit Chase Music',
+    waterSplashCreditLabel: 'Water Splash',
     resumeExploration: 'Keep Playing',
     generateNewSeed: 'Start a New World',
     returnToTitle: 'Back to Title',
@@ -1442,6 +1572,19 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     promptPenguinKiosk: "Chef Pippin's Ice Cream Stand",
     promptPenguinReadyHint: 'Free treat! +1 Heart · Full Energy · 12s Speed & Shield',
     promptPenguinWaitHint: (sec) => `Fresh scoop ready in ${sec}s!`,
+    promptVisitBazaar: 'Browse Bazaar',
+    promptOasisBazaarSubject: "Merchant Scorch's Oasis Bazaar",
+    promptOasisBazaarHint: 'Trade Sun Tokens & Star Pearls · Desert Quest',
+    promptGatherSunfireDate: 'Pick Golden Date',
+    promptSunfireDateSubject: 'Sunfire Date Cluster',
+    promptSunfireDateHint: (collected, target) => `Desert Quest (${collected}/${target}) · +5 Sun Tokens`,
+    promptGatherFrostberry: 'Pick Frostberry',
+    promptFrostberrySubject: 'Glowing Frostberry Bush',
+    promptFrostberryHint: (collected, target) => `Winter Quest (${collected}/${target}) · +5 Sun Tokens`,
+    promptDeliverPolarScoop: 'Give Frostberry Scoop',
+    promptDeliverPolarScoopHint: 'Complete Chef Pippin’s Winter Quest · Unlock Ice Fountain!',
+    promptVisitPippin: 'Visit Frost Scoops',
+    promptPippinShopHint: 'Free Treat · Winter Shop · Frostberry Quest',
     promptRecharging: 'Recharging',
     promptShrineWaitHint: (sec) => `Ready again in ${sec}s`,
     promptStepBack: 'Step Back from',
@@ -1459,6 +1602,78 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     bannerPenguinChilling: (sec) => `Chef Pippin is mixing a fresh batch (${sec}s left)!`,
     bannerPenguinServed: (flavor, healed) =>
       `Chef Pippin gave you a ${flavor}! ${healed ? '+1 Heart · ' : ''}Full Energy · 12s Speed & Shield!`,
+    bannerSunfireDateFound: (collected, target) =>
+      collected >= target
+        ? `Picked all ${target} Sunfire Dates! Bring them to Merchant Scorch at the Oasis Bazaar!`
+        : `Picked a Sunfire Date (${collected}/${target})! +5 Sun Tokens`,
+    bannerOasisQuestAccepted: 'Desert Quest started! Find 3 golden Sunfire Dates in Sunspire Dunes!',
+    bannerOasisQuestCompleted: (tokens, pearls) =>
+      `Merchant Scorch cheered! +${tokens} Sun Tokens · +${pearls} Star Pearls · Oasis Lanterns installed at Camp!`,
+    bannerShopBought: (name, vendor) =>
+      vendor === 'pippin_frost_scoops'
+        ? `Bought ${name} from Chef Pippin!`
+        : `Bought ${name} from Merchant Scorch!`,
+    bannerShopNotEnough: (missing, currencyLabel) => `Need ${missing} more ${currencyLabel}!`,
+    bannerShopEquipped: (name) => `Equipped ${name}!`,
+    bannerShopTreatUsed: (name) => `Used ${name}! Golden boost active!`,
+    bannerShopFireworks: 'Oasis Festival Fireworks launched into the desert sky!',
+    sunTokensLabel: 'Sun Tokens',
+    starPearlsLabel: 'Star Pearls',
+    oasisShopTitle: "Merchant Scorch's Oasis Bazaar",
+    oasisShopSubtitle: 'Friendly Scorpion Trader · Sunspire Dunes',
+    oasisQuestTitle: 'Sunfire Dates for the Bazaar',
+    oasisQuestSummary: 'Find 3 golden Sunfire Dates glowing in Sunspire Dunes and bring them to Scorch!',
+    oasisQuestAcceptBtn: 'Accept Desert Quest',
+    oasisQuestTurnInBtn: 'Deliver 3 Dates & Claim!',
+    oasisQuestProgress: (collected, target) => `${collected} / ${target} Sunfire Dates Found`,
+    oasisQuestDoneBadge: 'Oasis Lanterns Installed at Camp!',
+    oasisQuestRewardLine: 'Reward: +50 Sun Tokens · +15 Star Pearls · Sanctuary Oasis Lanterns',
+    shopBuyBtn: 'Buy',
+    shopOwnedLabel: 'Owned',
+    shopEquippedLabel: 'Equipped',
+    shopEquipBtn: 'Equip',
+    shopClassicThemeBtn: 'Classic Camp',
+    shopUseBtn: (charges) => `Use (${charges})`,
+    shopNeedMore: (missing) => `Need ${missing} more`,
+    shopSectionWares: 'Desert Cloaks, Hats & Treats',
+    shopCloseBtn: 'Back to Dunes',
+    pippinShopTitle: "Chef Pippin's Frost Scoops",
+    pippinShopSubtitle: 'Friendly Penguin Chef · Frostglen Snowfields',
+    pippinQuestTitle: "Chef Pippin's Frostberry Special",
+    pippinQuestSummary: 'Pick 3 glowing Frostberries in Frostglen, whip up a fresh scoop, and bring it to the Polar Bear!',
+    pippinQuestAcceptBtn: 'Accept Winter Quest',
+    pippinQuestCraftBtn: 'Whip Up Polar Bear Scoop!',
+    pippinQuestDeliverHint: 'Scoop ready! Bring it to the Polar Bear QQ!',
+    pippinQuestDeliverNowBtn: 'Give Scoop to Polar Bear!',
+    pippinQuestProgress: (collected, target) => `${collected} / ${target} Frostberries Found`,
+    pippinQuestDoneBadge: 'Winter Ice Fountain Installed at Camp!',
+    pippinQuestRewardLine: 'Reward: +45 Sun Tokens · +15 Star Pearls · Winter Ice-Lantern Fountain',
+    pippinFreeTreatBtn: 'Free Refreshing Scoop (+1 Heart · Speed & Shield)',
+    pippinFreeTreatWait: (sec) => `Fresh free batch ready in ${sec}s`,
+    pippinSectionWares: 'Winter Coats, Hats & Magic Scoops',
+    pippinCloseBtn: 'Back to Snowfields',
+    bannerFrostberryFound: (collected, target) =>
+      collected >= target
+        ? `Picked all ${target} Frostberries! Visit Chef Pippin to whip up a Polar Bear scoop!`
+        : `Picked a glowing Frostberry (${collected}/${target})! +5 Sun Tokens`,
+    bannerPippinQuestAccepted: 'Winter Quest started! Find 3 glowing Frostberries in Frostglen!',
+    bannerPippinScoopCrafted: 'Chef Pippin whipped up a Frostberry Scoop! Bring it to the Polar Bear QQ!',
+    bannerPippinQuestCompleted: (tokens, pearls) =>
+      `The Polar Bear loved the scoop! +${tokens} Sun Tokens · +${pearls} Star Pearls · Ice Fountain installed at Camp!`,
+    emotesLabel: 'Emotes',
+    emoteWave: 'Wave',
+    emoteCheer: 'Cheer',
+    emoteDance: 'Dance',
+    wardrobeLabel: 'Style',
+    wardrobeTitle: 'Guardian Wardrobe',
+    wardrobeSubtitle: (playerShort) => `Customize ${playerShort} Cloaks, Hats & Crown Glow`,
+    wardrobeCloaks: 'Cloaks',
+    wardrobeHats: 'Hats & Crowns',
+    wardrobeAuras: 'Crown Glow',
+    wardrobeLockedOasis: 'Unlock at Oasis Bazaar',
+    wardrobeLockedPippin: 'Unlock at Chef Pippin',
+    wardrobeCloseBtn: 'Done',
+    bannerPartnerEmote: (playerShort, emoteLabel) => `${playerShort} did a happy ${emoteLabel}!`,
     bannerShrineWait: (name, sec) => `${name} is recharging (${sec}s left).`,
     bannerAegisAbsorbed: 'Your magic shield blocked the trap!',
     bannerEncoreDance: (total) => `ENCORE DANCE! All ${total} QQs are dancing together!`,
@@ -1578,12 +1793,36 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     bannerP2PickedFlower: (flower) => `Player 2 picked ${flower}!`,
     bannerP2ParadeCalled: (n) => `Player 2 blew the Whistle! ${n} QQ${n > 1 ? 's are' : ' is'} marching along!`,
     bannerP2ParadeHome: 'Player 2 sent the parade QQs happily back to Camp!',
+    trophiesTab: (earned, total) => `Trophies (${earned}/${total})`,
+    trophiesModalTitle: 'Lifetime Trophy Almanac',
+    trophiesModalSubtitle: 'Saved across every world seed — track rare shiny finishes, badges, and favorite valleys.',
+    trophyOpenTitleBtn: 'Trophies & Seeds',
+    trophySpeciesLabel: 'Species',
+    trophyFinishesLabel: 'Shiny Finishes',
+    trophyVictoriesLabel: 'Victories',
+    trophyBestTimeLabel: 'Best Time',
+    trophyBestScoreLabel: 'Best Score',
+    trophyFinishesHeading: 'Divine Shiny Finishes',
+    trophyFinishFound: 'Found',
+    trophyFinishHidden: 'Undiscovered',
+    trophyBadgesHeading: 'Collector Badges',
+    trophyBadgeEarned: 'Earned',
+    trophyBadgeLocked: 'Locked',
+    trophySeedsHeading: 'World Seed History & Favorites',
+    trophyNoSeedsYet: 'Start exploring to record your valley seeds and star your favorites!',
+    trophySeedActiveBadge: 'Current',
+    trophySeedDoneBadge: 'Cleared',
+    trophyPlaySeedBtn: 'Play Seed',
+    trophyStarSeedLabel: 'Star favorite seed',
+    trophyUnstarSeedLabel: 'Remove favorite star',
+    trophySeedBestMeta: (collected, total, score) =>
+      `Best ${collected}/${total} QQs · ${score.toLocaleString()} pts`,
   },
 
   es: {
     languageLabel: 'Idioma',
     titleTagline:
-      '¡Encuentra 16 QQs únicos — incluyendo el Oso Polar, Pulpo, Koala, Nutria Héroe, Ajolote y Panda Rojo! Mantén encendida tu Fogata, visita la nieve de Frostglen y celebra una Gran Fiesta.',
+      '¡Encuentra 17 QQs únicos — desde el Oso Polar y la Serpiente del Oasis hasta el Pulpo, Koala, Nutria Héroe y Panda Rojo! Cuida tu Fogata, explora nieve y dunas, y celebra una Gran Fiesta.',
     enterGame: 'Entrar a QQ Land',
     resumeSavedRun: 'Continuar Partida',
     newAdventure: 'Nueva Partida',
@@ -1627,6 +1866,7 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     waterAmbienceCreditLabel: 'Sonido del Agua',
     winterWindCreditLabel: 'Viento Invernal',
     banditMusicCreditLabel: 'Música del Bandido',
+    waterSplashCreditLabel: 'Chapoteo en Agua',
     resumeExploration: 'Seguir Jugando',
     generateNewSeed: 'Crear Nuevo Mundo',
     returnToTitle: 'Volver al Inicio',
@@ -1817,6 +2057,19 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     promptPenguinKiosk: 'Heladería del Chef Pippin',
     promptPenguinReadyHint: '¡Gratis! +1 Corazón · Energía al 100% · 12s Velocidad y Escudo',
     promptPenguinWaitHint: (sec) => `¡Nuevo helado listo en ${sec}s!`,
+    promptVisitBazaar: 'Entrar al Bazar',
+    promptOasisBazaarSubject: 'Bazar del Oasis de Scorch',
+    promptOasisBazaarHint: 'Usa Monedas Solares y Perlas · Misión del Desierto',
+    promptGatherSunfireDate: 'Recoger Dátil Solar',
+    promptSunfireDateSubject: 'Racimo de Dátiles Solares',
+    promptSunfireDateHint: (collected, target) => `Misión del Desierto (${collected}/${target}) · +5 Monedas Solares`,
+    promptGatherFrostberry: 'Recoger Baya Helada',
+    promptFrostberrySubject: 'Arbusto de Bayas Heladas',
+    promptFrostberryHint: (collected, target) => `Misión de Invierno (${collected}/${target}) · +5 Monedas Solares`,
+    promptDeliverPolarScoop: 'Dar Helado de Baya',
+    promptDeliverPolarScoopHint: '¡Completa la misión de Chef Pippin · Fuente de Hielo!',
+    promptVisitPippin: 'Entrar a la Heladería',
+    promptPippinShopHint: 'Helado Gratis · Tienda de Invierno · Misión',
     promptRecharging: 'Recargando',
     promptShrineWaitHint: (sec) => `Listo de nuevo en ${sec}s`,
     promptStepBack: 'Salir de',
@@ -1834,6 +2087,78 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     bannerPenguinChilling: (sec) => `¡Chef Pippin está haciendo más helado (faltan ${sec}s)!`,
     bannerPenguinServed: (flavor, healed) =>
       `¡Chef Pippin te dio un ${flavor}! ${healed ? '+1 Corazón · ' : ''}Energía al 100% · 12s Velocidad y Escudo`,
+    bannerSunfireDateFound: (collected, target) =>
+      collected >= target
+        ? `¡Encontraste los ${target} Dátiles Solares! ¡Llévaselos a Scorch en el Bazar del Oasis!`
+        : `¡Recogiste un Dátil Solar (${collected}/${target})! +5 Monedas Solares`,
+    bannerOasisQuestAccepted: '¡Misión del Desierto activa! ¡Busca 3 Dátiles Solares en las Dunas!',
+    bannerOasisQuestCompleted: (tokens, pearls) =>
+      `¡Scorch está feliz! +${tokens} Monedas Solares · +${pearls} Perlas · ¡Faroles del Oasis puestos en tu Campamento!`,
+    bannerShopBought: (name, vendor) =>
+      vendor === 'pippin_frost_scoops'
+        ? `¡Compraste ${name} en la Heladería de Pippin!`
+        : `¡Compraste ${name} en el Bazar de Scorch!`,
+    bannerShopNotEnough: (missing, currencyLabel) => `¡Te faltan ${missing} ${currencyLabel}!`,
+    bannerShopEquipped: (name) => `¡Te pusiste ${name}!`,
+    bannerShopTreatUsed: (name) => `¡Usaste ${name}! ¡Impulso dorado activo!`,
+    bannerShopFireworks: '¡Fuegos artificiales dorados del Oasis lanzados al cielo!',
+    sunTokensLabel: 'Monedas Solares',
+    starPearlsLabel: 'Perlas Estelares',
+    oasisShopTitle: 'Bazar del Oasis de Scorch',
+    oasisShopSubtitle: 'Escorpión Mercader · Dunas Solares',
+    oasisQuestTitle: 'Dátiles Solares para el Bazar',
+    oasisQuestSummary: '¡Encuentra 3 Dátiles Solares brillantes en las Dunas Solares y tráeselos a Scorch!',
+    oasisQuestAcceptBtn: 'Aceptar Misión',
+    oasisQuestTurnInBtn: '¡Entregar 3 Dátiles y Cobrar!',
+    oasisQuestProgress: (collected, target) => `${collected} / ${target} Dátiles Solares`,
+    oasisQuestDoneBadge: '¡Faroles del Oasis en tu Campamento!',
+    oasisQuestRewardLine: 'Premio: +50 Monedas Solares · +15 Perlas · Faroles del Oasis',
+    shopBuyBtn: 'Comprar',
+    shopOwnedLabel: 'Tuyo',
+    shopEquippedLabel: 'Puesto',
+    shopEquipBtn: 'Usar',
+    shopClassicThemeBtn: 'Estilo Clásico',
+    shopUseBtn: (charges) => `Activar (${charges})`,
+    shopNeedMore: (missing) => `Faltan ${missing}`,
+    shopSectionWares: 'Capas, Sombreros y Dulces',
+    shopCloseBtn: 'Volver a las Dunas',
+    pippinShopTitle: 'Heladería Frost Scoops de Pippin',
+    pippinShopSubtitle: 'Pingüino Chef · Campos Nevados de Frostglen',
+    pippinQuestTitle: 'Especial de Bayas de Chef Pippin',
+    pippinQuestSummary: '¡Recoge 3 Bayas Heladas en Frostglen, prepara un helado fresco y llévaselo al Oso Polar!',
+    pippinQuestAcceptBtn: 'Aceptar Misión de Invierno',
+    pippinQuestCraftBtn: '¡Preparar Helado del Oso Polar!',
+    pippinQuestDeliverHint: '¡Helado listo! ¡Llévaselo al QQ Oso Polar!',
+    pippinQuestDeliverNowBtn: '¡Dar Helado al Oso Polar!',
+    pippinQuestProgress: (collected, target) => `${collected} / ${target} Bayas Heladas`,
+    pippinQuestDoneBadge: '¡Fuente de Hielo puesta en tu Campamento!',
+    pippinQuestRewardLine: 'Premio: +45 Monedas Solares · +15 Perlas · Fuente de Hielo',
+    pippinFreeTreatBtn: 'Helado Gratis (+1 Corazón · Velocidad y Escudo)',
+    pippinFreeTreatWait: (sec) => `Nuevo helado gratis en ${sec}s`,
+    pippinSectionWares: 'Abrigos, Gorros y Helados Mágicos',
+    pippinCloseBtn: 'Volver a la Nieve',
+    bannerFrostberryFound: (collected, target) =>
+      collected >= target
+        ? `¡Tienes las ${target} Bayas Heladas! ¡Visita a Chef Pippin para hacer el helado!`
+        : `¡Recogiste una Baya Helada (${collected}/${target})! +5 Monedas Solares`,
+    bannerPippinQuestAccepted: '¡Misión de Invierno activa! ¡Busca 3 Bayas Heladas en Frostglen!',
+    bannerPippinScoopCrafted: '¡Chef Pippin preparó el Helado de Bayas! ¡Llévaselo al Oso Polar!',
+    bannerPippinQuestCompleted: (tokens, pearls) =>
+      `¡Al Oso Polar le encantó! +${tokens} Monedas Solares · +${pearls} Perlas · ¡Fuente de Hielo en tu Campamento!`,
+    emotesLabel: 'Gestos',
+    emoteWave: 'Saludar',
+    emoteCheer: 'Celebrar',
+    emoteDance: 'Bailar',
+    wardrobeLabel: 'Estilo',
+    wardrobeTitle: 'Vestuario del Guardián',
+    wardrobeSubtitle: (playerShort) => `Personaliza capas, gorros y brillo de ${playerShort}`,
+    wardrobeCloaks: 'Capas',
+    wardrobeHats: 'Gorros y Coronas',
+    wardrobeAuras: 'Brillo de Corona',
+    wardrobeLockedOasis: 'En el Bazar del Oasis',
+    wardrobeLockedPippin: 'En Heladería de Pippin',
+    wardrobeCloseBtn: 'Listo',
+    bannerPartnerEmote: (playerShort, emoteLabel) => `¡${playerShort} empezó a ${emoteLabel}!`,
     bannerShrineWait: (name, sec) => `${name} se está recargando (faltan ${sec}s).`,
     bannerAegisAbsorbed: '¡Tu escudo mágico bloqueó la trampa!',
     bannerEncoreDance: (total) => `¡OTRO BAILE! ¡Los ${total} QQs bailan juntos!`,
@@ -1953,12 +2278,36 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     bannerP2PickedFlower: (flower) => `¡El Jugador 2 recogió ${flower}!`,
     bannerP2ParadeCalled: (n) => `¡El Jugador 2 tocó el Silbato! ¡${n} QQ${n > 1 ? 's marchan' : ' marcha'} en desfile!`,
     bannerP2ParadeHome: '¡El Jugador 2 mandó los QQs del desfile de vuelta a la Fogata!',
+    trophiesTab: (earned, total) => `Trofeos (${earned}/${total})`,
+    trophiesModalTitle: 'Álbum de Trofeos',
+    trophiesModalSubtitle: 'Se guarda en todos tus mundos — colecciona brillos divinos, medallas y semillas favoritas.',
+    trophyOpenTitleBtn: 'Trofeos y Mundos',
+    trophySpeciesLabel: 'Especies',
+    trophyFinishesLabel: 'Brillos Divinos',
+    trophyVictoriesLabel: 'Victorias',
+    trophyBestTimeLabel: 'Mejor Tiempo',
+    trophyBestScoreLabel: 'Récord',
+    trophyFinishesHeading: 'Brillos Divinos Brillantes',
+    trophyFinishFound: 'Encontrado',
+    trophyFinishHidden: 'Sin descubrir',
+    trophyBadgesHeading: 'Medallas de Coleccionista',
+    trophyBadgeEarned: 'Ganada',
+    trophyBadgeLocked: 'Bloqueada',
+    trophySeedsHeading: 'Historial de Mundos y Favoritos',
+    trophyNoSeedsYet: '¡Empieza a explorar para guardar tus mundos y marcar tus favoritos con estrella!',
+    trophySeedActiveBadge: 'Actual',
+    trophySeedDoneBadge: 'Completado',
+    trophyPlaySeedBtn: 'Jugar Mundo',
+    trophyStarSeedLabel: 'Marcar mundo favorito',
+    trophyUnstarSeedLabel: 'Quitar de favoritos',
+    trophySeedBestMeta: (collected, total, score) =>
+      `Mejor ${collected}/${total} QQs · ${score.toLocaleString()} pts`,
   },
 
   de: {
     languageLabel: 'Sprache',
     titleTagline:
-      'Finde 16 einzigartige QQs — darunter Eisbär, Oktopus, Koala, Helden-Otter, Axolotl und Roter Panda! Halte dein Lagerfeuer an, besuche das verschneite Frostglen und feiere ein Großes Fest.',
+      'Finde 17 einzigartige QQs — vom Eisbären und der Oasen-Schlange bis zu Oktopus, Koala, Helden-Otter und Rotem Panda! Halte dein Feuer an, entdecke Schnee & Dünen und feiere ein Großes Fest.',
     enterGame: 'QQ Land starten',
     resumeSavedRun: 'Spiel fortsetzen',
     newAdventure: 'Neues Spiel',
@@ -2002,6 +2351,7 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     waterAmbienceCreditLabel: 'Wasserklang',
     winterWindCreditLabel: 'Winterwind',
     banditMusicCreditLabel: 'Banditen-Musik',
+    waterSplashCreditLabel: 'Wasserplatscher',
     resumeExploration: 'Weiterspielen',
     generateNewSeed: 'Neue Welt starten',
     returnToTitle: 'Zum Hauptmenü',
@@ -2192,6 +2542,19 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     promptPenguinKiosk: 'Chef Pippins Eisstand',
     promptPenguinReadyHint: 'Gratis! +1 Herz · Volle Energie · 12s Tempo & Schild',
     promptPenguinWaitHint: (sec) => `Neue Kugel fertig in ${sec}s!`,
+    promptVisitBazaar: 'Basar besuchen',
+    promptOasisBazaarSubject: 'Händler Scorchs Oasen-Basar',
+    promptOasisBazaarHint: 'Tausche Sonnenmünzen & Sternperlen · Wüsten-Quest',
+    promptGatherSunfireDate: 'Golddattel pflücken',
+    promptSunfireDateSubject: 'Sonnenfeuer-Datteln',
+    promptSunfireDateHint: (collected, target) => `Wüsten-Quest (${collected}/${target}) · +5 Sonnenmünzen`,
+    promptGatherFrostberry: 'Frostbeere pflücken',
+    promptFrostberrySubject: 'Leuchtender Frostbeeren-Busch',
+    promptFrostberryHint: (collected, target) => `Winter-Quest (${collected}/${target}) · +5 Sonnenmünzen`,
+    promptDeliverPolarScoop: 'Eiskugel geben',
+    promptDeliverPolarScoopHint: 'Chef Pippins Winter-Quest abschließen · Eisbrunnen!',
+    promptVisitPippin: 'Eisstand besuchen',
+    promptPippinShopHint: 'Gratis-Eis · Winter-Shop · Frostbeeren-Quest',
     promptRecharging: 'Lädt auf',
     promptShrineWaitHint: (sec) => `Wieder bereit in ${sec}s`,
     promptStepBack: 'Zurücktreten von',
@@ -2209,6 +2572,78 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     bannerPenguinChilling: (sec) => `Chef Pippin rührt frisches Eis an (noch ${sec}s)!`,
     bannerPenguinServed: (flavor, healed) =>
       `Chef Pippin gab dir ein ${flavor}! ${healed ? '+1 Herz · ' : ''}Volle Energie · 12s Tempo & Schild!`,
+    bannerSunfireDateFound: (collected, target) =>
+      collected >= target
+        ? `Alle ${target} Sonnenfeuer-Datteln gefunden! Bring sie zu Händler Scorch am Oasen-Basar!`
+        : `Sonnenfeuer-Dattel gepflückt (${collected}/${target})! +5 Sonnenmünzen`,
+    bannerOasisQuestAccepted: 'Wüsten-Quest gestartet! Finde 3 goldene Sonnenfeuer-Datteln in den Dünen!',
+    bannerOasisQuestCompleted: (tokens, pearls) =>
+      `Händler Scorch jubelt! +${tokens} Sonnenmünzen · +${pearls} Sternperlen · Oasen-Laternen im Lager aufgestellt!`,
+    bannerShopBought: (name, vendor) =>
+      vendor === 'pippin_frost_scoops'
+        ? `${name} bei Chef Pippin gekauft!`
+        : `${name} bei Händler Scorch gekauft!`,
+    bannerShopNotEnough: (missing, currencyLabel) => `Noch ${missing} ${currencyLabel} nötig!`,
+    bannerShopEquipped: (name) => `${name} angelegt!`,
+    bannerShopTreatUsed: (name) => `${name} benutzt! Goldener Schub aktiv!`,
+    bannerShopFireworks: 'Oasen-Feuerwerk in den Wüstenhimmel gezündet!',
+    sunTokensLabel: 'Sonnenmünzen',
+    starPearlsLabel: 'Sternperlen',
+    oasisShopTitle: 'Händler Scorchs Oasen-Basar',
+    oasisShopSubtitle: 'Freundlicher Skorpion-Händler · Sonnendünen',
+    oasisQuestTitle: 'Sonnenfeuer-Datteln für den Basar',
+    oasisQuestSummary: 'Finde 3 goldene Sonnenfeuer-Datteln in den Sonnenspitzen-Dünen und bring sie Scorch!',
+    oasisQuestAcceptBtn: 'Wüsten-Quest annehmen',
+    oasisQuestTurnInBtn: '3 Datteln abgeben & Belohnung!',
+    oasisQuestProgress: (collected, target) => `${collected} / ${target} Sonnenfeuer-Datteln`,
+    oasisQuestDoneBadge: 'Oasen-Laternen stehen im Lager!',
+    oasisQuestRewardLine: 'Belohnung: +50 Sonnenmünzen · +15 Sternperlen · Oasen-Laternen',
+    shopBuyBtn: 'Kaufen',
+    shopOwnedLabel: 'Im Besitz',
+    shopEquippedLabel: 'Angelegt',
+    shopEquipBtn: 'Anlegen',
+    shopClassicThemeBtn: 'Klassik-Lager',
+    shopUseBtn: (charges) => `Nutzen (${charges})`,
+    shopNeedMore: (missing) => `Noch ${missing} nötig`,
+    shopSectionWares: 'Wüsten-Umhänge, Hüte & Leckereien',
+    shopCloseBtn: 'Zurück in die Dünen',
+    pippinShopTitle: 'Chef Pippins Frost-Eisstand',
+    pippinShopSubtitle: 'Freundlicher Pinguin-Koch · Frostglen',
+    pippinQuestTitle: 'Chef Pippins Frostbeeren-Spezial',
+    pippinQuestSummary: 'Pflücke 3 leuchtende Frostbeeren in Frostglen, zaubere eine Kugel Eis und bring sie dem Eisbären!',
+    pippinQuestAcceptBtn: 'Winter-Quest annehmen',
+    pippinQuestCraftBtn: 'Eisbären-Kugel zubereiten!',
+    pippinQuestDeliverHint: 'Eis bereit! Bring es zum Eisbär-QQ!',
+    pippinQuestDeliverNowBtn: 'Eis an Eisbären geben!',
+    pippinQuestProgress: (collected, target) => `${collected} / ${target} Frostbeeren`,
+    pippinQuestDoneBadge: 'Winter-Eisbrunnen steht im Lager!',
+    pippinQuestRewardLine: 'Belohnung: +45 Sonnenmünzen · +15 Sternperlen · Winter-Eisbrunnen',
+    pippinFreeTreatBtn: 'Gratis-Erfrischungseis (+1 Herz · Tempo & Schild)',
+    pippinFreeTreatWait: (sec) => `Nächstes Gratis-Eis in ${sec}s`,
+    pippinSectionWares: 'Wintermäntel, Mützen & Zauber-Eis',
+    pippinCloseBtn: 'Zurück in den Schnee',
+    bannerFrostberryFound: (collected, target) =>
+      collected >= target
+        ? `Alle ${target} Frostbeeren gefunden! Besuche Chef Pippin für das Eisbären-Eis!`
+        : `Leuchtende Frostbeere gepflückt (${collected}/${target})! +5 Sonnenmünzen`,
+    bannerPippinQuestAccepted: 'Winter-Quest gestartet! Finde 3 Frostbeeren in Frostglen!',
+    bannerPippinScoopCrafted: 'Chef Pippin hat das Frostbeeren-Eis fertig! Bring es dem Eisbär-QQ!',
+    bannerPippinQuestCompleted: (tokens, pearls) =>
+      `Der Eisbär jubelt! +${tokens} Sonnenmünzen · +${pearls} Sternperlen · Eisbrunnen im Lager aufgestellt!`,
+    emotesLabel: 'Emotes',
+    emoteWave: 'Winken',
+    emoteCheer: 'Jubeln',
+    emoteDance: 'Tanzen',
+    wardrobeLabel: 'Stil',
+    wardrobeTitle: 'Wächter-Garderobe',
+    wardrobeSubtitle: (playerShort) => `Wähle Umhänge, Hüte & Kronenglanz für ${playerShort}`,
+    wardrobeCloaks: 'Umhänge',
+    wardrobeHats: 'Hüte & Kronen',
+    wardrobeAuras: 'Kronenglanz',
+    wardrobeLockedOasis: 'Im Oasen-Basar erhältlich',
+    wardrobeLockedPippin: 'Bei Chef Pippin erhältlich',
+    wardrobeCloseBtn: 'Fertig',
+    bannerPartnerEmote: (playerShort, emoteLabel) => `${playerShort} macht: ${emoteLabel}!`,
     bannerShrineWait: (name, sec) => `${name} lädt noch auf (noch ${sec}s).`,
     bannerAegisAbsorbed: 'Dein Zauberschild hat die Falle abgewehrt!',
     bannerEncoreDance: (total) => `ZUGABE! Alle ${total} QQs tanzen zusammen!`,
@@ -2328,6 +2763,30 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     bannerP2PickedFlower: (flower) => `Spieler 2 pflückte ${flower}!`,
     bannerP2ParadeCalled: (n) => `Spieler 2 blies die Pfeife! ${n} QQ${n > 1 ? 's marschieren' : ' marschiert'} mit!`,
     bannerP2ParadeHome: 'Spieler 2 schickte die Paraden-QQs fröhlich zurück ins Lager!',
+    trophiesTab: (earned, total) => `Trophäen (${earned}/${total})`,
+    trophiesModalTitle: 'Lebenszeit-Trophäenbuch',
+    trophiesModalSubtitle: 'Über alle Welten gespeichert — sammle seltene Glanzfarben, Abzeichen und Lieblingswelten.',
+    trophyOpenTitleBtn: 'Trophäen & Welten',
+    trophySpeciesLabel: 'Arten',
+    trophyFinishesLabel: 'Glanzfarben',
+    trophyVictoriesLabel: 'Siege',
+    trophyBestTimeLabel: 'Bestzeit',
+    trophyBestScoreLabel: 'Bestpunktzahl',
+    trophyFinishesHeading: 'Göttliche Glanzfarben',
+    trophyFinishFound: 'Entdeckt',
+    trophyFinishHidden: 'Unentdeckt',
+    trophyBadgesHeading: 'Sammler-Abzeichen',
+    trophyBadgeEarned: 'Verdient',
+    trophyBadgeLocked: 'Gesperrt',
+    trophySeedsHeading: 'Welten-Verlauf & Favoriten',
+    trophyNoSeedsYet: 'Starte ein Abenteuer, um deine Welten zu speichern und Favoriten mit einem Stern zu merken!',
+    trophySeedActiveBadge: 'Aktiv',
+    trophySeedDoneBadge: 'Geschafft',
+    trophyPlaySeedBtn: 'Welt spielen',
+    trophyStarSeedLabel: 'Als Lieblingswelt merken',
+    trophyUnstarSeedLabel: 'Aus Favoriten entfernen',
+    trophySeedBestMeta: (collected, total, score) =>
+      `Bestwert ${collected}/${total} QQs · ${score.toLocaleString()} Pkt.`,
   },
 };
 
@@ -2400,7 +2859,275 @@ export function getLocalizedQQAbility(
   if (qq.dna.archetype === 'qq_polar_bear' && qq.ability.type === 'hazard_ward') {
     return SPECIAL_ABILITY_OVERRIDES[lang].glacierAegis;
   }
+  if (qq.dna.archetype === 'qq_snake' && qq.ability.type === 'swift_paws') {
+    return SPECIAL_ABILITY_OVERRIDES[lang].sunCoilGlide;
+  }
   return ABILITY_TRANSLATIONS[lang][qq.ability.type];
+}
+
+const SHOP_ITEM_TRANSLATIONS: Record<
+  Language,
+  Record<string, { name: string; description: string }>
+> = {
+  en: {
+    oasis_cloak_sunspire: {
+      name: 'Sunspire Amber Cloak',
+      description: 'Warm desert-gold cloak with turquoise oasis trim.',
+    },
+    oasis_cloak_twilight: {
+      name: 'Royal Twilight Cloak',
+      description: 'Starlit plum cape stitched with golden stars.',
+    },
+    oasis_hat_sun_turban: {
+      name: 'Oasis Sun Turban',
+      description: 'Golden desert wrap with a glowing teal gem.',
+    },
+    oasis_hat_explorer: {
+      name: 'Canyon Explorer Hood',
+      description: 'Sand-proof traveler hat made for dune adventures.',
+    },
+    oasis_aura_solar_prism: {
+      name: 'Solar Prism Crown Glow',
+      description: 'Rose-and-gold sparkles dancing over your crown.',
+    },
+    oasis_theme_sanctuary: {
+      name: 'Sunspire Oasis Camp Theme',
+      description: 'Dresses your Sanctuary in golden sandstone & crimson silk!',
+    },
+    oasis_treat_sun_compass: {
+      name: 'Honey-Date Sun Tonic',
+      description: 'Super speed, Lantern Sight & +1 Heart for 45 seconds!',
+    },
+    oasis_firework_pack: {
+      name: 'Oasis Firework Pack',
+      description: 'Launches 3 dazzling desert-gold firework volleys right now!',
+    },
+    pippin_cloak_glacier: {
+      name: 'Frostglen Glacier Coat',
+      description: 'Cozy glacier-blue winter cloak trimmed with snowy fleece.',
+    },
+    pippin_hat_frost_beanie: {
+      name: 'Frostglen Pom Beanie',
+      description: 'Fluffy knit winter hat topped with an icy snowflake pom-pom.',
+    },
+    pippin_aura_aurora: {
+      name: 'Aurora Mint Shimmer',
+      description: 'Northern Lights emerald-mint wisps around your crown.',
+    },
+    pippin_theme_ice_palace: {
+      name: 'Frostglen Ice-Lantern Theme',
+      description: 'Dresses your Sanctuary in glowing crystal ice lanterns!',
+    },
+    pippin_scoop_frostberry: {
+      name: 'Frostberry Zoom Scoop',
+      description: 'Chilly triple-berry cone for a fast 25s sprint burst!',
+    },
+    pippin_scoop_cloud_mint: {
+      name: 'Cloud-Mint Bounce Cone',
+      description: 'Whipped snowflake cone for 25s of super springy jumps!',
+    },
+  },
+  es: {
+    oasis_cloak_sunspire: {
+      name: 'Capa Ámbar Solar',
+      description: 'Capa dorada del desierto con bordes turquesa.',
+    },
+    oasis_cloak_twilight: {
+      name: 'Capa Real Crepúsculo',
+      description: 'Capa morada brillante cosida con estrellas de oro.',
+    },
+    oasis_hat_sun_turban: {
+      name: 'Turbante Solar del Oasis',
+      description: 'Turbante dorado con una joya turquesa luminosa.',
+    },
+    oasis_hat_explorer: {
+      name: 'Gorro Explorador de Dunas',
+      description: 'Sombrero viajero perfecto para cruzar la arena.',
+    },
+    oasis_aura_solar_prism: {
+      name: 'Brillo Prisma Solar',
+      description: 'Chispas rosas y doradas bailando sobre tu corona.',
+    },
+    oasis_theme_sanctuary: {
+      name: 'Campamento Oasis Solar',
+      description: '¡Decora tu Campamento con arenisca dorada y banderines rojos!',
+    },
+    oasis_treat_sun_compass: {
+      name: 'Tónico Miel y Dátil',
+      description: '¡Súper velocidad, Vista Linterna y +1 Corazón por 45s!',
+    },
+    oasis_firework_pack: {
+      name: 'Fuegos del Festival Oasis',
+      description: '¡Lanza 3 ráfagas de fuegos artificiales dorados al cielo!',
+    },
+    pippin_cloak_glacier: {
+      name: 'Abrigo Glaciar Frostglen',
+      description: 'Abrigo azul glacial muy calientito con bordes de nieve.',
+    },
+    pippin_hat_frost_beanie: {
+      name: 'Gorro Pompón de Nieve',
+      description: 'Gorro suave de invierno con pompón brillante de hielo.',
+    },
+    pippin_aura_aurora: {
+      name: 'Brillo Aurora Menta',
+      description: 'Chispas verde menta de aurora boreal sobre tu corona.',
+    },
+    pippin_theme_ice_palace: {
+      name: 'Campamento Faroles de Hielo',
+      description: '¡Decora tu Campamento con cristales y faroles helados!',
+    },
+    pippin_scoop_frostberry: {
+      name: 'Helado Turbo de Bayas',
+      description: '¡Cono triple de bayas para correr súper rápido 25s!',
+    },
+    pippin_scoop_cloud_mint: {
+      name: 'Cono Salto Nube-Menta',
+      description: '¡Cono de menta esponjosa para dar saltos gigantes 25s!',
+    },
+  },
+  de: {
+    oasis_cloak_sunspire: {
+      name: 'Sonnenspitzen-Umhang',
+      description: 'Warmer goldener Wüstenumhang mit Türkis-Rand.',
+    },
+    oasis_cloak_twilight: {
+      name: 'Königlicher Sternen-Umhang',
+      description: 'Funkelnder lila Umhang mit goldenen Sternen.',
+    },
+    oasis_hat_sun_turban: {
+      name: 'Oasen-Sonnenturban',
+      description: 'Goldener Wüstenturban mit leuchtendem Türkis-Juwel.',
+    },
+    oasis_hat_explorer: {
+      name: 'Dünen-Entdeckerhut',
+      description: 'Abenteurerhut gemacht für windige Sanddünen.',
+    },
+    oasis_aura_solar_prism: {
+      name: 'Sonnenprisma-Kronenglanz',
+      description: 'Rosa-goldene Funken tanzen rund um deine Krone.',
+    },
+    oasis_theme_sanctuary: {
+      name: 'Sonnenoasen-Lagerstil',
+      description: 'Schmückt dein Lager mit Sandstein & roten Wimpeln!',
+    },
+    oasis_treat_sun_compass: {
+      name: 'Honigdattel-Sonnentrank',
+      description: 'Super-Tempo, Laternenblick & +1 Herz für 45 Sekunden!',
+    },
+    oasis_firework_pack: {
+      name: 'Oasen-Feuerwerkspaket',
+      description: 'Zündet sofort 3 goldene Wüsten-Feuerwerke am Himmel!',
+    },
+    pippin_cloak_glacier: {
+      name: 'Frostglen-Gletschermantel',
+      description: 'Kuscheliger eisblauer Winterumhang mit Schneesaum.',
+    },
+    pippin_hat_frost_beanie: {
+      name: 'Frostglen-Bommelmütze',
+      description: 'Fluffige Wintermütze mit glitzerndem Schneebommel.',
+    },
+    pippin_aura_aurora: {
+      name: 'Polarlicht-Minzglanz',
+      description: 'Smagdgrüne Nordlicht-Funken schweben um deine Krone.',
+    },
+    pippin_theme_ice_palace: {
+      name: 'Eislaternen-Lagerstil',
+      description: 'Schmückt dein Lager mit glitzernden Kristall-Laternen!',
+    },
+    pippin_scoop_frostberry: {
+      name: 'Frostbeeren-Turbo-Eis',
+      description: 'Kühles Beeren-Hörnchen für 25s extra schnellen Sprint!',
+    },
+    pippin_scoop_cloud_mint: {
+      name: 'Wolkenminz-Sprunghörnchen',
+      description: 'Luftiges Schneeflocken-Eis für 25s federleichte Riesensprünge!',
+    },
+  },
+};
+
+export function getLocalizedShopItemCopy(
+  itemId: string,
+  fallbackName: string,
+  fallbackDescription: string,
+  lang: Language,
+): { name: string; description: string } {
+  return (
+    SHOP_ITEM_TRANSLATIONS[lang][itemId] ??
+    SHOP_ITEM_TRANSLATIONS.en[itemId] ?? {
+      name: fallbackName,
+      description: fallbackDescription,
+    }
+  );
+}
+
+const COSMETIC_NAME_TRANSLATIONS: Record<Language, Record<string, string>> = {
+  en: {
+    cloak_meadow_sage: 'Meadow Sage',
+    cloak_azure_starlight: 'Azure Starlight',
+    cloak_sunspire_amber: 'Sunspire Amber',
+    cloak_frostglen_glacier: 'Frostglen Glacier',
+    cloak_royal_twilight: 'Royal Twilight',
+    hat_lantern_crown: 'Lantern Crown',
+    hat_starlight_crown: 'Starlight Crown',
+    hat_sun_turban: 'Oasis Sun Turban',
+    hat_frost_beanie: 'Frostglen Pom Beanie',
+    hat_explorer_hood: 'Canyon Explorer Hood',
+    aura_golden_hearth: 'Golden Hearth',
+    aura_starlight_cyan: 'Starlight Cyan',
+    aura_aurora_mint: 'Aurora Mint',
+    aura_solar_prism: 'Solar Prism',
+  },
+  es: {
+    cloak_meadow_sage: 'Verde Pradera',
+    cloak_azure_starlight: 'Azul Estelar',
+    cloak_sunspire_amber: 'Ámbar Solar',
+    cloak_frostglen_glacier: 'Glaciar Frostglen',
+    cloak_royal_twilight: 'Crepúsculo Real',
+    hat_lantern_crown: 'Corona Farol',
+    hat_starlight_crown: 'Corona Estelar',
+    hat_sun_turban: 'Turbante Solar',
+    hat_frost_beanie: 'Gorro Pompón',
+    hat_explorer_hood: 'Gorro Explorador',
+    aura_golden_hearth: 'Hogar Dorado',
+    aura_starlight_cyan: 'Cian Estelar',
+    aura_aurora_mint: 'Aurora Menta',
+    aura_solar_prism: 'Prisma Solar',
+  },
+  de: {
+    cloak_meadow_sage: 'Wiesen-Salbei',
+    cloak_azure_starlight: 'Sternen-Azur',
+    cloak_sunspire_amber: 'Sonnen-Bernstein',
+    cloak_frostglen_glacier: 'Gletscher-Blau',
+    cloak_royal_twilight: 'Sternen-Purpur',
+    hat_lantern_crown: 'Laternenkrone',
+    hat_starlight_crown: 'Sternenkrone',
+    hat_sun_turban: 'Sonnenturban',
+    hat_frost_beanie: 'Bommelmütze',
+    hat_explorer_hood: 'Entdeckerhut',
+    aura_golden_hearth: 'Goldene Glut',
+    aura_starlight_cyan: 'Sternen-Cyan',
+    aura_aurora_mint: 'Polarlicht-Minze',
+    aura_solar_prism: 'Sonnenprisma',
+  },
+};
+
+export function getLocalizedCosmeticName(
+  cosmeticId: string,
+  fallbackName: string,
+  lang: Language,
+): string {
+  return (
+    COSMETIC_NAME_TRANSLATIONS[lang][cosmeticId] ??
+    COSMETIC_NAME_TRANSLATIONS.en[cosmeticId] ??
+    fallbackName
+  );
+}
+
+export function getLocalizedEmoteLabel(emoteId: GuardianEmoteId, lang: Language): string {
+  const ui = UI_STRINGS[lang];
+  if (emoteId === 'wave') return ui.emoteWave;
+  if (emoteId === 'cheer') return ui.emoteCheer;
+  return ui.emoteDance;
 }
 
 export function getLocalizedDivinePassive(
@@ -2418,6 +3145,7 @@ export function getLocalizedDanceLabel(
   if (archetype === 'qq_octopus') return DANCE_LABELS[lang].octopus;
   if (archetype === 'qq_koala') return DANCE_LABELS[lang].koala;
   if (archetype === 'qq_polar_bear') return DANCE_LABELS[lang].polar_bear;
+  if (archetype === 'qq_snake') return DANCE_LABELS[lang].snake;
   return DANCE_LABELS[lang][style];
 }
 
@@ -2542,6 +3270,9 @@ export function getLocalizedQQRiddle(qq: QQCreature, lang: Language): string {
     if (arch === 'qq_polar_bear') {
       return `¡Ve al noroeste a la nieve de Frostglen! Busca a ${name} el Oso Polar cerca del lago helado y la Heladería del Pingüino.`;
     }
+    if (arch === 'qq_snake') {
+      return `¡Viaja al lejano este a las Dunas Solares! ${name} la Serpiente espera junto a un pilar antiguo cerca del Oasis y el Bazar del Escorpión.`;
+    }
     if (arch === 'star_fawn' && qq.rarity === 'legendary') {
       return `¡Mira bien alto al este de las Ruinas Antiguas para encontrar a ${name}, el Reno con cola de fuego!`;
     }
@@ -2586,6 +3317,9 @@ export function getLocalizedQQRiddle(qq: QQCreature, lang: Language): string {
   }
   if (arch === 'qq_polar_bear') {
     return `Geh nach Nordwesten ins verschneite Frostglen! Suche ${name} den Eisbären beim Eissee und dem Pinguin-Eisstand.`;
+  }
+  if (arch === 'qq_snake') {
+    return `Wandere weit nach Osten in die Sonnenspitzen-Dünen! ${name} die Schlange wartet an einer Säule nahe der Oase und dem Skorpion-Basar.`;
   }
   if (arch === 'star_fawn' && qq.rarity === 'legendary') {
     return `Schau weit im Osten der Ruinenstufen nach oben für ${name} — das Rentier mit dem Feuerschweif!`;
@@ -2813,4 +3547,91 @@ export function getLocalizedNarrativeRewardBanner(
     default:
       return 'Your choice shines softly across QQ Land.';
   }
+}
+
+export function getLocalizedTrophyBadge(
+  badgeId: TrophyBadgeId,
+  lang: Language,
+): { name: string; description: string } {
+  const map: Record<Language, Record<TrophyBadgeId, { name: string; description: string }>> = {
+    en: {
+      first_friend: {
+        name: 'First QQ Friend',
+        description: 'Befriend your very first wild QQ in any valley.',
+      },
+      shiny_spotter: {
+        name: 'Shiny Spotter',
+        description: 'Find a Divine QQ gleaming with a rare shiny finish.',
+      },
+      prism_master: {
+        name: 'Prism Master',
+        description: 'Collect all 5 shiny Divine finishes across your runs.',
+      },
+      species_master: {
+        name: 'Species Master',
+        description: 'Discover all 17 unique QQ species across QQ Land.',
+      },
+      valley_champion: {
+        name: 'Valley Champion',
+        description: 'Reunite every QQ and launch a Grand Sanctuary Party.',
+      },
+      speed_keeper: {
+        name: 'Speed Keeper',
+        description: 'Complete a valley run in 8 minutes or less.',
+      },
+    },
+    es: {
+      first_friend: {
+        name: 'Primer Amigo QQ',
+        description: 'Hazte amigo de tu primer QQ salvaje en cualquier mundo.',
+      },
+      shiny_spotter: {
+        name: 'Cazador de Brillos',
+        description: 'Encuentra un QQ Divino con un acabado brillante especial.',
+      },
+      prism_master: {
+        name: 'Maestro del Prisma',
+        description: 'Descubre los 5 brillos Divinos en tus aventuras.',
+      },
+      species_master: {
+        name: 'Maestro de Especies',
+        description: 'Descubre las 17 especies únicas de QQ en QQ Land.',
+      },
+      valley_champion: {
+        name: 'Campeón del Valle',
+        description: 'Reúne a todos los QQs y celebra la Gran Fiesta.',
+      },
+      speed_keeper: {
+        name: 'Guardián Veloz',
+        description: 'Completa una aventura en 8 minutos o menos.',
+      },
+    },
+    de: {
+      first_friend: {
+        name: 'Erster QQ-Freund',
+        description: 'Freunde dich mit deinem allerersten wilden QQ an.',
+      },
+      shiny_spotter: {
+        name: 'Glanz-Entdecker',
+        description: 'Finde ein Göttliches QQ mit seltener Glanzfarbe.',
+      },
+      prism_master: {
+        name: 'Prisma-Meister',
+        description: 'Sammle alle 5 göttlichen Glanzfarben über deine Welten.',
+      },
+      species_master: {
+        name: 'Arten-Meister',
+        description: 'Entdecke alle 17 einzigartigen QQ-Arten in QQ Land.',
+      },
+      valley_champion: {
+        name: 'Tal-Champion',
+        description: 'Bringe alle QQs zusammen und starte die Große Party.',
+      },
+      speed_keeper: {
+        name: 'Blitz-Hüter',
+        description: 'Schaffe ein komplettes Abenteuer in höchstens 8 Minuten.',
+      },
+    },
+  };
+  return map[lang][badgeId];
 }

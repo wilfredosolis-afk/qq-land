@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SeededRNG } from '../game/rng';
 import {
+  FROSTGLEN_BERRY_SPOTS,
   FROSTGLEN_COORDS,
   FROSTGLEN_KIOSK_COORDS,
   FROSTGLEN_POLAR_BEAR_COORDS,
@@ -22,6 +23,18 @@ export interface PenguinVendorRig {
   celebrateTimer: number;
 }
 
+export interface FrostberryRuntime {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  group: THREE.Group;
+  cluster: THREE.Group;
+  ring: THREE.Mesh;
+  halo: THREE.Sprite;
+  collected: boolean;
+}
+
 export interface FrostglenWinterRig {
   root: THREE.Group;
   kioskDetailGroup: THREE.Group;
@@ -29,6 +42,8 @@ export interface FrostglenWinterRig {
   kioskServePoint: { x: number; y: number; z: number };
   roofConeSign: THREE.Group;
   penguin: PenguinVendorRig;
+  berryRuntimes: FrostberryRuntime[];
+  setCollectedBerries: (collectedIds: readonly string[]) => void;
   snowPoints: THREE.Points;
   snowBaseOffsets: Float32Array;
   snowSpeeds: Float32Array;
@@ -188,7 +203,9 @@ function buildPenguinIceCreamVendor(
   cherryMat: THREE.Material,
 ): PenguinVendorRig {
   const root = new THREE.Group();
+  root.name = 'Frostglen_ChefPippinVendor';
   const bodyPivot = new THREE.Group();
+  bodyPivot.name = 'Frostglen_ChefPippinBody';
   root.add(bodyPivot);
 
   const tuxBlackMat = new THREE.MeshStandardMaterial({
@@ -364,6 +381,7 @@ export function buildFrostglenWinterRig(
   mats: WorldMaterials,
 ): FrostglenWinterRig {
   const root = new THREE.Group();
+  root.name = 'Frostglen_WinterLandmark';
   const rng = new SeededRNG(seedNum + 613);
   const colliders: { x: number; z: number; r: number }[] = [];
   const exclusions: { x: number; z: number; r: number }[] = [];
@@ -879,6 +897,7 @@ export function buildFrostglenWinterRig(
     if (Math.hypot(tx - FROSTGLEN_POND_COORDS.x, tz - FROSTGLEN_POND_COORDS.z) < 10.8) continue;
     if (Math.hypot(tx - FROSTGLEN_POLAR_BEAR_COORDS.x, tz - FROSTGLEN_POLAR_BEAR_COORDS.z) < 7.2) continue;
     if (Math.hypot(tx - smX, tz - smZ) < 5.0) continue;
+    if (FROSTGLEN_BERRY_SPOTS.some((b) => Math.hypot(tx - b.x, tz - b.z) < 4.5)) continue;
     if (snowPineSpots.some((p) => Math.hypot(p.x - tx, p.z - tz) < 5.6)) continue;
 
     const ty = groundHeightAt(tx, tz, seedNum);
@@ -930,6 +949,128 @@ export function buildFrostglenWinterRig(
   }
 
   // ---------------------------------------------------------------------------
+  // 5b. Three Collectible Glowing Frostberry Clusters for Chef Pippin's Quest!
+  // ---------------------------------------------------------------------------
+  const berriesGroup = new THREE.Group();
+  berriesGroup.name = 'Frostglen_Frostberries';
+  const berryRuntimes: FrostberryRuntime[] = [];
+  const frostLeafMat = new THREE.MeshStandardMaterial({ color: 0x1d6a73, roughness: 0.65 });
+  const frostBerryMat = new THREE.MeshStandardMaterial({
+    color: 0x67e8f9,
+    emissive: 0x06b6d4,
+    emissiveIntensity: 0.72,
+    roughness: 0.18,
+    metalness: 0.15,
+  });
+  const frostBerryPinkMat = new THREE.MeshStandardMaterial({
+    color: 0xf472b6,
+    emissive: 0xdb2777,
+    emissiveIntensity: 0.62,
+    roughness: 0.22,
+    metalness: 0.12,
+  });
+
+  for (const spot of FROSTGLEN_BERRY_SPOTS) {
+    const by = groundHeightAt(spot.x, spot.z, seedNum);
+    const bGrp = new THREE.Group();
+    bGrp.name = `Frostberry_${spot.id}`;
+    bGrp.position.set(spot.x, by, spot.z);
+
+    // Snow-frosted evergreen alpine cushion shrub
+    const mound = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), frostLeafMat);
+    mound.scale.set(1.15, 0.56, 1.15);
+    mound.position.y = 0.22;
+    mound.castShadow = true;
+    mound.receiveShadow = true;
+    const snowCap = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), snowMat);
+    snowCap.scale.set(1.08, 0.36, 1.08);
+    snowCap.position.y = 0.44;
+    bGrp.add(mound, snowCap);
+
+    // Floating hovering icy berry cluster with crystalline shimmer
+    const cluster = new THREE.Group();
+    cluster.position.y = 0.94;
+    const berryPos: [number, number, number, boolean][] = [
+      [-0.17, 0.04, 0.08, false],
+      [0.17, 0.02, 0.08, true],
+      [0.0, 0.16, -0.14, false],
+      [0.0, -0.05, 0.16, true],
+    ];
+    for (const [oxx, oyy, ozz, isPink] of berryPos) {
+      const berry = new THREE.Mesh(
+        new THREE.SphereGeometry(0.19, 12, 10),
+        isPink ? frostBerryPinkMat : frostBerryMat,
+      );
+      berry.position.set(oxx, oyy, ozz);
+      berry.castShadow = true;
+      cluster.add(berry);
+    }
+    for (let l = 0; l < 4; l++) {
+      const la = (l / 4) * Math.PI * 2;
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 5), frostLeafMat);
+      leaf.position.set(Math.cos(la) * 0.16, 0.32, Math.sin(la) * 0.16);
+      leaf.rotation.z = -Math.cos(la) * 0.72;
+      leaf.rotation.x = Math.sin(la) * 0.72;
+      cluster.add(leaf);
+    }
+    bGrp.add(cluster);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.76, 0.98, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x67e8f9,
+        transparent: true,
+        opacity: 0.68,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+    bGrp.add(ring);
+
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: mats.glowHaloMap,
+        color: 0x7fe5d8,
+        transparent: true,
+        opacity: 0.68,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    halo.position.set(0, 0.96, 0);
+    halo.scale.setScalar(1.8);
+    bGrp.add(halo);
+
+    berriesGroup.add(bGrp);
+    berryRuntimes.push({
+      id: spot.id,
+      x: spot.x,
+      y: by,
+      z: spot.z,
+      group: bGrp,
+      cluster,
+      ring,
+      halo,
+      collected: false,
+    });
+    exclusions.push({ x: spot.x, z: spot.z, r: 2.8 });
+  }
+  root.add(berriesGroup);
+
+  const setCollectedBerries = (collectedIds: readonly string[]) => {
+    const set = new Set(collectedIds);
+    for (const b of berryRuntimes) {
+      const done = set.has(b.id);
+      b.collected = done;
+      b.cluster.visible = !done;
+      b.ring.visible = !done;
+      b.halo.visible = !done;
+    }
+  };
+
+  // ---------------------------------------------------------------------------
   // 6. Local Falling Snowflakes (distance-culled, 130 desktop / 70 iPad!)
   // ---------------------------------------------------------------------------
   const flakeCount = mats.lightweightPbr ? 70 : 130;
@@ -973,6 +1114,8 @@ export function buildFrostglenWinterRig(
     kioskServePoint: { x: serveX, y: serveY, z: serveZ },
     roofConeSign,
     penguin,
+    berryRuntimes,
+    setCollectedBerries,
     snowPoints,
     snowBaseOffsets,
     snowSpeeds,
@@ -1036,6 +1179,16 @@ export function animateFrostglenRig(
   const waveRate = celebrating ? 11.5 : playerClose ? 6.8 : 2.4;
   p.waveFlipper.rotation.z = (playerClose || celebrating ? 2.42 : 0.42) + Math.sin(timeSec * waveRate) * waveAmp;
   p.coneFlipper.rotation.x = Math.sin(timeSec * 2.8) * 0.08 + (celebrating ? -0.25 : 0);
+
+  // Collectible glowing Frostberries hover & pulse smoothly
+  for (let i = 0; i < rig.berryRuntimes.length; i++) {
+    const b = rig.berryRuntimes[i];
+    if (b.collected) continue;
+    b.cluster.position.y = 0.94 + Math.sin(timeSec * 2.5 + i * 1.8) * 0.12;
+    b.cluster.rotation.y = timeSec * 1.1 + i;
+    b.ring.scale.setScalar(0.92 + Math.sin(timeSec * 3.0 + i) * 0.14);
+    b.halo.scale.setScalar(1.72 + Math.sin(timeSec * 2.6 + i) * 0.24);
+  }
 
   // Softly drifting local snowfall (in-place Float32Array update — zero allocations!)
   const posAttr = rig.snowPoints.geometry.attributes.position as THREE.BufferAttribute;

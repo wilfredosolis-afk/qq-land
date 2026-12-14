@@ -7,12 +7,15 @@ import {
   CREEK_BRIDGE,
   FROSTGLEN_COORDS,
   RAINBOW_WATERFALL_COVE_COORDS,
+  SUNSPIRE_OASIS_COORDS,
+  SUNSPIRE_OASIS_WATER_Y,
   WATER_LEVEL,
   bridgeDeckHeightAt,
   bridgeLocalToWorld,
   constrainToBridgeRails,
   creekCenterRadius,
   frostglenSnowWeightAt,
+  getWaterBodyAt,
   groundHeightAt,
   isOnCreekBridge,
   sampleWaterAudioProximity,
@@ -29,6 +32,8 @@ import {
   PARTY_MUSIC_TRACK_PATH,
   WATER_AMBIENCE_ATTRIBUTION,
   WATER_AMBIENCE_TRACK_PATH,
+  WATER_SPLASH_ATTRIBUTION,
+  WATER_SPLASH_TRACK_PATH,
   WINTER_WIND_ATTRIBUTION,
   WINTER_WIND_TRACK_PATH,
   computeBanditChaseIntensity,
@@ -191,27 +196,96 @@ test('Spatial river & waterfall water ambience tracks Crystal Creek shoreline an
   const stat = fs.statSync(wavFile);
   assert.ok(stat.size > 500_000 && stat.size < 2_500_000, `Expected compact optimized WAV, got ${stat.size} bytes`);
 
-  // Verify Frostglen winter wind weight curve & pushtobreak seamless WAV asset
+  // Verify Frostglen winter wind weight curve & a23spyro CC0 seamless WAV asset
   assert.equal(frostglenSnowWeightAt(0, 0), 0);
   assert.equal(frostglenSnowWeightAt(FROSTGLEN_COORDS.x, FROSTGLEN_COORDS.z), 1);
-  assert.equal(WINTER_WIND_ATTRIBUTION.author, 'pushtobreak');
-  assert.equal(WINTER_WIND_ATTRIBUTION.url, 'https://freesound.org/s/17825/');
+  assert.equal(WINTER_WIND_ATTRIBUTION.author, 'a23spyro');
+  assert.equal(WINTER_WIND_ATTRIBUTION.url, 'https://freesound.org/s/329037/');
+  assert.equal(WINTER_WIND_ATTRIBUTION.license, 'Creative Commons 0');
   const windFile = path.resolve(thisDir, '../../public', WINTER_WIND_TRACK_PATH);
   assert.ok(fs.existsSync(windFile), `Expected winter winds WAV at ${windFile}`);
   const windStat = fs.statSync(windFile);
   assert.ok(windStat.size > 500_000 && windStat.size < 2_500_000, `Expected compact winter wind WAV, got ${windStat.size} bytes`);
 
-  // Verify Bandit chase bass-line proximity curve & Mrthenoronha WAV asset
+  // Verify Bandit chase proximity curve & PearceWilsonKing CC0 MP3 loop asset
   const farBandit = computeBanditChaseIntensity(70);
   const midBandit = computeBanditChaseIntensity(28);
   const closeBandit = computeBanditChaseIntensity(5);
   assert.ok(farBandit >= 0.06 && farBandit <= 0.12, `Expected subtle distant bandit intensity, got ${farBandit}`);
   assert.ok(midBandit > farBandit + 0.25 && midBandit < closeBandit - 0.15, `Expected smooth mid-range ramp, got ${midBandit}`);
   assert.equal(closeBandit, 1.0);
-  assert.equal(BANDIT_CHASE_ATTRIBUTION.author, 'Mrthenoronha');
-  assert.equal(BANDIT_CHASE_ATTRIBUTION.url, 'https://freesound.org/s/512379/');
+  assert.equal(BANDIT_CHASE_ATTRIBUTION.author, 'PearceWilsonKing');
+  assert.equal(BANDIT_CHASE_ATTRIBUTION.url, 'https://freesound.org/s/422274/');
+  assert.equal(BANDIT_CHASE_ATTRIBUTION.license, 'Creative Commons 0');
   const banditFile = path.resolve(thisDir, '../../public', BANDIT_CHASE_TRACK_PATH);
-  assert.ok(fs.existsSync(banditFile), `Expected bandit chase WAV at ${banditFile}`);
+  assert.ok(fs.existsSync(banditFile), `Expected bandit chase MP3 at ${banditFile}`);
   const banditStat = fs.statSync(banditFile);
-  assert.ok(banditStat.size > 1_000_000 && banditStat.size < 3_500_000, `Expected clean bandit loop WAV, got ${banditStat.size} bytes`);
+  assert.ok(banditStat.size > 100_000 && banditStat.size < 3_500_000, `Expected compact bandit loop MP3, got ${banditStat.size} bytes`);
+});
+
+test('Water entry detection covers Crystal Creek, Rainbow Waterfall Cove, and Sunspire Desert Oasis with CC0 splash WAV', () => {
+  const seedNum = 420;
+
+  // Entire Sanctuary Meadow (around campfire, Hero Otter spawn, and Otter Family House) must ALWAYS stay dry
+  for (let gx = -32; gx <= 32; gx += 2) {
+    for (let gz = -32; gz <= 32; gz += 2) {
+      const gy = groundHeightAt(gx, gz, seedNum);
+      const res = getWaterBodyAt(gx, gy, gz, seedNum);
+      assert.equal(
+        res.inWater,
+        false,
+        `Sanctuary Meadow at (${gx}, ${gz}, y=${gy.toFixed(2)}) must never trigger water splash`,
+      );
+    }
+  }
+
+  // Walking across the arched Crystal Creek Footbridge stays dry
+  const bridgeY = bridgeDeckHeightAt(CREEK_BRIDGE.x, CREEK_BRIDGE.z);
+  assert.ok(bridgeY !== null);
+  const onBridge = getWaterBodyAt(CREEK_BRIDGE.x, bridgeY, CREEK_BRIDGE.z, seedNum);
+  assert.equal(onBridge.inWater, false);
+
+  // Wading in Crystal Creek river (east of footbridge) triggers crystal_creek
+  const creekAngle = Math.PI * 0.35;
+  const creekR = creekCenterRadius(creekAngle);
+  const cx = Math.cos(creekAngle) * creekR;
+  const cz = Math.sin(creekAngle) * creekR;
+  const inCreek = getWaterBodyAt(cx, groundHeightAt(cx, cz, seedNum), cz, seedNum);
+  assert.equal(inCreek.inWater, true);
+  assert.equal(inCreek.body, 'crystal_creek');
+  assert.equal(inCreek.surfaceY, WATER_LEVEL);
+
+  // Jumping high above Crystal Creek exits water until landing back in
+  const jumpingOverCreek = getWaterBodyAt(cx, WATER_LEVEL + 1.4, cz, seedNum);
+  assert.equal(jumpingOverCreek.inWater, false);
+
+  // Wading in Rainbow Waterfall Cove plunge basin triggers rainbow_waterfall
+  const wx = RAINBOW_WATERFALL_COVE_COORDS.x;
+  const wz = RAINBOW_WATERFALL_COVE_COORDS.z;
+  const inWaterfall = getWaterBodyAt(wx, groundHeightAt(wx, wz, seedNum), wz, seedNum);
+  assert.equal(inWaterfall.inWater, true);
+  assert.equal(inWaterfall.body, 'rainbow_waterfall');
+  assert.equal(inWaterfall.surfaceY, WATER_LEVEL);
+
+  // Wading in Sunspire Dunes Desert Oasis triggers desert_oasis
+  const ox = SUNSPIRE_OASIS_COORDS.x;
+  const oz = SUNSPIRE_OASIS_COORDS.z;
+  const inOasis = getWaterBodyAt(ox, groundHeightAt(ox, oz, seedNum), oz, seedNum);
+  assert.equal(inOasis.inWater, true);
+  assert.equal(inOasis.body, 'desert_oasis');
+  assert.equal(inOasis.surfaceY, SUNSPIRE_OASIS_WATER_Y);
+
+  // Standing outside the desert oasis rim stays dry
+  const oasisBank = getWaterBodyAt(ox + 9.5, groundHeightAt(ox + 9.5, oz, seedNum), oz, seedNum);
+  assert.equal(oasisBank.inWater, false);
+
+  // Verify qubodup CC0 water splash WAV asset & attribution metadata
+  assert.equal(WATER_SPLASH_ATTRIBUTION.author, 'qubodup');
+  assert.equal(WATER_SPLASH_ATTRIBUTION.url, 'https://freesound.org/s/867459/');
+  assert.equal(WATER_SPLASH_ATTRIBUTION.license, 'Creative Commons 0');
+  const thisDir = path.dirname(fileURLToPath(import.meta.url));
+  const splashFile = path.resolve(thisDir, '../../public', WATER_SPLASH_TRACK_PATH);
+  assert.ok(fs.existsSync(splashFile), `Expected water splash WAV at ${splashFile}`);
+  const header = fs.readFileSync(splashFile).subarray(0, 12).toString('ascii');
+  assert.ok(header.startsWith('RIFF') && header.endsWith('WAVE'), `Expected RIFF/WAVE header, got ${header}`);
 });

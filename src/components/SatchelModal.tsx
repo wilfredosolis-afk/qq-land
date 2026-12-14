@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, Compass, Sparkles, Wand2 } from 'lucide-react';
+import { X, Compass, Sparkles, Trophy, Wand2 } from 'lucide-react';
 import {
   getLocalizedDivineFinishLabel,
   getLocalizedDivinePassive,
@@ -12,6 +12,11 @@ import {
   type Language,
 } from '../game/i18n';
 import {
+  TROPHY_BADGE_DEFS,
+  evaluateEarnedBadges,
+  type TrophyAlmanacData,
+} from '../game/trophyAlmanac';
+import {
   RARITY_META,
   RARITY_ORDER,
   type HudSnapshot,
@@ -19,27 +24,35 @@ import {
   type Rarity,
 } from '../game/types';
 import { QQPortraitSVG } from './QQEmblemSVG';
+import { TrophyAlmanacPanel } from './TrophyAlmanacPanel';
 
 interface SatchelModalProps {
   hud: HudSnapshot;
   allQQs: readonly QQCreature[];
+  almanac: TrophyAlmanacData;
   language: Language;
   onClose: () => void;
   onEquip: (qqId: string, slot: 0 | 1 | 2) => void;
   onSpawnWildQQ: () => void;
+  onToggleFavoriteSeed: (seed: string) => void;
+  onPlaySeed: (seed: string) => void;
 }
 
 export function SatchelModal({
   hud,
   allQQs,
+  almanac,
   language,
   onClose,
   onEquip,
   onSpawnWildQQ,
+  onToggleFavoriteSeed,
+  onPlaySeed,
 }: SatchelModalProps) {
   const ui = getUi(language);
-  const [tab, setTab] = useState<'collection' | 'riddles'>('collection');
+  const [tab, setTab] = useState<'collection' | 'riddles' | 'trophies'>('collection');
   const [rarityFilter, setRarityFilter] = useState<Rarity | 'all'>('all');
+  const earnedBadgeCount = evaluateEarnedBadges(almanac).length;
 
   const collectedQQs = allQQs.filter((q) => hud.collectedIds.includes(q.id));
   const filteredCollected =
@@ -141,6 +154,19 @@ export function SatchelModal({
             >
               <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {ui.cluesTab(unfoundQQs.length)}
+            </button>
+            <button
+              type="button"
+              data-testid="satchel-tab-trophies"
+              onClick={() => setTab('trophies')}
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                tab === 'trophies'
+                  ? 'bg-[#e4ba64] text-[#141f23]'
+                  : 'bg-[#1b292e] text-[#d5ccb5] hover:text-[#fbf4e1]'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              {ui.trophiesTab(earnedBadgeCount, TROPHY_BADGE_DEFS.length)}
             </button>
           </div>
 
@@ -300,6 +326,14 @@ export function SatchelModal({
                 })}
               </div>
             )
+          ) : tab === 'trophies' ? (
+            <TrophyAlmanacPanel
+              almanac={almanac}
+              currentSeed={hud.seed}
+              language={language}
+              onToggleFavoriteSeed={onToggleFavoriteSeed}
+              onPlaySeed={onPlaySeed}
+            />
           ) : (
             <div className="flex flex-col gap-3">
               {unfoundQQs.map((qq) => {

@@ -273,7 +273,9 @@ function buildMiniOtterDiner(spec: MiniOtterSpec, mats: WorldMaterials): OtterDi
  */
 export function buildOtterFamilyCottageRig(mats: WorldMaterials): OtterCottageRig {
   const root = new THREE.Group();
+  root.name = 'Cottage_OtterFamily';
   const interiorGroup = new THREE.Group();
+  interiorGroup.name = 'Cottage_OtterFamily_Interior';
   root.add(interiorGroup);
 
   // Shared interior materials (warm cozy storybook palette)

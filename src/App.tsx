@@ -13,13 +13,29 @@ import {
   saveOnboardingDismissed,
   type SavedRunSummary,
 } from './game/saveRun';
+import {
+  TROPHY_BADGE_DEFS,
+  evaluateEarnedBadges,
+  loadTrophyAlmanac,
+  type TrophyAlmanacData,
+} from './game/trophyAlmanac';
 import type { GameMode, HudSnapshot, NarrativeChoice, QQCreature, TimeOfDay } from './game/types';
 import { TitleOverlay } from './components/TitleOverlay';
 import { GameHud } from './components/GameHud';
 import { SatchelModal } from './components/SatchelModal';
+import { TrophyAlmanacModal } from './components/TrophyAlmanacPanel';
+import { OasisShopModal } from './components/OasisShopModal';
+import { PippinShopModal } from './components/PippinShopModal';
+import { GuardianStyleModal } from './components/GuardianStyleModal';
 import { NarrativeModal } from './components/NarrativeModal';
 import { StatusModal } from './components/StatusModal';
 import { CoopLobbyModal } from './components/CoopLobbyModal';
+import { PerfHud } from './components/PerfHud';
+
+function detectPerfHudFlag(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('perf') === '1';
+}
 
 function detectInitialTouchMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -35,8 +51,11 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [allQQs, setAllQQs] = useState<QQCreature[]>([]);
   const [satchelOpen, setSatchelOpen] = useState(false);
+  const [titleTrophiesOpen, setTitleTrophiesOpen] = useState(false);
   const [coopModalOpen, setCoopModalOpen] = useState(false);
+  const [trophyAlmanac, setTrophyAlmanac] = useState<TrophyAlmanacData>(loadTrophyAlmanac);
   const [touchMode, setTouchMode] = useState<boolean>(detectInitialTouchMode);
+  const [perfHudEnabled] = useState<boolean>(detectPerfHudFlag);
   const [language, setLanguage] = useState<Language>(loadSavedLanguage);
   const [savedRun, setSavedRun] = useState<SavedRunSummary | null>(loadSavedRunSummary);
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(loadOnboardingDismissed);
@@ -107,26 +126,66 @@ export default function App() {
     };
   }, []);
 
+  // Sync Trophy Almanac snapshot into React when QQs are collected or victory triggers
+  useEffect(() => {
+    if (!engineRef.current) return;
+    setTrophyAlmanac(engineRef.current.getTrophyAlmanac());
+  }, [hud?.collectedIds.length, hud?.partyActive, hud?.phase]);
+
   const handleStart = () => {
     setSatchelOpen(false);
+    setTitleTrophiesOpen(false);
     setCoopModalOpen(false);
     engineRef.current?.cancelCoopSetup();
     engineRef.current?.startGame();
     if (new URLSearchParams(window.location.search).get('party') === '1') {
       engineRef.current?.triggerSanctuaryPartyDebug(true);
     }
+    if (engineRef.current) {
+      setTrophyAlmanac(engineRef.current.getTrophyAlmanac());
+    }
     setSavedRun(loadSavedRunSummary());
   };
 
   const handleResumeSavedRun = () => {
     setSatchelOpen(false);
+    setTitleTrophiesOpen(false);
     setCoopModalOpen(false);
     const ok = engineRef.current?.resumeSavedRun();
     if (ok && engineRef.current) {
       setAllQQs(engineRef.current.getWorldLayout().qqs);
+      setTrophyAlmanac(engineRef.current.getTrophyAlmanac());
     }
     setSavedRun(loadSavedRunSummary());
   };
+
+  const handleOpenTitleTrophies = useCallback(() => {
+    if (engineRef.current) {
+      setTrophyAlmanac(engineRef.current.getTrophyAlmanac());
+    }
+    setTitleTrophiesOpen(true);
+  }, []);
+
+  const handleCloseTitleTrophies = useCallback(() => {
+    setTitleTrophiesOpen(false);
+  }, []);
+
+  const handleToggleFavoriteSeed = useCallback((seed: string) => {
+    if (!engineRef.current) return;
+    setTrophyAlmanac(engineRef.current.toggleFavoriteSeed(seed));
+  }, []);
+
+  const handlePlaySeedFromHistory = useCallback((seed: string) => {
+    setSatchelOpen(false);
+    setTitleTrophiesOpen(false);
+    setCoopModalOpen(false);
+    engineRef.current?.playSeedFromHistory(seed, true);
+    if (engineRef.current) {
+      setAllQQs(engineRef.current.getWorldLayout().qqs);
+      setTrophyAlmanac(engineRef.current.getTrophyAlmanac());
+    }
+    setSavedRun(loadSavedRunSummary());
+  }, []);
 
   const handleChangeGameMode = (mode: GameMode) => {
     engineRef.current?.setGameMode(mode);
@@ -180,6 +239,9 @@ export default function App() {
   };
 
   const handleOpenSatchel = useCallback(() => {
+    if (engineRef.current) {
+      setTrophyAlmanac(engineRef.current.getTrophyAlmanac());
+    }
     setSatchelOpen(true);
     engineRef.current?.setSatchelOpen(true);
   }, []);
@@ -237,6 +299,69 @@ export default function App() {
     engineRef.current?.equipQQ(qqId, slot);
   };
 
+  const handleCloseOasisShop = useCallback(() => {
+    engineRef.current?.setOasisShopOpen(false);
+  }, []);
+
+  const handleAcceptOasisQuest = useCallback(() => {
+    engineRef.current?.acceptOasisQuest();
+  }, []);
+
+  const handleCompleteOasisQuest = useCallback(() => {
+    engineRef.current?.completeOasisQuest();
+  }, []);
+
+  const handlePurchaseShopItem = useCallback((itemId: string) => {
+    engineRef.current?.purchaseShopItem(itemId);
+  }, []);
+
+  const handleEquipGuardianStyle = useCallback(
+    (partial: Partial<{ cloakId: string; hatId: string; auraId: string }>) => {
+      engineRef.current?.equipGuardianStyle(partial);
+    },
+    [],
+  );
+
+  const handleEquipSanctuaryTheme = useCallback((themeId: string | null) => {
+    engineRef.current?.equipSanctuaryTheme(themeId);
+  }, []);
+
+  const handleUseShopTreat = useCallback((itemId: string) => {
+    engineRef.current?.useShopTreat(itemId);
+  }, []);
+
+  const handleClosePippinShop = useCallback(() => {
+    engineRef.current?.setPippinShopOpen(false);
+  }, []);
+
+  const handleClaimFreePippinScoop = useCallback(() => {
+    engineRef.current?.claimFreePippinScoop();
+  }, []);
+
+  const handleAcceptPippinQuest = useCallback(() => {
+    engineRef.current?.acceptPippinQuest();
+  }, []);
+
+  const handleCraftPolarBearScoop = useCallback(() => {
+    engineRef.current?.craftPolarBearScoop();
+  }, []);
+
+  const handleDeliverPolarBearScoop = useCallback(() => {
+    engineRef.current?.deliverPolarBearScoop();
+  }, []);
+
+  const handleOpenStyleModal = useCallback(() => {
+    engineRef.current?.setStyleModalOpen(true);
+  }, []);
+
+  const handleCloseStyleModal = useCallback(() => {
+    engineRef.current?.setStyleModalOpen(false);
+  }, []);
+
+  const handleTriggerEmote = useCallback((emoteId: 'wave' | 'cheer' | 'dance') => {
+    engineRef.current?.triggerEmote(emoteId);
+  }, []);
+
   const handleNarrativeChoice = (choice: NarrativeChoice) => {
     engineRef.current?.selectNarrativeChoice(choice);
   };
@@ -274,6 +399,9 @@ export default function App() {
       {/* Dedicated isolated WebGL canvas mount sibling to all React overlays */}
       <div ref={mountRef} className="fixed inset-0 w-full h-full touch-none" />
 
+      {/* Opt-in ?perf=1 frame-time & draw-call HUD (unmounted by default for zero overhead) */}
+      {perfHudEnabled && <PerfHud engineRef={engineRef} />}
+
       {/* Title Screen over live orbiting 3D Sanctuary */}
       {hud && hud.phase === 'title' && (
         <TitleOverlay
@@ -284,14 +412,29 @@ export default function App() {
           muted={hud.muted}
           language={language}
           savedRun={savedRun}
+          trophyBadgeCount={evaluateEarnedBadges(trophyAlmanac).length}
+          trophyBadgeTotal={TROPHY_BADGE_DEFS.length}
           onStart={handleStart}
           onResumeSavedRun={handleResumeSavedRun}
           onOpenCoop={handleOpenCoop}
+          onOpenTrophies={handleOpenTitleTrophies}
           onShuffleSeed={() => handleShuffleSeed(false)}
           onChangeGameMode={handleChangeGameMode}
           onChangeTimeOfDay={handleTimeOfDay}
           onChangeLanguage={handleChangeLanguage}
           onToggleMute={handleToggleMute}
+        />
+      )}
+
+      {/* Lifetime Trophy Almanac & Seed History Modal from Title Screen */}
+      {hud && hud.phase === 'title' && titleTrophiesOpen && (
+        <TrophyAlmanacModal
+          almanac={trophyAlmanac}
+          currentSeed={hud.seed}
+          language={language}
+          onToggleFavoriteSeed={handleToggleFavoriteSeed}
+          onPlaySeed={handlePlaySeedFromHistory}
+          onClose={handleCloseTitleTrophies}
         />
       )}
 
@@ -328,6 +471,8 @@ export default function App() {
           onUpgradeSanctuary={handleUpgradeSanctuary}
           onActivateSlot={handleActivateSlot}
           onOpenSatchel={handleOpenSatchel}
+          onOpenStyleModal={handleOpenStyleModal}
+          onTriggerEmote={handleTriggerEmote}
           onToggleMute={handleToggleMute}
           onPause={handlePause}
           onLaunchFireworks={handleLaunchFireworks}
@@ -337,14 +482,66 @@ export default function App() {
       )}
 
       {/* Dynamic Inventory Satchel & Field Almanac */}
-      {hud && hud.phase === 'playing' && satchelOpen && !hud.activeNarrative && (
+      {hud &&
+        hud.phase === 'playing' &&
+        satchelOpen &&
+        !hud.activeNarrative &&
+        !hud.oasisShopOpen &&
+        !hud.pippinShopOpen &&
+        !hud.styleModalOpen && (
         <SatchelModal
           hud={hud}
           allQQs={allQQs}
+          almanac={trophyAlmanac}
           language={language}
           onClose={handleCloseSatchel}
           onEquip={handleEquip}
           onSpawnWildQQ={() => engineRef.current?.spawnWildQQ()}
+          onToggleFavoriteSeed={handleToggleFavoriteSeed}
+          onPlaySeed={handlePlaySeedFromHistory}
+        />
+      )}
+
+      {/* Merchant Scorch's Sunspire Oasis Bazaar Shop & Desert Quest Modal */}
+      {hud && hud.phase === 'playing' && hud.oasisShopOpen && !hud.activeNarrative && (
+        <OasisShopModal
+          hud={hud}
+          language={language}
+          onClose={handleCloseOasisShop}
+          onAcceptQuest={handleAcceptOasisQuest}
+          onCompleteQuest={handleCompleteOasisQuest}
+          onPurchaseItem={handlePurchaseShopItem}
+          onEquipStyle={handleEquipGuardianStyle}
+          onEquipTheme={handleEquipSanctuaryTheme}
+          onUseTreat={handleUseShopTreat}
+        />
+      )}
+
+      {/* Chef Pippin's Frostglen Frost Scoops Shop & Winter Quest Modal */}
+      {hud && hud.phase === 'playing' && hud.pippinShopOpen && !hud.activeNarrative && (
+        <PippinShopModal
+          hud={hud}
+          allQQs={allQQs}
+          language={language}
+          onClose={handleClosePippinShop}
+          onClaimFreeScoop={handleClaimFreePippinScoop}
+          onAcceptQuest={handleAcceptPippinQuest}
+          onCraftScoop={handleCraftPolarBearScoop}
+          onDeliverScoop={handleDeliverPolarBearScoop}
+          onPurchaseItem={handlePurchaseShopItem}
+          onEquipStyle={handleEquipGuardianStyle}
+          onEquipTheme={handleEquipSanctuaryTheme}
+          onUseTreat={handleUseShopTreat}
+        />
+      )}
+
+      {/* P1 / P2 Guardian Style Wardrobe Modal */}
+      {hud && hud.phase === 'playing' && hud.styleModalOpen && !hud.activeNarrative && (
+        <GuardianStyleModal
+          hud={hud}
+          language={language}
+          onClose={handleCloseStyleModal}
+          onEquipStyle={handleEquipGuardianStyle}
         />
       )}
 

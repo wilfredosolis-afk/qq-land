@@ -183,6 +183,20 @@ export function getQQMaterialRealismProfile(
     };
   }
 
+  if (archetype === 'qq_snake') {
+    return {
+      surface: 'reptile_scale',
+      rimStrength: 0.94 + rarityLift * 0.35,
+      rimPower: 2.15,
+      sssStrength: 0.36,
+      sssColorHex: 0xfde047,
+      verticalShadeStrength: 0.2,
+      pearlGlowStrength: 0.32,
+      eyeStyle: 'slit',
+      normalScale: 0.84,
+    };
+  }
+
   if (archetype === 'qq_koala') {
     return {
       surface: 'velvet_fur',

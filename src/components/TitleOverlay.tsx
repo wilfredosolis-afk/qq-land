@@ -8,6 +8,7 @@ import {
   Sun,
   Sunrise,
   Moon,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -30,9 +31,12 @@ interface TitleOverlayProps {
   muted: boolean;
   language: Language;
   savedRun: SavedRunSummary | null;
+  trophyBadgeCount: number;
+  trophyBadgeTotal: number;
   onStart: () => void;
   onResumeSavedRun: () => void;
   onOpenCoop: () => void;
+  onOpenTrophies: () => void;
   onShuffleSeed: () => void;
   onChangeGameMode: (mode: GameMode) => void;
   onChangeTimeOfDay: (t: TimeOfDay) => void;
@@ -54,9 +58,12 @@ export function TitleOverlay({
   muted,
   language,
   savedRun,
+  trophyBadgeCount,
+  trophyBadgeTotal,
   onStart,
   onResumeSavedRun,
   onOpenCoop,
+  onOpenTrophies,
   onShuffleSeed,
   onChangeGameMode,
   onChangeTimeOfDay,
@@ -76,8 +83,23 @@ export function TitleOverlay({
         }}
       />
 
-      {/* Top-right Sound Toggle button so desktop & iPad players can mute/unmute Main Menu music */}
-      <div className="pointer-events-auto fixed top-3 right-3 sm:top-5 sm:right-6 z-20">
+      {/* Top-right Trophies & Sound Toolbar so desktop & iPad players can open Trophies or mute Main Menu music */}
+      <div className="pointer-events-auto fixed top-3 right-3 sm:top-5 sm:right-6 z-20 flex items-center gap-2">
+        <button
+          type="button"
+          data-testid="title-trophies-btn"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onOpenTrophies();
+          }}
+          className="h-10 sm:h-11 px-3 sm:px-3.5 rounded-xl flex items-center gap-2 bg-[#141e22]/88 hover:bg-[#1f2e34] border border-[#e8c77b]/40 text-[#fbf4e1] text-xs font-semibold transition-colors cursor-pointer active:scale-95 shadow-[0_8px_20px_rgba(8,12,16,0.45)] whitespace-nowrap"
+        >
+          <Trophy className="w-4 h-4 text-[#facc15] shrink-0" aria-hidden="true" />
+          <span>{ui.trophyOpenTitleBtn}</span>
+          <span className="font-mono-num text-[11px] px-1.5 py-0.5 rounded-md bg-[#2b2616] text-[#fde68a] border border-[#facc15]/35">
+            {trophyBadgeCount}/{trophyBadgeTotal}
+          </span>
+        </button>
         <button
           type="button"
           data-testid="title-mute-btn"
