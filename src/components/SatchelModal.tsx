@@ -60,7 +60,15 @@ export function SatchelModal({
       ? collectedQQs
       : collectedQQs.filter((q) => q.rarity === rarityFilter);
 
-  const unfoundQQs = allQQs.filter((q) => !hud.collectedIds.includes(q.id));
+  // Keep secret underground Prism Grotto QQs hidden from Clues until the player discovers the waterfall portal!
+  const unfoundQQs = allQQs.filter(
+    (q) => !hud.collectedIds.includes(q.id) && (!q.isCavernSecret || hud.cavernVisited),
+  );
+  const surfaceQQsTotal = hud.totalQQs || allQQs.filter((q) => !q.isCavernSecret).length;
+  const surfaceCollectedCount = collectedQQs.filter((q) => !q.isCavernSecret).length;
+  const secretIdSet = new Set(allQQs.filter((q) => q.isCavernSecret).map((q) => q.id));
+  const surfaceSecuredCount = hud.securedIds.filter((id) => !secretIdSet.has(id)).length;
+  const secretSecuredCount = hud.securedIds.length - surfaceSecuredCount;
 
   return (
     <div
@@ -78,11 +86,20 @@ export function SatchelModal({
             </h2>
             <p className="text-xs sm:text-[13px] text-[#d5ccb5] mt-1 leading-relaxed">
               <span className="font-semibold text-[#fbf4e1]">
-                {ui.foundCount(collectedQQs.length, allQQs.length)}
+                {ui.foundCount(surfaceCollectedCount, surfaceQQsTotal)}
               </span>
+              {hud.secretFoundCount > 0 && (
+                <>
+                  {' '}
+                  <span className="text-[#d8b4fe] font-semibold">
+                    (+{hud.secretFoundCount}/{hud.secretTotalCount} {ui.secretGrottoBadge})
+                  </span>
+                </>
+              )}
               {' · '}
               <span className="text-[#9ee6bc]">
-                {ui.safeAtCampCount(hud.securedIds.length, hud.sanctuaryCapacity)}
+                {ui.safeAtCampCount(surfaceSecuredCount, hud.sanctuaryCapacity)}
+                {secretSecuredCount > 0 ? ` (+${secretSecuredCount})` : ''}
               </span>
               {hud.carryingIds.length > 0 && (
                 <>
@@ -260,6 +277,11 @@ export function SatchelModal({
                             <span className="font-medium text-[#ebe3cf]">
                               {divineColorLabel ? `${divineColorLabel} ${speciesLabel}` : speciesLabel}
                             </span>
+                            {qq.isCavernSecret && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#7c3aed]/35 border border-[#c084fc]/55 text-[10px] font-semibold text-[#e9d5ff]">
+                                {ui.secretGrottoBadge}
+                              </span>
+                            )}
                             <span aria-hidden="true" className="text-[#78888d]">·</span>
                             <span>{getLocalizedShortZoneLabel(qq.zone, language)}</span>
                             <span aria-hidden="true" className="text-[#78888d]">·</span>

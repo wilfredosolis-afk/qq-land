@@ -67,6 +67,15 @@ export interface WorldMaterials {
   qqKoalaFurMap: THREE.CanvasTexture;
   qqKoalaRoughnessMap: THREE.CanvasTexture;
   qqKoalaNormal: THREE.CanvasTexture;
+  qqBatWingMap: THREE.CanvasTexture;
+  qqBatWingEmissiveMap: THREE.CanvasTexture;
+  qqBatWingNormal: THREE.CanvasTexture;
+  qqGeckoSkinMap: THREE.CanvasTexture;
+  qqGeckoEmissiveMap: THREE.CanvasTexture;
+  qqGeckoNormal: THREE.CanvasTexture;
+  qqPangolinCrystalMap: THREE.CanvasTexture;
+  qqPangolinCrystalRoughnessMap: THREE.CanvasTexture;
+  qqPangolinCrystalNormal: THREE.CanvasTexture;
   qqCalicoCatMap: THREE.CanvasTexture;
   qqRedPandaTailMap: THREE.CanvasTexture;
   qqIrisRoundMap: THREE.CanvasTexture;
@@ -1421,6 +1430,367 @@ function createQQKoalaFurTextures(size = 256): {
 }
 
 /**
+ * Bespoke Crystal Bat translucent amethyst-to-cyan patagium wing membrane PBR suite:
+ * - Albedo: rich twilight violet-indigo inner membrane fading to prismatic cyan along scalloped edges
+ * - Emissive: glowing bioluminescent crystal venation capillaries & star-spores
+ * - Sobel Normal: delicate chiropteran elastin cross-fibers & raised crystal veins
+ */
+function createQQBatWingTextures(size = 256): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} {
+  const cMap = document.createElement('canvas');
+  cMap.width = size;
+  cMap.height = size;
+  const ctx = cMap.getContext('2d')!;
+
+  const cEm = document.createElement('canvas');
+  cEm.width = size;
+  cEm.height = size;
+  const eCtx = cEm.getContext('2d')!;
+  eCtx.fillStyle = '#070312';
+  eCtx.fillRect(0, 0, size, size);
+
+  const cHeight = document.createElement('canvas');
+  cHeight.width = size;
+  cHeight.height = size;
+  const hCtx = cHeight.getContext('2d')!;
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+
+  const grad = ctx.createLinearGradient(0, 0, size, size);
+  grad.addColorStop(0.0, '#4c1d95');
+  grad.addColorStop(0.42, '#7e22ce');
+  grad.addColorStop(0.76, '#a855f7');
+  grad.addColorStop(1.0, '#38bdf8');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const sc = size / 256;
+
+  // Fine organic chiropteran elastin membrane cross-fibers
+  for (let i = 0; i < 240; i++) {
+    const x0 = ((i * 53) % size);
+    const y0 = ((i * 89) % size);
+    const dx = (18 + (i % 5) * 7) * sc;
+    const dy = ((i % 2 === 0 ? 1 : -1) * (10 + (i % 4) * 5)) * sc;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(216, 180, 254, 0.16)' : 'rgba(56, 189, 248, 0.14)';
+    ctx.lineWidth = 1.0 * sc;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(x0 + dx * 0.5, y0 + dy * 0.25, x0 + dx, y0 + dy);
+    ctx.stroke();
+
+    hCtx.strokeStyle = 'rgba(154,154,154,0.36)';
+    hCtx.lineWidth = 1.1 * sc;
+    hCtx.beginPath();
+    hCtx.moveTo(x0, y0);
+    hCtx.quadraticCurveTo(x0 + dx * 0.5, y0 + dy * 0.25, x0 + dx, y0 + dy);
+    hCtx.stroke();
+  }
+
+  // Branching luminous cyan-orchid crystal venation ribs across the wing membrane
+  for (let v = 0; v < 14; v++) {
+    const startX = ((v * 37) % size);
+    const startY = ((v * 19) % (size * 0.35));
+    const midX = startX + ((v % 3) - 1) * 34 * sc;
+    const midY = startY + 88 * sc;
+    const endX = midX + ((v % 2 === 0 ? 1 : -1) * 38) * sc;
+    const endY = Math.min(size, startY + 185 * sc);
+
+    ctx.strokeStyle = v % 2 === 0 ? 'rgba(165, 243, 252, 0.52)' : 'rgba(240, 171, 252, 0.48)';
+    ctx.lineWidth = 2.0 * sc;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(midX, midY, endX, endY);
+    ctx.stroke();
+
+    eCtx.strokeStyle = v % 2 === 0 ? 'rgba(103, 232, 249, 0.72)' : 'rgba(217, 70, 239, 0.65)';
+    eCtx.lineWidth = 2.6 * sc;
+    eCtx.beginPath();
+    eCtx.moveTo(startX, startY);
+    eCtx.quadraticCurveTo(midX, midY, endX, endY);
+    eCtx.stroke();
+
+    hCtx.strokeStyle = 'rgba(222,222,222,0.72)';
+    hCtx.lineWidth = 2.4 * sc;
+    hCtx.beginPath();
+    hCtx.moveTo(startX, startY);
+    hCtx.quadraticCurveTo(midX, midY, endX, endY);
+    hCtx.stroke();
+  }
+
+  // Tiny glowing crystalline stardust motes embedded in the membrane
+  for (let s = 0; s < 56; s++) {
+    const sx = (s * 71 + 17) % size;
+    const sy = (s * 113 + 29) % size;
+    const r = (1.2 + (s % 3) * 0.8) * sc;
+    eCtx.fillStyle = s % 2 === 0 ? 'rgba(165, 243, 252, 0.88)' : 'rgba(245, 208, 254, 0.85)';
+    eCtx.beginPath();
+    eCtx.arc(sx, sy, r * 1.4, 0, Math.PI * 2);
+    eCtx.fill();
+  }
+
+  const map = new THREE.CanvasTexture(cMap);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+
+  const emissiveMap = new THREE.CanvasTexture(cEm);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightCanvasToNormalMap(cHeight, 2.2, 1, 1);
+  return { map, emissiveMap, normalMap };
+}
+
+/**
+ * Bespoke Glow Gecko pebbled amphibian skin + bioluminescent constellation rosette PBR suite:
+ * - ~1,200 beaded dermal micro-tubercles (authentic leopard/crested-gecko pebbled skin relief!)
+ * - Deep cavern emerald-teal & midnight-indigo camouflage dapple
+ * - Glowing neon-mint & aqua bioluminescent ocelli spots in the emissive channel
+ */
+function createQQGeckoSkinTextures(size = 256): {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} {
+  const cMap = document.createElement('canvas');
+  cMap.width = size;
+  cMap.height = size;
+  const ctx = cMap.getContext('2d')!;
+
+  const cEm = document.createElement('canvas');
+  cEm.width = size;
+  cEm.height = size;
+  const eCtx = cEm.getContext('2d')!;
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, size, size);
+
+  const cHeight = document.createElement('canvas');
+  cHeight.width = size;
+  cHeight.height = size;
+  const hCtx = cHeight.getContext('2d')!;
+  hCtx.fillStyle = '#6c6c6c';
+  hCtx.fillRect(0, 0, size, size);
+
+  const bg = ctx.createLinearGradient(0, 0, 0, size);
+  bg.addColorStop(0.0, '#0d9488');
+  bg.addColorStop(0.45, '#10b981');
+  bg.addColorStop(0.8, '#0f766e');
+  bg.addColorStop(1.0, '#1e3a5f');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  const sc = size / 256;
+
+  // Soft cavern indigo & moss camouflage bands
+  for (let b = 0; b < 18; b++) {
+    const bx = ((b * 83 + 19) % size);
+    const by = ((b * 137 + 31) % size);
+    const br = (22 + (b % 4) * 10) * sc;
+    const g = ctx.createRadialGradient(bx, by, br * 0.1, bx, by, br);
+    g.addColorStop(0, b % 2 === 0 ? 'rgba(17, 36, 68, 0.45)' : 'rgba(52, 211, 153, 0.34)');
+    g.addColorStop(1, 'rgba(15, 118, 110, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Dense beaded gecko dermal granular tubercles (gives authentic pebbled wet gecko skin speculars!)
+  const beadCols = 34;
+  const cell = size / beadCols;
+  for (let gy = 0; gy < beadCols; gy++) {
+    for (let gx = 0; gx < beadCols; gx++) {
+      const jitterX = (((gx * 17 + gy * 31) % 7) - 3) * 0.08 * cell;
+      const jitterY = (((gx * 29 + gy * 13) % 7) - 3) * 0.08 * cell;
+      const cx = ((gx + (gy % 2) * 0.5) * cell + jitterX + size) % size;
+      const cy = (gy * cell + jitterY + size) % size;
+      const rad = cell * (0.42 + ((gx + gy) % 3) * 0.05);
+
+      const hg = hCtx.createRadialGradient(cx - rad * 0.15, cy - rad * 0.15, rad * 0.08, cx, cy, rad);
+      hg.addColorStop(0, '#f0f0f0');
+      hg.addColorStop(0.65, '#bdbdbd');
+      hg.addColorStop(1, '#585858');
+      hCtx.fillStyle = hg;
+      hCtx.beginPath();
+      hCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+      hCtx.fill();
+
+      ctx.fillStyle = (gx + gy) % 5 === 0 ? 'rgba(167, 243, 208, 0.15)' : 'rgba(6, 78, 59, 0.14)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Bioluminescent neon-mint & cyan cave-constellation ocelli rosettes!
+  const rosettes: Array<[number, number, number, boolean]> = [
+    [36, 38, 12, true],
+    [114, 28, 10, false],
+    [198, 44, 13, true],
+    [68, 102, 14, false],
+    [156, 112, 11, true],
+    [226, 118, 9, false],
+    [42, 174, 12, true],
+    [124, 184, 14, false],
+    [204, 192, 11, true],
+    [92, 232, 10, true],
+  ];
+  for (const [rx0, ry0, rr0, isMint] of rosettes) {
+    const rx = rx0 * sc;
+    const ry = ry0 * sc;
+    const rr = rr0 * sc;
+
+    // Dark midnight rim around bioluminescent spot (authentic gecko ocellus contrast!)
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.beginPath();
+    ctx.arc(rx, ry, rr * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = isMint ? '#6ee7b7' : '#67e8f9';
+    ctx.beginPath();
+    ctx.arc(rx, ry, rr * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ecfeff';
+    ctx.beginPath();
+    ctx.arc(rx, ry, rr * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+
+    const em = eCtx.createRadialGradient(rx, ry, rr * 0.1, rx, ry, rr * 1.45);
+    em.addColorStop(0, 'rgba(236, 254, 255, 0.96)');
+    em.addColorStop(0.45, isMint ? 'rgba(52, 211, 153, 0.82)' : 'rgba(34, 211, 238, 0.82)');
+    em.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    eCtx.fillStyle = em;
+    eCtx.beginPath();
+    eCtx.arc(rx, ry, rr * 1.45, 0, Math.PI * 2);
+    eCtx.fill();
+  }
+
+  const map = new THREE.CanvasTexture(cMap);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(1.6, 1.6);
+
+  const emissiveMap = new THREE.CanvasTexture(cEm);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.wrapS = THREE.RepeatWrapping;
+  emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.repeat.set(1.6, 1.6);
+
+  const normalMap = heightCanvasToNormalMap(cHeight, 2.85, 1.6, 1.6);
+  return { map, emissiveMap, normalMap };
+}
+
+/**
+ * Bespoke Legendary Amethyst Pangolin crystal-keratin armor scale PBR suite:
+ * - Natural amethyst & rose-quartz chevron crystal growth bands
+ * - Fine longitudinal pangolin scale striations & central keel highlight in Sobel normal map
+ * - Pearlescent specular roughness map (mirror-glossy crystal ridges + satin growth rings)
+ */
+function createQQPangolinCrystalTextures(size = 256): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} {
+  const cMap = document.createElement('canvas');
+  cMap.width = size;
+  cMap.height = size;
+  const ctx = cMap.getContext('2d')!;
+
+  const cRough = document.createElement('canvas');
+  cRough.width = size;
+  cRough.height = size;
+  const rCtx = cRough.getContext('2d')!;
+  rCtx.fillStyle = '#484848';
+  rCtx.fillRect(0, 0, size, size);
+
+  const cHeight = document.createElement('canvas');
+  cHeight.width = size;
+  cHeight.height = size;
+  const hCtx = cHeight.getContext('2d')!;
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+
+  // Rich natural amethyst-to-rose-quartz mineral gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, size);
+  grad.addColorStop(0.0, '#6b21a8');
+  grad.addColorStop(0.38, '#9333ea');
+  grad.addColorStop(0.72, '#c084fc');
+  grad.addColorStop(0.9, '#f0abfc');
+  grad.addColorStop(1.0, '#fdf4ff');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const sc = size / 256;
+
+  // Natural crystal chevron phantom growth bands across each scale
+  for (let b = 0; b < 14; b++) {
+    const y = (b / 14) * size;
+    ctx.strokeStyle =
+      b % 2 === 0 ? 'rgba(250, 232, 255, 0.28)' : 'rgba(88, 28, 135, 0.26)';
+    ctx.lineWidth = (3.2 + (b % 3) * 1.4) * sc;
+    ctx.beginPath();
+    ctx.moveTo(0, y + 18 * sc);
+    ctx.quadraticCurveTo(size * 0.5, y - 16 * sc, size, y + 18 * sc);
+    ctx.stroke();
+
+    hCtx.strokeStyle = b % 2 === 0 ? 'rgba(176,176,176,0.45)' : 'rgba(96,96,96,0.45)';
+    hCtx.lineWidth = 2.8 * sc;
+    hCtx.beginPath();
+    hCtx.moveTo(0, y + 18 * sc);
+    hCtx.quadraticCurveTo(size * 0.5, y - 16 * sc, size, y + 18 * sc);
+    hCtx.stroke();
+  }
+
+  // Fine longitudinal keratin-crystal striations (authentic real-world pangolin scale ridges!)
+  const ridgeCount = 44;
+  for (let r = 0; r < ridgeCount; r++) {
+    const x = (r / ridgeCount) * size;
+    const isBright = r % 2 === 0;
+    ctx.strokeStyle = isBright ? 'rgba(253, 244, 255, 0.18)' : 'rgba(76, 29, 149, 0.16)';
+    ctx.lineWidth = 1.6 * sc;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + (size * 0.5 - x) * 0.12, size);
+    ctx.stroke();
+
+    hCtx.strokeStyle = isBright ? 'rgba(218,218,218,0.62)' : 'rgba(72,72,72,0.58)';
+    hCtx.lineWidth = 1.8 * sc;
+    hCtx.beginPath();
+    hCtx.moveTo(x, 0);
+    hCtx.lineTo(x + (size * 0.5 - x) * 0.12, size);
+    hCtx.stroke();
+
+    rCtx.strokeStyle = isBright ? '#222222' : '#7a7a7a';
+    rCtx.lineWidth = 1.8 * sc;
+    rCtx.beginPath();
+    rCtx.moveTo(x, 0);
+    rCtx.lineTo(x + (size * 0.5 - x) * 0.12, size);
+    rCtx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(cMap);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+
+  const roughnessMap = new THREE.CanvasTexture(cRough);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightCanvasToNormalMap(cHeight, 2.6, 1, 1);
+  return { map, roughnessMap, normalMap };
+}
+
+/**
  * Seamless painted Calico Cat fur albedo texture (warm ivory-cream coat with soft ginger-orange
  * & espresso-chocolate forehead/crown patches + velvety fur brushstrokes) for Mochi inside
  * the Cat Tea Conservatory — eliminates protruding forehead patch spheres cleanly!
@@ -1977,6 +2347,9 @@ export function createWorldMaterials(
   const qqShellPatternMap = createQQShellPatternTexture(bumpSize);
   const octopusTex = createQQOctopusTextures(creatureTexSize);
   const koalaTex = createQQKoalaFurTextures(creatureTexSize);
+  const batWingTex = createQQBatWingTextures(creatureTexSize);
+  const geckoTex = createQQGeckoSkinTextures(creatureTexSize);
+  const pangolinTex = createQQPangolinCrystalTextures(creatureTexSize);
   const qqCalicoCatMap = createQQCalicoCatTexture(bumpSize);
   const qqRedPandaTailMap = createQQRedPandaTailTexture(bumpSize);
   const qqIrisRoundMap = createSoulfulIrisTexture('round', 256);
@@ -2041,6 +2414,15 @@ export function createWorldMaterials(
     koalaTex.map,
     koalaTex.roughnessMap,
     koalaTex.normalMap,
+    batWingTex.map,
+    batWingTex.emissiveMap,
+    batWingTex.normalMap,
+    geckoTex.map,
+    geckoTex.emissiveMap,
+    geckoTex.normalMap,
+    pangolinTex.map,
+    pangolinTex.roughnessMap,
+    pangolinTex.normalMap,
     qqCalicoCatMap,
     qqRedPandaTailMap,
     qqIrisRoundMap,
@@ -2493,6 +2875,15 @@ if (dsSandW > 0.001) {
     qqKoalaFurMap: koalaTex.map,
     qqKoalaRoughnessMap: koalaTex.roughnessMap,
     qqKoalaNormal: koalaTex.normalMap,
+    qqBatWingMap: batWingTex.map,
+    qqBatWingEmissiveMap: batWingTex.emissiveMap,
+    qqBatWingNormal: batWingTex.normalMap,
+    qqGeckoSkinMap: geckoTex.map,
+    qqGeckoEmissiveMap: geckoTex.emissiveMap,
+    qqGeckoNormal: geckoTex.normalMap,
+    qqPangolinCrystalMap: pangolinTex.map,
+    qqPangolinCrystalRoughnessMap: pangolinTex.roughnessMap,
+    qqPangolinCrystalNormal: pangolinTex.normalMap,
     qqCalicoCatMap,
     qqRedPandaTailMap,
     qqIrisRoundMap,

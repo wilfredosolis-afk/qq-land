@@ -37,6 +37,10 @@ export interface QQVisualRig {
   capeMesh?: THREE.Object3D;
   innerGlowCore?: THREE.Mesh;
   ambientOrbs?: THREE.Object3D[];
+  wingWrists?: THREE.Object3D[];
+  tailTip?: THREE.Object3D | null;
+  throatSac?: THREE.Mesh | null;
+  emissivePulseMat?: THREE.MeshStandardMaterial;
   baseScale: number;
   shadowDisc: THREE.Mesh;
   divineFinish?: DivineFinish;
@@ -344,6 +348,172 @@ const SHARED_STARFISH_GEO = (() => {
     bevelSegments: 2,
   });
   geo.center();
+  return geo;
+})();
+
+/**
+ * Shared high-poly beveled teardrop Pangolin armor shield-scale geometry (~280 smooth tris, zero blocky facets!):
+ * - Smooth Bezier artichoke-petal silhouette with 3-segment rounded bevels
+ * - Transverse carapace arch + subtle longitudinal dorsal keel + natural downward distal scoop
+ * - Planar [0..1] UVs so `qqPangolinCrystalMap` & `qqPangolinCrystalNormal` project chevron crystal bands cleanly!
+ */
+const SHARED_PANGOLIN_SCALE_GEO = (() => {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.bezierCurveTo(0.068, 0.008, 0.105, 0.065, 0.088, 0.135);
+  shape.bezierCurveTo(0.068, 0.205, 0.026, 0.255, 0, 0.275);
+  shape.bezierCurveTo(-0.026, 0.255, -0.068, 0.205, -0.088, 0.135);
+  shape.bezierCurveTo(-0.105, 0.065, -0.068, 0.008, 0, 0);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.016,
+    bevelEnabled: true,
+    bevelThickness: 0.007,
+    bevelSize: 0.007,
+    bevelSegments: 3,
+    curveSegments: 14,
+  });
+
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const t = Math.max(0, Math.min(1, y / 0.275));
+    const lat = x / 0.105;
+    // Author directly in horizontal dorsal shingle space:
+    // - width along X, length backward along +Z (0..0.275), convex beveled jewel keel facing UP (+Y)!
+    const crossArch = -lat * lat * 0.03;
+    const keel = (1 - Math.min(1, Math.abs(lat) * 1.35)) * Math.sin(t * Math.PI) * 0.016;
+    const lengthDrop = -t * t * 0.028;
+    const thicknessY = z - 0.008 + crossArch + keel + lengthDrop;
+    pos.setXYZ(i, x, thicknessY, y);
+    uv.setXY(i, Math.max(0.01, Math.min(0.99, 0.5 + lat * 0.48)), Math.max(0.01, Math.min(0.99, t)));
+  }
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+})();
+
+/**
+ * Builds a smooth, cambered high-poly scalloped chiropteran bat-wing membrane mesh (right-side +X;
+ * mirror X scale `-1` or negative side vertex X for left wing — here parameterized for +X with DoubleSide!).
+ */
+function createSculptedBatMembraneGeometry(isOuterHand: boolean): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  if (!isOuterHand) {
+    // Inner Plagiopatagium: shoulder (0, 0.08) -> wrist (0.30, 0.16) -> trailing ankle (0.03, -0.18)
+    shape.moveTo(0, 0.08);
+    shape.bezierCurveTo(0.11, 0.15, 0.22, 0.18, 0.30, 0.15);
+    shape.lineTo(0.28, -0.09);
+    // Deep graceful chiropteran scalloped trailing edge bay
+    shape.bezierCurveTo(0.20, -0.03, 0.11, -0.06, 0.03, -0.17);
+    shape.bezierCurveTo(0.01, -0.08, 0.0, 0.0, 0, 0.08);
+  } else {
+    // Outer Dactylopatagium (Hand-Wing): wrist (0, 0.15) -> wingtip (0.48, 0.03) -> 3 scalloped finger bays back to (0, -0.09)
+    shape.moveTo(0, 0.15);
+    shape.bezierCurveTo(0.16, 0.17, 0.34, 0.12, 0.48, 0.02);
+    // Scallop bay 1 (between 3rd & 4th digit)
+    shape.bezierCurveTo(0.40, -0.02, 0.35, -0.06, 0.33, -0.13);
+    // Scallop bay 2 (between 4th & 5th digit)
+    shape.bezierCurveTo(0.25, -0.06, 0.19, -0.08, 0.15, -0.15);
+    // Scallop bay 3 (back to inner wrist margin)
+    shape.bezierCurveTo(0.09, -0.08, 0.04, -0.07, 0, -0.09);
+    shape.lineTo(0, 0.15);
+  }
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.006,
+    bevelEnabled: true,
+    bevelThickness: 0.0025,
+    bevelSize: 0.0025,
+    bevelSegments: 2,
+    curveSegments: 18,
+  });
+
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  const span = isOuterHand ? 0.48 : 0.30;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const u = Math.max(0, Math.min(1, x / span));
+    const v = Math.max(0, Math.min(1, (y + 0.18) / 0.36));
+    // Natural aerodynamic bat-wing camber billow (+Z forward/upward cup!)
+    const camber = Math.sin(u * Math.PI) * Math.sin(v * Math.PI) * (isOuterHand ? 0.038 : 0.028);
+    const sweepBack = u * u * (isOuterHand ? 0.055 : 0.02);
+    pos.setZ(i, z - camber + sweepBack);
+    uv.setXY(i, u, v);
+  }
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const SHARED_BAT_INNER_MEMBRANE_GEO = createSculptedBatMembraneGeometry(false);
+const SHARED_BAT_OUTER_MEMBRANE_GEO = createSculptedBatMembraneGeometry(true);
+
+/**
+ * Shared high-poly concave spoon-cupped Echo-Bat ear pinna with 4 delicate transverse acoustic pleats
+ * (replaces blocky ConeGeometry with an organic curved 22x18 mammalian shell!).
+ */
+const SHARED_BAT_CUPPED_EAR_GEO = (() => {
+  const segU = 22;
+  const segV = 18;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV; // 0 = ear base on skull, 1 = rounded ear apex
+    // Tear-spoon width profile: narrow base -> wide rounded mid-pinna -> soft rounded apex
+    const widthProfile = Math.sin(Math.pow(v, 0.72) * Math.PI) * (1 - 0.15 * v);
+    const halfW = 0.022 + 0.095 * widthProfile;
+    const y = v * 0.33;
+    // Gentle backward & outward organic ear sweep + acoustic transverse pleat ripples
+    const pleat = Math.sin(v * Math.PI * 7.0) * 0.0045 * Math.sin(v * Math.PI);
+
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU; // -1..+1 across concave front opening + closed back shell
+      const theta = u * Math.PI * 2;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      const x = cosT * halfW;
+      // Front face (sinT < 0 -> -Z) is deeply concave spoon-cupped; back face (+Z) is smoothly convex!
+      let z: number;
+      if (sinT < 0) {
+        // Concave inner ear bowl facing forward (-Z)
+        const cupDepth = 0.036 * widthProfile;
+        z = -sinT * cupDepth * 0.55 - 0.012 * widthProfile + pleat;
+      } else {
+        // Rounded outer back of ear (+Z)
+        z = sinT * (0.034 * widthProfile + 0.01) + pleat * 0.5;
+      }
+      z += v * v * 0.028;
+      positions.push(x, y, z);
+      uvs.push(u, v);
+    }
+  }
+
+  const stride = segU + 1;
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * stride + iu;
+      const b = (iv + 1) * stride + iu;
+      const c = (iv + 1) * stride + (iu + 1);
+      const d = iv * stride + (iu + 1);
+      indices.push(a, b, d);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
   return geo;
 })();
 
@@ -712,6 +882,12 @@ const ALL_SHARED_QQ_MODEL_RESOURCES: readonly unknown[] = [
   SHARED_POLAR_ICE_GEM_MAT,
   SHARED_POLAR_PAW_PAD_MAT,
   SHARED_POLAR_INNER_EAR_MAT,
+  SHARED_EUCALYPTUS_LEAF_GEO,
+  SHARED_STARFISH_GEO,
+  SHARED_PANGOLIN_SCALE_GEO,
+  SHARED_BAT_INNER_MEMBRANE_GEO,
+  SHARED_BAT_OUTER_MEMBRANE_GEO,
+  SHARED_BAT_CUPPED_EAR_GEO,
   SHARED_LEAF_GEO,
   SHARED_STEM_GEO,
   SHARED_MUSHROOM_CAP_GEO,
@@ -1432,10 +1608,14 @@ export function buildQQCreatureRig(qq: QQCreature, mats: WorldMaterials): QQVisu
   const flamePlumes: THREE.Object3D[] = [];
   const flameEmbers: THREE.Object3D[] = [];
   const ambientOrbs: THREE.Object3D[] = [];
+  const wingWrists: THREE.Object3D[] = [];
   let eyes: QQEyeRig | null = null;
   let capeMesh: THREE.Object3D | undefined;
   let innerGlowCore: THREE.Mesh | undefined;
   let tail: THREE.Object3D | null = null;
+  let tailTip: THREE.Object3D | null = null;
+  let throatSac: THREE.Mesh | null = null;
+  let emissivePulseMat: THREE.MeshStandardMaterial | undefined;
   let haloMesh: THREE.Object3D | null = null;
   let haloHeightY = 1.05;
 
@@ -4849,6 +5029,1092 @@ export function buildQQCreatureRig(qq: QQCreature, mats: WorldMaterials): QQVisu
     bodyGroup.add(headGroup);
 
     haloHeightY = 1.32;
+  } else if (arch === 'qq_crystal_bat') {
+    // =========================================================================
+    // ARCHETYPE 18: CRYSTAL BAT (Prism Grotto Secret Rare) — Ultra-Plush Midnight
+    // Velvet Echo-Bat with Fluffy Snowy-Lavender Neck Ruff, 2-Joint Articulated
+    // Veined Crystal-Membrane Chiropteran Wings, Sculpted Concave Fluted Pinnae,
+    // Heart Leaf-Nose, Articulated Prism Lantern Tail & Orbiting Sonic Echoes!
+    // =========================================================================
+    const batCoatMat = createCreatureMaterial(mats, realism, {
+      color: divineFinish ? primaryColor : new THREE.Color(primaryColor),
+      map: divineFinish ? null : mats.qqVelvetFurMap,
+      roughnessMap: divineFinish ? null : mats.qqVelvetRoughnessMap,
+      normalMap: mats.furNormal,
+      normalScale: 0.78,
+      roughness: 0.82,
+      metalness: 0.04,
+      sheen: 0.96,
+      sheenRoughness: 0.52,
+      sheenColor: new THREE.Color('#e9d5ff'),
+    });
+    const batRuffMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 1.05, sssStrength: 0.48 },
+      {
+        color: divineFinish ? secondaryColor : new THREE.Color('#f5edff'),
+        map: divineFinish ? null : mats.qqVelvetFurMap,
+        roughnessMap: divineFinish ? null : mats.qqVelvetRoughnessMap,
+        normalMap: mats.furNormal,
+        normalScale: 0.66,
+        roughness: 0.84,
+        metalness: 0.02,
+        sheen: 0.98,
+        sheenRoughness: 0.48,
+        sheenColor: 0xffffff,
+      },
+    );
+    const wingMembraneMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 1.15, sssStrength: 0.62, pearlGlowStrength: 0.65 },
+      {
+        color: '#ffffff',
+        map: mats.qqBatWingMap,
+        emissiveMap: mats.qqBatWingEmissiveMap,
+        normalMap: mats.qqBatWingNormal,
+        normalScale: 0.72,
+        emissive: '#c084fc',
+        emissiveIntensity: 0.88,
+        roughness: 0.24,
+        metalness: 0.14,
+        clearcoat: 0.62,
+        clearcoatRoughness: 0.18,
+        iridescence: 0.78,
+        iridescenceIOR: 1.42,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+      },
+    );
+    emissivePulseMat = wingMembraneMat;
+
+    const crystalJewelMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 1.1, pearlGlowStrength: 0.72 },
+      {
+        color: '#a5f3fc',
+        normalMap: mats.qqPangolinCrystalNormal,
+        normalScale: 0.35,
+        emissive: '#22d3ee',
+        emissiveIntensity: 0.85,
+        roughness: 0.12,
+        metalness: 0.24,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+        iridescence: 0.85,
+      },
+    );
+    const earInnerMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 0.95, sssStrength: 0.55 },
+      {
+        color: '#f5d0fe',
+        normalMap: mats.organicNormal,
+        normalScale: 0.32,
+        emissive: '#c026d3',
+        emissiveIntensity: 0.32,
+        roughness: 0.52,
+        sheen: 0.65,
+        sheenColor: '#fae8ff',
+      },
+    );
+
+    // 1. High-Poly 26-Segment Sculpted Plump Teardrop Bat Torso + Fluffy Snowy-Lavender Neck Ruff!
+    const batTorsoPts = [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(0.11, 0.03),
+      new THREE.Vector2(0.205, 0.13),
+      new THREE.Vector2(0.242, 0.27),
+      new THREE.Vector2(0.225, 0.4),
+      new THREE.Vector2(0.165, 0.49),
+      new THREE.Vector2(0.01, 0.52),
+    ];
+    const torso = new THREE.Mesh(new THREE.LatheGeometry(batTorsoPts, 26), batCoatMat);
+    torso.scale.set(0.98, 1.0, 0.92);
+    torso.position.set(0, 0.31, 0.01);
+    torso.castShadow = true;
+
+    // Plush heart-shaped lavender-cream velvet chest fluff
+    const chestFluff = new THREE.Mesh(new THREE.SphereGeometry(0.185, 22, 18), batRuffMat);
+    chestFluff.scale.set(0.95, 1.04, 0.68);
+    chestFluff.position.set(0, 0.56, -0.13);
+
+    // Fluffy 12-tuft Honduran/vesper bat neck ruff collar framing the head!
+    const ruffGroup = new THREE.Group();
+    ruffGroup.position.set(0, 0.72, -0.05);
+    for (let r = 0; r < 12; r++) {
+      const a = (r / 12) * Math.PI * 2;
+      const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), batRuffMat);
+      const frontBoost = Math.max(0, -Math.cos(a)) * 0.28;
+      tuft.scale.set(0.92, 0.76 + frontBoost * 0.4, 1.32 + frontBoost);
+      tuft.position.set(Math.sin(a) * 0.175, -frontBoost * 0.05, Math.cos(a) * 0.165);
+      tuft.rotation.y = a;
+      tuft.rotation.x = 0.28;
+      ruffGroup.add(tuft);
+    }
+
+    // 2. Cute Tucked Dangling Bat Feet with 3 Curved Crystal Gripping Talons Each
+    [-1, 1].forEach((side) => {
+      const foot = new THREE.Group();
+      foot.position.set(side * 0.098, 0.33, -0.02);
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.075, 8, 12), batCoatMat);
+      thigh.rotation.x = 0.25;
+      const paw = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), batCoatMat);
+      paw.scale.set(1.05, 0.72, 1.25);
+      paw.position.set(0, -0.062, -0.02);
+      foot.add(thigh, paw);
+      for (let t = -1; t <= 1; t++) {
+        const clawCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(t * 0.014, -0.068, -0.04),
+          new THREE.Vector3(t * 0.016, -0.092, -0.062),
+          new THREE.Vector3(t * 0.016, -0.118, -0.048),
+        ]);
+        const claw = new THREE.Mesh(
+          createTaperedTubeGeometry(clawCurve, 8, 0.0085, 0.002, 6, 0.8),
+          crystalJewelMat,
+        );
+        foot.add(claw);
+      }
+      bodyGroup.add(foot);
+      legs.push(foot);
+    });
+
+    // 3. Two-Stage Articulated Chiropteran Crystal-Membrane Wings (`wings` shoulder + `wingWrists` hand-fan!)
+    [-1, 1].forEach((side) => {
+      const wingGrp = new THREE.Group();
+      wingGrp.position.set(side * 0.185, 0.62, 0.02);
+
+      // Inner shoulder-to-wrist humerus & radius bone
+      const innerBoneCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.08, 0),
+        new THREE.Vector3(side * 0.14, 0.145, -0.018),
+        new THREE.Vector3(side * 0.295, 0.15, 0.012),
+      ]);
+      const innerBone = new THREE.Mesh(
+        createTaperedTubeGeometry(innerBoneCurve, 14, 0.028, 0.019, 10, 0.75),
+        batCoatMat,
+      );
+
+      // Smooth cambered inner patagium membrane
+      const innerMembrane = new THREE.Mesh(SHARED_BAT_INNER_MEMBRANE_GEO, wingMembraneMat);
+      innerMembrane.scale.x = side;
+      innerMembrane.castShadow = true;
+
+      // Curved crystal wrist thumb-claw
+      const thumbCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.285, 0.155, 0.008),
+        new THREE.Vector3(side * 0.305, 0.215, -0.024),
+        new THREE.Vector3(side * 0.29, 0.245, -0.045),
+      ]);
+      const thumbClaw = new THREE.Mesh(
+        createTaperedTubeGeometry(thumbCurve, 8, 0.014, 0.003, 7, 0.8),
+        crystalJewelMat,
+      );
+      wingGrp.add(innerBone, innerMembrane, thumbClaw);
+
+      // Articulated Outer Hand-Wing pivoted cleanly at the wrist joint!
+      const wristGrp = new THREE.Group();
+      wristGrp.position.set(side * 0.295, 0, 0.012);
+      wristGrp.userData.side = side;
+
+      const outerMembrane = new THREE.Mesh(SHARED_BAT_OUTER_MEMBRANE_GEO, wingMembraneMat);
+      outerMembrane.scale.x = side;
+      outerMembrane.castShadow = true;
+      wristGrp.add(outerMembrane);
+
+      // 3 sweeping anatomical chiropteran finger-spar bones radiating from the wrist!
+      const fingerTargets: Array<[number, number, number, number]> = [
+        [0.48, 0.02, 0.055, 0.015],  // Leading 3rd digit out to wingtip
+        [0.33, -0.13, 0.036, 0.012], // Mid 4th digit to scallop peak 1
+        [0.15, -0.15, 0.018, 0.011], // Inner 5th digit to scallop peak 2
+      ];
+      fingerTargets.forEach(([fx, fy, fz, baseR]) => {
+        const fCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 0.15, 0),
+          new THREE.Vector3(side * fx * 0.52, 0.15 + (fy - 0.15) * 0.42, fz * 0.35),
+          new THREE.Vector3(side * fx, fy, fz),
+        ]);
+        const spar = new THREE.Mesh(
+          createTaperedTubeGeometry(fCurve, 12, baseR, 0.004, 8, 0.8),
+          batCoatMat,
+        );
+        const dewTip = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), crystalJewelMat);
+        dewTip.scale.set(1.25, 0.85, 0.85);
+        dewTip.position.set(side * fx, fy, fz);
+        wristGrp.add(spar, dewTip);
+      });
+
+      wingGrp.add(wristGrp);
+      bodyGroup.add(wingGrp);
+      wings.push(wingGrp);
+      wingWrists.push(wristGrp);
+    });
+
+    // 4. Two-Stage Articulated Pendulum Tail Holding a Smooth Lathed Prism Teardrop Lantern!
+    const batTailGrp = new THREE.Group();
+    batTailGrp.position.set(0, 0.36, 0.14);
+    const batTailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -0.09, 0.14),
+      new THREE.Vector3(0, -0.05, 0.28),
+    ]);
+    const batTailMesh = new THREE.Mesh(
+      createTaperedTubeGeometry(batTailCurve, 16, 0.032, 0.013, 10, 0.8),
+      batCoatMat,
+    );
+    batTailGrp.add(batTailMesh);
+
+    const lanternPivot = new THREE.Group();
+    lanternPivot.position.set(0, -0.05, 0.285);
+    const lanternPts = [
+      new THREE.Vector2(0.005, -0.09),
+      new THREE.Vector2(0.042, -0.045),
+      new THREE.Vector2(0.054, 0.0),
+      new THREE.Vector2(0.032, 0.052),
+      new THREE.Vector2(0.005, 0.082),
+    ];
+    const tailLantern = new THREE.Mesh(new THREE.LatheGeometry(lanternPts, 16), crystalJewelMat);
+    const tailHaloRing = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.006, 8, 20), earInnerMat);
+    tailHaloRing.rotation.x = Math.PI / 2;
+    lanternPivot.add(tailLantern, tailHaloRing);
+    batTailGrp.add(lanternPivot);
+    bodyGroup.add(batTailGrp);
+    tail = batTailGrp;
+    tailTip = lanternPivot;
+
+    // 5. High-Poly Sculpted Echo-Bat Head with Concave Fluted Pinnae, Heart Leaf-Nose & Fuzzy Cheeks!
+    headGroup.position.set(0, 0.85, -0.07);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.225, 28, 22), batCoatMat);
+    skull.scale.set(1.12, 0.96, 1.02);
+    skull.castShadow = true;
+
+    // Fluffy plush bat cheek tufts
+    [-1, 1].forEach((side) => {
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.088, 14, 12), batCoatMat);
+      cheek.scale.set(1.15, 0.82, 0.88);
+      cheek.position.set(side * 0.165, -0.045, -0.075);
+      headGroup.add(cheek);
+    });
+
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.102, 18, 14), batRuffMat);
+    muzzle.scale.set(1.18, 0.78, 0.85);
+    muzzle.position.set(0, -0.052, -0.172);
+
+    // Sculpted beveled Heart-Shaped Leaf-Nose (authentic leaf-nosed bat charm!)
+    const leafNoseShape = new THREE.Shape();
+    leafNoseShape.moveTo(0, -0.026);
+    leafNoseShape.bezierCurveTo(0.032, -0.022, 0.036, 0.008, 0, 0.038);
+    leafNoseShape.bezierCurveTo(-0.036, 0.008, -0.032, -0.022, 0, -0.026);
+    const leafNoseGeo = new THREE.ExtrudeGeometry(leafNoseShape, {
+      depth: 0.01,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.004,
+      bevelSegments: 2,
+      curveSegments: 10,
+    });
+    const batNose = new THREE.Mesh(leafNoseGeo, earInnerMat);
+    batNose.position.set(0, -0.026, -0.246);
+    batNose.rotation.x = -0.18;
+
+    // Smooth lathed forehead crystal star-drop jewel
+    const browGem = new THREE.Mesh(new THREE.SphereGeometry(0.038, 16, 12), crystalJewelMat);
+    browGem.scale.set(0.75, 1.32, 0.55);
+    browGem.position.set(0, 0.125, -0.195);
+
+    // Oversized Concave Spoon-Cupped Acoustic Echo-Ears (registered in `ears[]` for radar swivels!)
+    [-1, 1].forEach((side) => {
+      const earPivot = new THREE.Group();
+      const baseRotZ = side * -0.34;
+      earPivot.position.set(side * 0.135, 0.13, 0.01);
+      earPivot.rotation.set(-0.1, side * 0.22, baseRotZ);
+      earPivot.userData.baseRotZ = baseRotZ;
+
+      const outerPinna = new THREE.Mesh(SHARED_BAT_CUPPED_EAR_GEO, batCoatMat);
+      outerPinna.castShadow = true;
+      const innerPinna = new THREE.Mesh(SHARED_BAT_CUPPED_EAR_GEO, earInnerMat);
+      innerPinna.scale.set(0.8, 0.88, 0.72);
+      innerPinna.position.set(0, 0.018, -0.009);
+
+      // Cute fluffy inner ear-base tragus fur puff
+      const earFluff = new THREE.Mesh(new THREE.SphereGeometry(0.048, 12, 10), batRuffMat);
+      earFluff.scale.set(1.1, 0.85, 0.8);
+      earFluff.position.set(0, 0.04, -0.022);
+
+      earPivot.add(outerPinna, innerPinna, earFluff);
+      headGroup.add(earPivot);
+      ears.push(earPivot);
+    });
+
+    // Gentle bat smile & tiny curved ivory fangs
+    const batSmileCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.052, -0.072, -0.215),
+      new THREE.Vector3(0, -0.086, -0.236),
+      new THREE.Vector3(0.052, -0.072, -0.215),
+    ]);
+    const batSmile = new THREE.Mesh(
+      new THREE.TubeGeometry(batSmileCurve, 12, 0.006, 6, false),
+      SHARED_EYE_LASH_MAT,
+    );
+    [-1, 1].forEach((side) => {
+      const fangCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.034, -0.075, -0.222),
+        new THREE.Vector3(side * 0.032, -0.104, -0.224),
+      ]);
+      const fang = new THREE.Mesh(
+        createTaperedTubeGeometry(fangCurve, 6, 0.0085, 0.0018, 6, 0.85),
+        SHARED_HORN_IVORY_MAT,
+      );
+      headGroup.add(fang);
+    });
+
+    eyes = buildSoulfulEyes(
+      headGroup,
+      0.098,
+      0.032,
+      -0.178,
+      0.058,
+      '#fb7185',
+      '#240718',
+      batCoatMat,
+      mats,
+      true,
+      'round',
+    );
+
+    // 3 Orbiting Glowing Bioluminescent Sonic-Crystal Motes
+    const batOrbSpecs: [number, number, number, number, number][] = [
+      [0.4, 0.56, 0.82, 0.032, 2.1],
+      [2.5, 0.62, 0.64, 0.026, 2.5],
+      [4.6, 0.54, 0.94, 0.03, 1.8],
+    ];
+    for (const [bAng, bRad, bY, bSize, bSpeed] of batOrbSpecs) {
+      const orb = new THREE.Mesh(SHARED_BUBBLE_GEO, crystalJewelMat);
+      orb.scale.setScalar(bSize);
+      orb.position.set(Math.cos(bAng) * bRad, bY, Math.sin(bAng) * bRad);
+      orb.userData.baseAngle = bAng;
+      orb.userData.orbitRadius = bRad;
+      orb.userData.baseY = bY;
+      orb.userData.bobSpeed = bSpeed;
+      bodyGroup.add(orb);
+      ambientOrbs.push(orb);
+    }
+
+    headGroup.add(skull, muzzle, batNose, browGem, batSmile);
+    bodyGroup.add(torso, chestFluff, ruffGroup, headGroup);
+    haloHeightY = 1.42;
+  } else if (arch === 'qq_glow_gecko') {
+    // =========================================================================
+    // ARCHETYPE 19: GLOW GECKO (Prism Grotto Secret Rare) — Wet Pebbled-Skin
+    // Bioluminescent Cave Gecko with ~1,200 Sobel-Mapped Dermal Tubercles,
+    // Glowing Neon-Mint Constellation Rosettes, Pulsing Gular Throat Pouch,
+    // 5-Digit Fanned Lamellae Toe Pads & 2-Stage Articulated Fat-Gecko Tail!
+    // =========================================================================
+    const geckoSkinMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 1.08, sssStrength: 0.54, pearlGlowStrength: 0.52 },
+      {
+        color: divineFinish ? primaryColor : new THREE.Color('#ffffff'),
+        map: divineFinish ? null : mats.qqGeckoSkinMap,
+        emissiveMap: divineFinish ? null : mats.qqGeckoEmissiveMap,
+        normalMap: mats.qqGeckoNormal,
+        normalScale: 0.94,
+        emissive: '#34d399',
+        emissiveIntensity: 0.85,
+        roughness: 0.26,
+        metalness: 0.06,
+        clearcoat: 0.86,
+        clearcoatRoughness: 0.12,
+        iridescence: 0.44,
+        iridescenceIOR: 1.38,
+      },
+    );
+    emissivePulseMat = geckoSkinMat;
+
+    const geckoBellyMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 0.92, sssStrength: 0.62 },
+      {
+        color: divineFinish ? secondaryColor : new THREE.Color('#d1fae5'),
+        normalMap: mats.bellyRibNormal,
+        normalScale: 0.36,
+        emissive: '#10b981',
+        emissiveIntensity: 0.16,
+        roughness: 0.36,
+        metalness: 0.02,
+        clearcoat: 0.52,
+        clearcoatRoughness: 0.2,
+      },
+    );
+    const bioMintMat = createCreatureMaterial(
+      mats,
+      { ...realism, pearlGlowStrength: 0.65 },
+      {
+        color: '#a7f3d0',
+        normalMap: mats.organicNormal,
+        normalScale: 0.28,
+        emissive: '#34d399',
+        emissiveIntensity: 0.92,
+        roughness: 0.2,
+        clearcoat: 0.8,
+      },
+    );
+    const bioCyanMat = createCreatureMaterial(
+      mats,
+      { ...realism, pearlGlowStrength: 0.68 },
+      {
+        color: '#a5f3fc',
+        emissive: '#22d3ee',
+        emissiveIntensity: 0.88,
+        roughness: 0.18,
+        clearcoat: 0.85,
+      },
+    );
+
+    // Seamless wrap-free dorsal & flank UV projection: eliminates 100% of tube end-cap polar UV pinching!
+    const applyDorsalSkinUVs = (
+      geo: THREE.BufferGeometry,
+      scaleU = 1.35,
+      scaleV = 1.18,
+      offsetU = 0.5,
+      offsetV = 0.5,
+    ): THREE.BufferGeometry => {
+      const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+      const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const vz = pos.getZ(i);
+        const flankSpread = 1 + Math.max(0, 0.18 - vy) * 1.35;
+        uv.setXY(i, offsetU + vx * flankSpread * scaleU, offsetV + vz * scaleV);
+      }
+      uv.needsUpdate = true;
+      return geo;
+    };
+
+    // 1. High-Poly 36x20 Continuous S-Curved Supple Amphibian Spine & Ribcage!
+    const bodyCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.26, -0.3),
+      new THREE.Vector3(-0.015, 0.28, -0.14),
+      new THREE.Vector3(0.018, 0.285, 0.04),
+      new THREE.Vector3(0, 0.245, 0.26),
+    ]);
+    const torso = new THREE.Mesh(
+      applyDorsalSkinUVs(
+        createTaperedTubeGeometry(bodyCurve, 36, 0.148, 0.128, 20, 0.72, 0.048, 1.8),
+        1.42,
+        1.15,
+      ),
+      geckoSkinMat,
+    );
+    torso.scale.set(1.22, 0.82, 1.0);
+    torso.castShadow = true;
+
+    // Smooth pearlescent ventral belly contour
+    const bellyCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.19, -0.25),
+      new THREE.Vector3(0, 0.175, 0.0),
+      new THREE.Vector3(0, 0.18, 0.22),
+    ]);
+    const belly = new THREE.Mesh(
+      createTaperedTubeGeometry(bellyCurve, 22, 0.125, 0.105, 16, 0.75, 0.036, 1.4),
+      geckoBellyMat,
+    );
+    belly.scale.set(1.16, 0.56, 1.0);
+
+    // Subtle soft glowing dorsal dew-crest beads along the supple spine
+    for (let d = 0; d < 7; d++) {
+      const u = 0.12 + (d / 6) * 0.78;
+      const pt = bodyCurve.getPointAt(u);
+      const crestDrop = new THREE.Mesh(
+        new THREE.SphereGeometry(0.022 + Math.sin(u * Math.PI) * 0.008, 12, 10),
+        d % 2 === 0 ? bioMintMat : bioCyanMat,
+      );
+      crestDrop.scale.set(0.75, 0.65, 1.35);
+      crestDrop.position.set(pt.x * 1.22, pt.y * 0.82 + 0.132, pt.z);
+      bodyGroup.add(crestDrop);
+    }
+
+    // 2. Four Anatomical 2-Joint Splayed Climbing Limbs with 5-Digit Fanned Lamellae Toe Pads!
+    const geckoLegs: Array<[number, number, number, boolean]> = [
+      [-0.175, -0.17, -0.32, true],
+      [0.175, -0.17, 0.32, true],
+      [-0.185, 0.18, -0.46, false],
+      [0.185, 0.18, 0.46, false],
+    ];
+    geckoLegs.forEach(([lx, lz, splayY, isFront]) => {
+      const side = Math.sign(lx);
+      const legGrp = new THREE.Group();
+      legGrp.position.set(lx, 0.22, lz);
+      legGrp.rotation.y = splayY;
+
+      // Sculpted curved 2-segment limb (humerus/femur -> elbow/knee -> wrist/ankle)
+      const limbCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(side * 0.095, -0.045, isFront ? -0.02 : 0.02),
+        new THREE.Vector3(side * 0.135, -0.175, -0.025),
+      ]);
+      const limbMesh = new THREE.Mesh(
+        createTaperedTubeGeometry(limbCurve, 14, 0.046, 0.028, 12, 0.75, 0.008),
+        geckoSkinMat,
+      );
+      limbMesh.castShadow = true;
+
+      // Fanned 5-toe climbing foot with rounded glowing adhesive spatula pads!
+      const footPad = new THREE.Group();
+      footPad.position.set(side * 0.135, -0.182, -0.025);
+      const palm = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), geckoSkinMat);
+      palm.scale.set(1.15, 0.52, 1.15);
+      footPad.add(palm);
+
+      for (let t = -2; t <= 2; t++) {
+        const toeAngle = t * 0.36 + side * 0.12;
+        const toeLen = 0.056 - Math.abs(t) * 0.006;
+        const dx = Math.sin(toeAngle) * toeLen;
+        const dz = -Math.cos(toeAngle) * toeLen;
+        const toeCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 0.002, 0),
+          new THREE.Vector3(dx * 0.55, 0.008, dz * 0.55),
+          new THREE.Vector3(dx, -0.004, dz),
+        ]);
+        const toeStem = new THREE.Mesh(
+          createTaperedTubeGeometry(toeCurve, 6, 0.011, 0.008, 7),
+          geckoSkinMat,
+        );
+        const lamellaDisc = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), bioMintMat);
+        lamellaDisc.scale.set(1.05, 0.42, 1.28);
+        lamellaDisc.position.set(dx, -0.006, dz);
+        lamellaDisc.rotation.y = -toeAngle;
+        footPad.add(toeStem, lamellaDisc);
+      }
+
+      legGrp.add(limbMesh, footPad);
+      bodyGroup.add(legGrp);
+      legs.push(legGrp);
+    });
+
+    // 3. Two-Stage Articulated Plump Leopard/Crested-Gecko Fat Tail (`tail` + `tailTip` + `innerGlowCore`)!
+    const geckoTailGrp = new THREE.Group();
+    geckoTailGrp.position.set(0, 0.235, 0.24);
+    const proxTailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.055, 0.01, 0.16),
+      new THREE.Vector3(0.065, 0.045, 0.31),
+    ]);
+    const proxTailMesh = new THREE.Mesh(
+      applyDorsalSkinUVs(
+        createTaperedTubeGeometry(proxTailCurve, 22, 0.108, 0.096, 18, 0.65, 0.032, 1.2),
+        1.55,
+        1.25,
+        0.5,
+        0.8,
+      ),
+      geckoSkinMat,
+    );
+    proxTailMesh.castShadow = true;
+    geckoTailGrp.add(proxTailMesh);
+
+    const distalTailPivot = new THREE.Group();
+    distalTailPivot.position.set(0.065, 0.045, 0.3);
+    const distTailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(-0.045, 0.065, 0.15),
+      new THREE.Vector3(-0.125, 0.165, 0.26),
+      new THREE.Vector3(-0.085, 0.245, 0.29),
+    ]);
+    const distTailMesh = new THREE.Mesh(
+      applyDorsalSkinUVs(
+        createTaperedTubeGeometry(distTailCurve, 24, 0.096, 0.022, 18, 0.78, 0.028, 1.2),
+        1.6,
+        1.3,
+        0.5,
+        1.15,
+      ),
+      geckoSkinMat,
+    );
+    distTailMesh.castShadow = true;
+
+    // Luminous pulsing internal bioluminescent lantern tip (`innerGlowCore`)
+    const tailGlowCore = new THREE.Mesh(new THREE.SphereGeometry(0.062, 16, 14), bioCyanMat);
+    tailGlowCore.scale.set(0.92, 0.92, 1.28);
+    tailGlowCore.position.set(-0.092, 0.23, 0.282);
+    innerGlowCore = tailGlowCore;
+
+    distalTailPivot.add(distTailMesh, tailGlowCore);
+    geckoTailGrp.add(distalTailPivot);
+    bodyGroup.add(geckoTailGrp);
+    tail = geckoTailGrp;
+    tailTip = distalTailPivot;
+
+    // 4. Anatomically Contoured Crested-Gecko Head + Prominent Dorsolateral Eye Domes + Eyelash Brow Fringes + Pulsing Throat Sac!
+    headGroup.position.set(0, 0.33, -0.31);
+    const headProfileCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.015, 0.08),
+      new THREE.Vector3(0, 0.022, -0.055),
+      new THREE.Vector3(0, -0.008, -0.185),
+      new THREE.Vector3(0, -0.03, -0.285),
+    ]);
+    const headMesh = new THREE.Mesh(
+      applyDorsalSkinUVs(
+        createTaperedTubeGeometry(headProfileCurve, 28, 0.138, 0.062, 22, 0.7, 0.028, 1.2),
+        1.5,
+        1.3,
+        0.5,
+        0.2,
+      ),
+      geckoSkinMat,
+    );
+    headMesh.scale.set(1.14, 0.72, 1.0);
+    headMesh.castShadow = true;
+
+    // Pulsing bioluminescent gular throat sac under the lower jaw!
+    const gularSac = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 14), geckoBellyMat);
+    gularSac.scale.set(1.08, 0.56, 1.18);
+    gularSac.position.set(0, -0.064, -0.115);
+    throatSac = gularSac;
+
+    // Raised dorsolateral Crested-Gecko orbital sockets + scalloped neon-mint supraorbital eyelash fringes!
+    [-1, 1].forEach((side) => {
+      const orbitDome = new THREE.Mesh(new THREE.SphereGeometry(0.064, 16, 14), geckoSkinMat);
+      orbitDome.scale.set(0.95, 1.0, 1.08);
+      orbitDome.position.set(side * 0.118, 0.066, -0.135);
+      headGroup.add(orbitDome);
+
+      for (let f = 0; f < 5; f++) {
+        const u = f / 4;
+        const browScale = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8), bioMintMat);
+        browScale.scale.set(0.72, 1.55, 0.92);
+        browScale.position.set(
+          side * (0.146 - Math.abs(u - 0.5) * 0.024),
+          0.132 + Math.sin(u * Math.PI) * 0.018,
+          -0.098 - u * 0.092,
+        );
+        browScale.rotation.z = side * -0.52;
+        headGroup.add(browScale);
+      }
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), SHARED_EYE_LASH_MAT);
+      nostril.position.set(side * 0.044, -0.012, -0.286);
+      headGroup.add(nostril);
+    });
+
+    // Cheerful wide upturned gecko grin cleanly proud of the sculpted snout contour
+    const smileCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.138, -0.022, -0.135),
+      new THREE.Vector3(-0.082, -0.048, -0.245),
+      new THREE.Vector3(0.0, -0.056, -0.292),
+      new THREE.Vector3(0.082, -0.048, -0.245),
+      new THREE.Vector3(0.138, -0.022, -0.135),
+    ]);
+    const smile = new THREE.Mesh(
+      new THREE.TubeGeometry(smileCurve, 20, 0.008, 7, false),
+      SHARED_EYE_LASH_MAT,
+    );
+
+    eyes = buildSoulfulEyes(
+      headGroup,
+      0.128,
+      0.068,
+      -0.148,
+      0.068,
+      '#fde047',
+      '#1a1204',
+      geckoSkinMat,
+      mats,
+      false,
+      'slit',
+    );
+
+    headGroup.add(headMesh, gularSac, smile);
+    bodyGroup.add(torso, belly, headGroup);
+    haloHeightY = 0.94;
+  } else if (arch === 'qq_amethyst_pangolin') {
+    // =========================================================================
+    // ARCHETYPE 20: AMETHYST PANGOLIN (Prism Grotto Secret Legendary!) —
+    // Sovereign Crystalline Pangolin Plated in 50+ Beveled Teardrop Amethyst &
+    // Rose-Quartz Chevron Scales (Zero Blocky Octahedrons!), Smooth Curved
+    // Mammalian Snout, Curved Ivory Digging Claws & 2-Joint Lotus-Lantern Tail!
+    // =========================================================================
+    const pangoVelvetMat = createCreatureMaterial(mats, realism, {
+      color: divineFinish ? secondaryColor : new THREE.Color(secondaryColor),
+      map: divineFinish ? null : mats.qqVelvetFurMap,
+      roughnessMap: divineFinish ? null : mats.qqVelvetRoughnessMap,
+      normalMap: mats.furNormal,
+      normalScale: 0.68,
+      roughness: 0.78,
+      metalness: 0.03,
+      sheen: 0.94,
+      sheenRoughness: 0.52,
+      sheenColor: new THREE.Color('#fae8ff'),
+    });
+    const amethystArmorMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 0.95, pearlGlowStrength: 0.34 },
+      {
+        color: divineFinish ? primaryColor : new THREE.Color('#c084fc'),
+        map: divineFinish ? null : mats.qqPangolinCrystalMap,
+        roughnessMap: divineFinish ? null : mats.qqPangolinCrystalRoughnessMap,
+        normalMap: mats.qqPangolinCrystalNormal,
+        normalScale: 0.92,
+        emissive: '#4c1d95',
+        emissiveIntensity: 0.24,
+        roughness: 0.22,
+        metalness: 0.2,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.09,
+        iridescence: 0.78,
+        iridescenceIOR: 1.45,
+      },
+    );
+    const roseQuartzArmorMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 1.0, pearlGlowStrength: 0.4 },
+      {
+        color: '#f5d0fe',
+        map: divineFinish ? null : mats.qqPangolinCrystalMap,
+        roughnessMap: divineFinish ? null : mats.qqPangolinCrystalRoughnessMap,
+        normalMap: mats.qqPangolinCrystalNormal,
+        normalScale: 0.86,
+        emissive: '#86198f',
+        emissiveIntensity: 0.3,
+        roughness: 0.18,
+        metalness: 0.18,
+        clearcoat: 0.94,
+        clearcoatRoughness: 0.08,
+        iridescence: 0.86,
+        iridescenceIOR: 1.48,
+      },
+    );
+    emissivePulseMat = roseQuartzArmorMat;
+
+    const clawIvoryMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 0.6 },
+      {
+        color: '#fef3c7',
+        normalMap: mats.shellNormal,
+        normalScale: 0.42,
+        emissive: '#d97706',
+        emissiveIntensity: 0.2,
+        roughness: 0.22,
+        metalness: 0.24,
+        clearcoat: 0.72,
+      },
+    );
+    const pangoNoseMat = createCreatureMaterial(
+      mats,
+      { ...realism, rimStrength: 0.42, pearlGlowStrength: 0 },
+      {
+        color: '#2a1638',
+        normalMap: mats.organicNormal,
+        normalScale: 0.48,
+        roughness: 0.32,
+        metalness: 0.06,
+        clearcoat: 0.35,
+      },
+    );
+
+    // 1. Smooth 32x20 Arched Organic Mammalian Pangolin Torso Core
+    const pangoSpineCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.41, -0.34),
+      new THREE.Vector3(0, 0.48, -0.1),
+      new THREE.Vector3(0, 0.47, 0.14),
+      new THREE.Vector3(0, 0.37, 0.38),
+    ]);
+    const torso = new THREE.Mesh(
+      createTaperedTubeGeometry(pangoSpineCurve, 32, 0.175, 0.152, 20, 0.55, 0.055, 1.6),
+      pangoVelvetMat,
+    );
+    torso.scale.set(1.0, 0.92, 1.0);
+    torso.castShadow = true;
+
+    // 2. 43 Overlapping Curved Beveled Artichoke-Shield Scales (`SHARED_PANGOLIN_SCALE_GEO`) in 8 Staggered Shingle Rows!
+    // Sampled directly on the outer surface of `pangoSpineCurve` with extra convex-arch clearance over the rising neck/shoulders!
+    const rowConfigs: Array<{ u: number; count: number; maxTheta: number; scale: number }> = [
+      { u: 0.02, count: 4, maxTheta: 0.88, scale: 0.74 },
+      { u: 0.15, count: 5, maxTheta: 1.06, scale: 0.86 },
+      { u: 0.29, count: 6, maxTheta: 1.16, scale: 0.95 },
+      { u: 0.44, count: 6, maxTheta: 1.2, scale: 0.98 },
+      { u: 0.58, count: 6, maxTheta: 1.18, scale: 0.96 },
+      { u: 0.72, count: 6, maxTheta: 1.12, scale: 0.9 },
+      { u: 0.86, count: 5, maxTheta: 1.0, scale: 0.82 },
+      { u: 0.97, count: 5, maxTheta: 0.88, scale: 0.74 },
+    ];
+    rowConfigs.forEach((row, rIdx) => {
+      const pt = pangoSpineCurve.getPointAt(row.u);
+      const tan = pangoSpineCurve.getTangentAt(row.u);
+      const rTube =
+        0.175 * Math.pow(1 - row.u, 0.55) +
+        0.152 * row.u +
+        Math.pow(Math.sin(row.u * Math.PI), 1.6) * 0.055;
+      const shoulderLift = Math.max(0, 0.52 - row.u) * 0.072;
+      const slopePitch =
+        -Math.atan2(tan.y * 0.92, tan.z) - 0.1 - Math.max(0, 0.45 - row.u) * 0.18;
+
+      for (let i = 0; i < row.count; i++) {
+        const frac = row.count === 1 ? 0 : (i / (row.count - 1)) * 2 - 1;
+        const theta = frac * row.maxTheta;
+        const rSurfX = rTube + 0.016 + shoulderLift * 0.85;
+        const rSurfY = rTube * 0.92 + 0.018 + shoulderLift;
+        const sx = Math.sin(theta) * rSurfX;
+        const sy = pt.y * 0.92 + Math.cos(theta) * rSurfY;
+        const isCenterRose = Math.abs(frac) < 0.22 || (rIdx + i) % 3 === 0;
+        const plate = new THREE.Mesh(
+          SHARED_PANGOLIN_SCALE_GEO,
+          isCenterRose ? roseQuartzArmorMat : amethystArmorMat,
+        );
+        plate.scale.setScalar(row.scale * (1 - Math.abs(frac) * 0.1));
+        plate.position.set(sx, sy, pt.z + (rIdx % 2 === 1 ? 0.012 : 0));
+        plate.rotation.order = 'ZYX';
+        plate.rotation.set(slopePitch, 0, -theta);
+        plate.castShadow = true;
+        bodyGroup.add(plate);
+      }
+    });
+
+    // 3. Four Muscular Fossorial Digging Limbs with Shingled Shoulder Pauldrons & Curved Claws!
+    const pangoLegCoords: Array<[number, number, boolean]> = [
+      [-0.215, -0.19, true],
+      [0.215, -0.19, true],
+      [-0.225, 0.21, false],
+      [0.225, 0.21, false],
+    ];
+    pangoLegCoords.forEach(([lx, lz, isFront]) => {
+      const side = Math.sign(lx);
+      const legGrp = new THREE.Group();
+      legGrp.position.set(lx, 0.26, lz);
+
+      const limbCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.02, 0),
+        new THREE.Vector3(side * 0.02, -0.08, isFront ? -0.025 : 0.015),
+        new THREE.Vector3(0, -0.18, isFront ? -0.04 : -0.015),
+      ]);
+      const limb = new THREE.Mesh(
+        createTaperedTubeGeometry(limbCurve, 12, 0.074, 0.054, 12, 0.65, 0.012),
+        pangoVelvetMat,
+      );
+      limb.castShadow = true;
+
+      const pawPad = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 10), pangoNoseMat);
+      pawPad.scale.set(1.05, 0.48, 1.25);
+      pawPad.position.set(0, -0.21, isFront ? -0.045 : -0.02);
+
+      // 2 overlapping shoulder/thigh armor pauldron scales hugging outer limb flanks cleanly
+      [0, 1].forEach((pIdx) => {
+        const pauldron = new THREE.Mesh(
+          SHARED_PANGOLIN_SCALE_GEO,
+          pIdx === 0 ? amethystArmorMat : roseQuartzArmorMat,
+        );
+        pauldron.scale.setScalar(0.54 - pIdx * 0.05);
+        pauldron.position.set(side * (0.092 + pIdx * 0.008), 0.032 - pIdx * 0.068, -0.08);
+        pauldron.rotation.order = 'ZYX';
+        pauldron.rotation.set(0.52, 0, -side * 1.28);
+        legGrp.add(pauldron);
+      });
+
+      // 3 curved tapered fossorial digging claws (longest middle claw, authentic pangolin anatomy!)
+      for (let c = -1; c <= 1; c++) {
+        const clawLen = (isFront ? 0.105 : 0.078) * (c === 0 ? 1.18 : 0.88);
+        const cz0 = isFront ? -0.065 : -0.04;
+        const clawCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(c * 0.028, -0.2, cz0),
+          new THREE.Vector3(c * 0.032, -0.195, cz0 - clawLen * 0.58),
+          new THREE.Vector3(c * 0.032, -0.232, cz0 - clawLen),
+        ]);
+        const claw = new THREE.Mesh(
+          createTaperedTubeGeometry(clawCurve, 10, 0.018, 0.0035, 8, 0.82),
+          clawIvoryMat,
+        );
+        legGrp.add(claw);
+      }
+
+      legGrp.add(limb, pawPad);
+      bodyGroup.add(legGrp);
+      legs.push(legGrp);
+    });
+
+    // 4. Two-Stage Articulated Heavy Armored Prehensile Tail + Glowing Rose-Quartz Lotus Lantern!
+    const pangoTailGrp = new THREE.Group();
+    pangoTailGrp.position.set(0, 0.36, 0.36);
+    const proxPangoCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -0.055, 0.2),
+      new THREE.Vector3(0, -0.045, 0.38),
+    ]);
+    const proxPangoCore = new THREE.Mesh(
+      createTaperedTubeGeometry(proxPangoCurve, 18, 0.155, 0.108, 16, 0.65),
+      pangoVelvetMat,
+    );
+    proxPangoCore.castShadow = true;
+    pangoTailGrp.add(proxPangoCore);
+
+    // 4 triple-scale armor rings along proximal tail riding flush on the outer tail surface
+    [0.08, 0.34, 0.6, 0.86].forEach((u) => {
+      const pt = proxPangoCurve.getPointAt(u);
+      const tan = proxPangoCurve.getTangentAt(u);
+      const rTail = 0.155 * Math.pow(1 - u, 0.65) + 0.108 * u + 0.008;
+      const tailPitch = -Math.atan2(tan.y, tan.z) - 0.08;
+      [-1, 0, 1].forEach((s) => {
+        const theta = s * 0.82;
+        const plate = new THREE.Mesh(
+          SHARED_PANGOLIN_SCALE_GEO,
+          s === 0 ? roseQuartzArmorMat : amethystArmorMat,
+        );
+        plate.scale.setScalar(0.68 - u * 0.14);
+        plate.position.set(Math.sin(theta) * rTail, pt.y + Math.cos(theta) * rTail, pt.z);
+        plate.rotation.order = 'ZYX';
+        plate.rotation.set(tailPitch, 0, -theta);
+        plate.castShadow = true;
+        pangoTailGrp.add(plate);
+      });
+    });
+
+    // Articulated distal tail tip curving gracefully upward with 6-petal Rose-Quartz Lotus Lantern!
+    const pangoDistalPivot = new THREE.Group();
+    pangoDistalPivot.position.set(0, -0.045, 0.37);
+    const distPangoCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0.035, 0.18),
+      new THREE.Vector3(0, 0.135, 0.34),
+      new THREE.Vector3(0, 0.225, 0.42),
+    ]);
+    const distPangoCore = new THREE.Mesh(
+      createTaperedTubeGeometry(distPangoCurve, 18, 0.106, 0.036, 14, 0.75),
+      pangoVelvetMat,
+    );
+    distPangoCore.castShadow = true;
+    pangoDistalPivot.add(distPangoCore);
+
+    [0.14, 0.44, 0.72].forEach((u, idx) => {
+      const pt = distPangoCurve.getPointAt(u);
+      const tan = distPangoCurve.getTangentAt(u);
+      const rDist = 0.106 * Math.pow(1 - u, 0.75) + 0.036 * u + 0.008;
+      const plate = new THREE.Mesh(
+        SHARED_PANGOLIN_SCALE_GEO,
+        idx % 2 === 0 ? amethystArmorMat : roseQuartzArmorMat,
+      );
+      plate.scale.setScalar(0.56 - u * 0.2);
+      plate.position.set(0, pt.y + rDist, pt.z);
+      plate.rotation.x = -Math.atan2(tan.y, tan.z) - 0.08;
+      pangoDistalPivot.add(plate);
+    });
+
+    // Sculpted 6-petal Glowing Rose-Quartz Lotus Blossom at the tail apex (`innerGlowCore`)
+    const lotusGroup = new THREE.Group();
+    lotusGroup.position.set(0, 0.24, 0.44);
+    const lotusCore = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 14), roseQuartzArmorMat);
+    innerGlowCore = lotusCore;
+    lotusGroup.add(lotusCore);
+    for (let p = 0; p < 6; p++) {
+      const a = (p / 6) * Math.PI * 2;
+      const petal = new THREE.Mesh(
+        SHARED_PANGOLIN_SCALE_GEO,
+        p % 2 === 0 ? roseQuartzArmorMat : amethystArmorMat,
+      );
+      petal.scale.setScalar(0.36);
+      petal.position.set(Math.sin(a) * 0.03, -0.012, Math.cos(a) * 0.03);
+      petal.rotation.order = 'YXZ';
+      petal.rotation.set(-0.68, a, 0);
+      lotusGroup.add(petal);
+    }
+    pangoDistalPivot.add(lotusGroup);
+    pangoTailGrp.add(pangoDistalPivot);
+    bodyGroup.add(pangoTailGrp);
+    tail = pangoTailGrp;
+    tailTip = pangoDistalPivot;
+
+    // 5. Smooth Sculpted Curved Pangolin Head & Tapered Snout (ZERO raw cones!) + Rose-Quartz Tiara!
+    headGroup.position.set(0, 0.46, -0.38);
+    const snoutCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.02, 0.08),
+      new THREE.Vector3(0, 0.015, -0.07),
+      new THREE.Vector3(0, -0.022, -0.21),
+      new THREE.Vector3(0, -0.062, -0.33),
+    ]);
+    const sculptedHead = new THREE.Mesh(
+      createTaperedTubeGeometry(snoutCurve, 28, 0.178, 0.044, 20, 0.82, 0.026, 1.3),
+      pangoVelvetMat,
+    );
+    sculptedHead.scale.set(1.04, 0.94, 1.0);
+    sculptedHead.castShadow = true;
+
+    // Soft plush cheeks & wet leathery pebbled pangolin nose tip
+    [-1, 1].forEach((side) => {
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.076, 14, 12), pangoVelvetMat);
+      cheek.scale.set(0.95, 0.85, 1.15);
+      cheek.position.set(side * 0.12, -0.035, -0.085);
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), SHARED_EYE_LASH_MAT);
+      nostril.position.set(side * 0.018, -0.062, -0.362);
+      headGroup.add(cheek, nostril);
+    });
+
+    const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.042, 16, 14), pangoNoseMat);
+    noseTip.scale.set(1.06, 0.86, 1.12);
+    noseTip.position.set(0, -0.064, -0.338);
+
+    // Gentle friendly smile tucked beneath the tapered muzzle
+    const pangoSmileCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.048, -0.068, -0.235),
+      new THREE.Vector3(0, -0.082, -0.275),
+      new THREE.Vector3(0.048, -0.068, -0.235),
+    ]);
+    const pangoSmile = new THREE.Mesh(
+      new THREE.TubeGeometry(pangoSmileCurve, 12, 0.0055, 6, false),
+      SHARED_EYE_LASH_MAT,
+    );
+
+    // 5-Scale Shingled Forehead & Snout Bridge Rose-Quartz Royal Tiara Crest riding proud on top of skull!
+    [-2, -1, 0, 1, 2].forEach((s) => {
+      const crest = new THREE.Mesh(
+        SHARED_PANGOLIN_SCALE_GEO,
+        Math.abs(s) !== 1 ? roseQuartzArmorMat : amethystArmorMat,
+      );
+      crest.scale.setScalar(s === 0 ? 0.56 : 0.47 - Math.abs(s) * 0.04);
+      crest.position.set(s * 0.056, 0.212 - s * s * 0.015, -0.108 + Math.abs(s) * 0.02);
+      crest.rotation.order = 'ZYX';
+      crest.rotation.set(-0.16, 0, -s * 0.36);
+      headGroup.add(crest);
+    });
+    // Dorsal bridge scale leading gracefully down the snout
+    const bridgeScale = new THREE.Mesh(SHARED_PANGOLIN_SCALE_GEO, amethystArmorMat);
+    bridgeScale.scale.setScalar(0.42);
+    bridgeScale.position.set(0, 0.164, -0.198);
+    bridgeScale.rotation.x = 0.24;
+    headGroup.add(bridgeScale);
+
+    // Sculpted cupped pangolin ear rims (registered in `ears[]` for gentle twitches!)
+    [-1, 1].forEach((side) => {
+      const earPivot = new THREE.Group();
+      const baseRotZ = side * -0.18;
+      earPivot.position.set(side * 0.165, 0.055, 0.02);
+      earPivot.rotation.z = baseRotZ;
+      earPivot.userData.baseRotZ = baseRotZ;
+      const earOuter = new THREE.Mesh(new THREE.SphereGeometry(0.054, 14, 12), pangoVelvetMat);
+      earOuter.scale.set(0.52, 0.96, 0.88);
+      const earCup = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), SHARED_INNER_EAR_MAT);
+      earCup.scale.set(0.42, 0.75, 0.68);
+      earCup.position.set(side * 0.008, 0, -0.014);
+      earPivot.add(earOuter, earCup);
+      headGroup.add(earPivot);
+      ears.push(earPivot);
+    });
+
+    eyes = buildSoulfulEyes(
+      headGroup,
+      0.114,
+      0.028,
+      -0.118,
+      0.052,
+      '#fbbf24',
+      '#241305',
+      pangoVelvetMat,
+      mats,
+      true,
+      'round',
+    );
+
+    headGroup.add(sculptedHead, noseTip, pangoSmile);
+    bodyGroup.add(torso, headGroup);
+    haloHeightY = 1.02;
   }
 
   // Optional procedural trait wings for non-winged species (Fox Sprig, Moss Turtle, Star Fawn, QQ Cat)
@@ -4891,6 +6157,21 @@ export function buildQQCreatureRig(qq: QQCreature, mats: WorldMaterials): QQVisu
         gem.position.set(Math.cos(a) * 0.36, 0, Math.sin(a) * 0.36);
         gem.scale.set(0.85, 1.35, 0.85);
         haloGroup.add(gem);
+      }
+    } else if (qq.rarity === 'legendary' && arch === 'qq_amethyst_pangolin') {
+      // Sovereign Legendary Amethyst & Rose-Quartz Prism Crown: tilted golden ring + 6 smooth crystal drop jewels!
+      const outerPrismRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.38, 0.013, 10, 32),
+        mats.brassMetal,
+      );
+      outerPrismRing.rotation.x = Math.PI / 2 + 0.18;
+      haloGroup.add(outerPrismRing);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const drop = new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 12), accentMat);
+        drop.scale.set(0.8, 1.45, 0.8);
+        drop.position.set(Math.cos(a) * 0.38, Math.sin(a * 2) * 0.025, Math.sin(a) * 0.38);
+        haloGroup.add(drop);
       }
     } else if (qq.rarity === 'divine') {
       const outerRingMat =
@@ -4981,6 +6262,10 @@ export function buildQQCreatureRig(qq: QQCreature, mats: WorldMaterials): QQVisu
     capeMesh,
     innerGlowCore,
     ambientOrbs: ambientOrbs.length > 0 ? ambientOrbs : undefined,
+    wingWrists: wingWrists.length > 0 ? wingWrists : undefined,
+    tailTip,
+    throatSac,
+    emissivePulseMat,
     baseScale: visualScale,
     shadowDisc,
     divineFinish,

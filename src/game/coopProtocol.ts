@@ -48,6 +48,7 @@ export interface CoopPlayerPose {
   jumping: boolean;
   emoteId?: GuardianEmoteId | null;
   emoteElapsedSec?: number;
+  inCavern?: boolean;
 }
 
 export interface CoopThiefSnapshot {
@@ -284,7 +285,7 @@ export function interpolatePlayerPose(
     (target.x - current.x) ** 2 +
     (target.y - current.y) ** 2 +
     (target.z - current.z) ** 2;
-  if (distSq > 144) {
+  if (distSq > 144 || Boolean(current.inCavern) !== Boolean(target.inCavern)) {
     return { ...target };
   }
   return {
@@ -296,5 +297,6 @@ export function interpolatePlayerPose(
     jumping: target.jumping,
     emoteId: target.emoteId ?? null,
     emoteElapsedSec: target.emoteElapsedSec ?? 0,
+    inCavern: Boolean(target.inCavern),
   };
 }

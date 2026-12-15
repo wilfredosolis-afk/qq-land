@@ -22,6 +22,15 @@ export const ALL_SPECIES_ARCHETYPES: readonly QQArchetype[] = [
   'qq_koala',
   'qq_polar_bear',
   'qq_snake',
+  'qq_crystal_bat',
+  'qq_glow_gecko',
+  'qq_amethyst_pangolin',
+] as const;
+
+export const CAVERN_SPECIES_ARCHETYPES: readonly QQArchetype[] = [
+  'qq_crystal_bat',
+  'qq_glow_gecko',
+  'qq_amethyst_pangolin',
 ] as const;
 
 export const TOTAL_SPECIES_COUNT = ALL_SPECIES_ARCHETYPES.length;
@@ -40,7 +49,8 @@ export type TrophyBadgeId =
   | 'prism_master'
   | 'species_master'
   | 'valley_champion'
-  | 'speed_keeper';
+  | 'speed_keeper'
+  | 'grotto_explorer';
 
 export interface SeedHistoryEntry {
   seed: string;
@@ -100,6 +110,11 @@ export const TROPHY_BADGE_DEFS: readonly TrophyBadgeDef[] = [
     id: 'speed_keeper',
     accentHex: '#fb923c',
     check: (d) => d.bestTimeSec !== null && d.bestTimeSec <= SPEED_KEEPER_THRESHOLD_SEC,
+  },
+  {
+    id: 'grotto_explorer',
+    accentHex: '#c084fc',
+    check: (d) => CAVERN_SPECIES_ARCHETYPES.some((s) => d.discoveredSpecies.includes(s)),
   },
 ] as const;
 

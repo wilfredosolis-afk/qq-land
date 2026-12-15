@@ -20,6 +20,7 @@ import {
   type ThiefStatus,
   type TimeOfDay,
   type WorldLayout,
+  type ZoneId,
 } from '../game/types';
 import { SeededRNG } from '../game/rng';
 import {
@@ -89,6 +90,7 @@ import { buildAdaptiveNarrativeEvent } from '../game/narrative';
 import {
   BANDIT_AMBUSH_TRIGGER_RADIUS,
   BANDIT_BURY_DURATION_SEC,
+  BANDIT_JAIL_DEPOSIT_RADIUS,
   DIVINE_ATTACK_RADIUS,
   canBanditDetectDivine,
   computeCreatureForwardYaw,
@@ -99,6 +101,7 @@ import {
   findResourceToBury,
   lerpAngle,
   resolveDivineBanditAttack,
+  steerBanditAroundObstacles,
 } from '../game/banditAI';
 import {
   acceptOasisDatesQuestInState,
@@ -126,6 +129,7 @@ import {
   equipQQToSlot,
   equipSanctuaryThemeInState,
   gatherAllQQsForParty,
+  getSanctuarySlotSummary,
   getSanctuaryTier,
   HERO_OTTER_STUN_SEC,
   MAX_FIRE_FUEL,
@@ -258,6 +262,23 @@ import {
   buildSunspireDunesBiome,
   type SunspireDunesRig,
 } from '../game/biomes/sunspireDunesBiome';
+import {
+  animatePrismGrottoRig,
+  buildPrismGrottoBiome,
+  type PrismGrottoRig,
+} from '../game/biomes/prismGrottoBiome';
+import {
+  CAVERN_PLAYABLE_RADIUS,
+  CAVERN_PORTAL_PROMPT_RADIUS,
+  CAVERN_PORTAL_TRIGGER_RADIUS,
+  CAVERN_RETURN_PORTAL_COORDS,
+  CAVERN_SPAWN_POINT,
+  WATERFALL_PORTAL_PROMPT_RADIUS,
+  WATERFALL_PORTAL_TRIGGER_RADIUS,
+  cavernFloorHeightAt,
+  getCavernWaterAt,
+  getWaterfallPortalWorldCoords,
+} from '../game/cavernLayout';
 import { buildMushroomGroveBiome } from '../game/biomes/mushroomGroveBiome';
 import {
   buildFieldShrinesGroup,
@@ -492,6 +513,15 @@ export class QQWorldEngine {
 
   // World groups
   private worldGroup = new THREE.Group();
+  private cavernGroup = new THREE.Group();
+  private prismGrottoRig: PrismGrottoRig | null = null;
+  private cavernBouncyMushrooms: BouncyMushroomRuntime[] = [];
+  private cavernBouncyMushroomDefs: BouncyMushroomDef[] = [];
+  private cavernColliders: { x: number; z: number; r: number; topY?: number; maxY?: number }[] = [];
+  private cavernQQRuntimes: ActiveQQRuntime[] = [];
+  private inCavern = false;
+  private cavernVisited = false;
+  private portalCooldownSec = 0;
   private layout!: WorldLayout;
   private rules!: GameRulesState;
   private trophyAlmanac: TrophyAlmanacData = loadTrophyAlmanac();
@@ -668,6 +698,11 @@ export class QQWorldEngine {
   private thiefHuntDivineId: string | null = null;
   private thiefDivineAttackCooldown = 0;
   private thiefDigParticleTimer = 0;
+  private thiefStuckTimer = 0;
+  private thiefUnstuckTimer = 0;
+  private thiefUnstuckSide: 1 | -1 = 1;
+  private thiefProgressAnchorX = 28;
+  private thiefProgressAnchorZ = -24;
   private creekWaterMesh: THREE.Mesh | null = null;
   private qqRuntimes: ActiveQQRuntime[] = [];
   private hazardRuntimes: ActiveHazardRuntime[] = [];
@@ -758,6 +793,7 @@ export class QQWorldEngine {
   private camYaw = 0;
   private camPitch = 0.34;
   private camDist = 9.2;
+  private devInspectFocus: { pos: THREE.Vector3; lookAt: THREE.Vector3; fov: number } | null = null;
   private activeCanvasPointers = new Map<number, { x: number; y: number }>();
   private lastPinchDist: number | null = null;
 
@@ -887,6 +923,9 @@ export class QQWorldEngine {
     this.setupAtmosphere();
     this.setupParticles();
     this.scene.add(this.worldGroup);
+    this.cavernGroup.name = 'PrismGrotto_Root';
+    this.cavernGroup.visible = false;
+    this.scene.add(this.cavernGroup);
 
     this.buildWorld(initialSeed);
 
@@ -908,6 +947,179 @@ export class QQWorldEngine {
 
   public getWorldLayout(): WorldLayout {
     return this.layout;
+  }
+
+  public getAllQQs(): QQCreature[] {
+    return [...this.layout.qqs, ...this.layout.cavernQQs];
+  }
+
+  private getActiveQQRuntimes(): ActiveQQRuntime[] {
+    return this.inCavern ? this.cavernQQRuntimes : this.qqRuntimes;
+  }
+
+  private getAllQQRuntimes(): ActiveQQRuntime[] {
+    return [...this.qqRuntimes, ...this.cavernQQRuntimes];
+  }
+
+  private findQQById(id: string): QQCreature | undefined {
+    return (
+      this.layout.qqs.find((q) => q.id === id) ??
+      this.layout.cavernQQs.find((q) => q.id === id)
+    );
+  }
+
+  private findQQRuntimeById(id: string): ActiveQQRuntime | undefined {
+    return (
+      this.qqRuntimes.find((r) => r.def.id === id) ??
+      this.cavernQQRuntimes.find((r) => r.def.id === id)
+    );
+  }
+
+  private activeWalkableHeightAt(x: number, z: number): number {
+    return this.inCavern
+      ? cavernFloorHeightAt(x, z)
+      : walkableHeightAt(x, z, this.layout.seedNumber);
+  }
+
+  private applyCavernAtmosphere(): void {
+    this.scene.fog = new THREE.FogExp2(0x161030, 0.0155);
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.setHex(0x120c26);
+    } else {
+      this.scene.background = new THREE.Color(0x120c26);
+    }
+    this.sunLight.color.setHex(0x93c5fd);
+    this.sunLight.intensity = 0.78;
+    this.sunBaseOffset.set(12, 28, 10);
+    this.sunLight.position.copy(this.sunBaseOffset);
+    this.hemiLight.color.setHex(0xb49bff);
+    this.hemiLight.groundColor.setHex(0x1f2847);
+    this.hemiLight.intensity = 1.15;
+    this.renderer.toneMappingExposure = 1.16;
+  }
+
+  private syncRemoteRigRealmVisibility(): void {
+    if (!this.remotePlayerRig) return;
+    const remoteInCavern = Boolean(this.remotePose.inCavern);
+    const targetParent = remoteInCavern ? this.cavernGroup : this.worldGroup;
+    if (this.remotePlayerRig.root.parent !== targetParent) {
+      targetParent.add(this.remotePlayerRig.root);
+    }
+    this.remotePlayerRig.root.visible = this.coopPeerConnected && remoteInCavern === this.inCavern;
+  }
+
+  public enterPrismGrotto(silent = false): void {
+    if (this.inCavern) return;
+    this.windowPeekActive = false;
+    this.activePeekCottageId = null;
+    this.inCavern = true;
+    this.cavernVisited = true;
+    this.portalCooldownSec = 1.6;
+    this.worldGroup.visible = false;
+    this.cavernGroup.visible = true;
+    if (this.skyDome) this.skyDome.visible = false;
+    if (this.ambientPoints) this.ambientPoints.visible = false;
+    if (this.weatherSkyRig) this.weatherSkyRig.root.visible = false;
+
+    this.cavernGroup.add(this.playerRig.root);
+    if (this.companionRig) {
+      this.cavernGroup.add(this.companionRig.root);
+    }
+    this.syncRemoteRigRealmVisibility();
+    this.applyCavernAtmosphere();
+
+    this.px = CAVERN_SPAWN_POINT.x;
+    this.pz = CAVERN_SPAWN_POINT.z;
+    this.py = cavernFloorHeightAt(this.px, this.pz);
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.grounded = true;
+    this.playerYaw = CAVERN_SPAWN_POINT.yaw;
+    this.camYaw = CAVERN_SPAWN_POINT.yaw;
+    this.camPitch = 0.28;
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.y = this.playerYaw;
+    if (this.companionRig) {
+      this.companionRig.root.position.set(this.px + 1.1, this.py + 0.55, this.pz + 0.5);
+    }
+    this.wasInWater = getCavernWaterAt(this.px, this.py, this.pz).inWater;
+    this.waterSplashCooldown = 0.4;
+
+    const horizDist = Math.cos(this.camPitch) * this.camDist;
+    const vertOffset = Math.sin(this.camPitch) * this.camDist + 1.85;
+    this.camera.position.set(
+      this.px + Math.sin(this.camYaw) * horizDist,
+      this.py + vertOffset,
+      this.pz + Math.cos(this.camYaw) * horizDist,
+    );
+    this.camera.lookAt(this.px, this.py + 1.4, this.pz);
+
+    if (!silent) {
+      this.audio.playPortalWarp(true);
+      this.spawnBurst(this.px, this.py + 1.2, this.pz, 0xc084fc, 24, 4.6, 0.95, 1.15);
+      this.spawnBurst(this.px, this.py + 1.4, this.pz, 0x38bdf8, 14, 3.6, 0.8, 0.95);
+      this.setStatusBanner(getUi(this.language).bannerEnteredCavern, 'azure');
+      this.evaluateProximityPrompts();
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+    }
+  }
+
+  public exitPrismGrotto(silent = false): void {
+    if (!this.inCavern) return;
+    this.inCavern = false;
+    this.portalCooldownSec = 1.6;
+    this.cavernGroup.visible = false;
+    this.worldGroup.visible = true;
+    if (this.skyDome) this.skyDome.visible = true;
+    if (this.ambientPoints) this.ambientPoints.visible = true;
+    if (this.weatherSkyRig) this.weatherSkyRig.root.visible = true;
+
+    this.worldGroup.add(this.playerRig.root);
+    if (this.companionRig) {
+      this.worldGroup.add(this.companionRig.root);
+    }
+    this.syncRemoteRigRealmVisibility();
+    this.applyAtmosphere(this.timeOfDay);
+
+    const wfPortal = getWaterfallPortalWorldCoords();
+    this.px = wfPortal.exitX;
+    this.pz = wfPortal.exitZ;
+    this.py = walkableHeightAt(this.px, this.pz, this.layout.seedNumber);
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.grounded = true;
+    this.playerYaw = wfPortal.exitYaw + Math.PI;
+    this.camYaw = wfPortal.exitYaw;
+    this.camPitch = 0.28;
+    this.playerRig.root.position.set(this.px, this.py, this.pz);
+    this.playerRig.root.rotation.y = this.playerYaw;
+    if (this.companionRig) {
+      this.companionRig.root.position.set(this.px + 1.1, this.py + 0.55, this.pz + 0.5);
+    }
+    this.wasInWater = getWaterBodyAt(this.px, this.py, this.pz, this.layout.seedNumber).inWater;
+    this.waterSplashCooldown = 0.5;
+
+    const horizDist = Math.cos(this.camPitch) * this.camDist;
+    const vertOffset = Math.sin(this.camPitch) * this.camDist + 1.85;
+    this.camera.position.set(
+      this.px + Math.sin(this.camYaw) * horizDist,
+      this.py + vertOffset,
+      this.pz + Math.cos(this.camYaw) * horizDist,
+    );
+    this.camera.lookAt(this.px, this.py + 1.4, this.pz);
+
+    if (!silent) {
+      this.audio.playPortalWarp(false);
+      this.spawnBurst(this.px, this.py + 1.2, this.pz, 0x38bdf8, 22, 4.4, 0.9, 1.1);
+      this.spawnBurst(this.px, this.py + 1.35, this.pz, 0xc084fc, 12, 3.4, 0.8, 0.9);
+      this.setStatusBanner(getUi(this.language).bannerExitedCavern, 'emerald');
+      this.evaluateProximityPrompts();
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+    }
   }
 
   private syncBodyState(phase: GamePhase): void {
@@ -1515,11 +1727,21 @@ export class QQWorldEngine {
 
   private clearWorld(): void {
     // Thoroughly dispose every non-shared per-world BufferGeometry, Material, and CanvasTexture
-    // across all 6 biomes before tearing down worldGroup so repeated "New World" seed resets never leak GPU memory.
-    this.lastDisposeStats = disposeObjectSubtree(this.worldGroup, this.protectedWorldResources);
+    // across all 6 overworld biomes + Prism Grotto cavern before tearing down so repeated seed resets never leak GPU memory.
+    const worldDisposed = disposeObjectSubtree(this.worldGroup, this.protectedWorldResources);
+    const cavernDisposed = disposeObjectSubtree(this.cavernGroup, this.protectedWorldResources);
+    this.lastDisposeStats = {
+      geometriesDisposed: worldDisposed.geometriesDisposed + cavernDisposed.geometriesDisposed,
+      materialsDisposed: worldDisposed.materialsDisposed + cavernDisposed.materialsDisposed,
+      texturesDisposed: worldDisposed.texturesDisposed + cavernDisposed.texturesDisposed,
+    };
     while (this.worldGroup.children.length > 0) {
       const child = this.worldGroup.children[0];
       this.worldGroup.remove(child);
+    }
+    while (this.cavernGroup.children.length > 0) {
+      const child = this.cavernGroup.children[0];
+      this.cavernGroup.remove(child);
     }
     for (let i = 0; i < this.worldDisposables.length; i++) {
       this.worldDisposables[i].dispose();
@@ -1527,6 +1749,21 @@ export class QQWorldEngine {
     this.worldDisposables = [];
     this.renderer.renderLists.dispose();
     this.worldGroup.matrixAutoUpdate = true;
+    this.worldGroup.visible = true;
+    this.cavernGroup.matrixAutoUpdate = true;
+    this.cavernGroup.visible = false;
+    if (this.skyDome) this.skyDome.visible = true;
+    if (this.ambientPoints) this.ambientPoints.visible = true;
+    if (this.weatherSkyRig) this.weatherSkyRig.root.visible = true;
+    this.inCavern = false;
+    this.cavernVisited = false;
+    this.portalCooldownSec = 0;
+    this.devInspectFocus = null;
+    this.prismGrottoRig = null;
+    this.cavernBouncyMushrooms = [];
+    this.cavernBouncyMushroomDefs = [];
+    this.cavernColliders = [];
+    this.cavernQQRuntimes = [];
     this.qqRuntimes = [];
     this.hazardRuntimes = [];
     this.waystoneGlyphs = [];
@@ -1944,6 +2181,11 @@ export class QQWorldEngine {
     this.thiefHuntDivineId = null;
     this.thiefDivineAttackCooldown = 0;
     this.thiefDigParticleTimer = 0;
+    this.thiefStuckTimer = 0;
+    this.thiefUnstuckTimer = 0;
+    this.thiefUnstuckSide = 1;
+    this.thiefProgressAnchorX = this.thiefX;
+    this.thiefProgressAnchorZ = this.thiefZ;
     this.thiefRig.root.position.set(
       this.thiefX,
       walkableHeightAt(this.thiefX, this.thiefZ, seedNum),
@@ -1988,8 +2230,10 @@ export class QQWorldEngine {
     }
     this.syncGuardianStylesToRigs();
 
-    // Pre-cache static obstacle list for zero-allocation Bandit cover AI & refresh landmark light anchors
-    this.cachedObstacleList = this.solidColliders.map((c) => ({ x: c.x, z: c.z, radius: c.r }));
+    // Pre-cache ground-level static obstacle list for zero-allocation Bandit cover & avoidance steering
+    this.cachedObstacleList = this.solidColliders
+      .filter((c) => c.topY === undefined)
+      .map((c) => ({ x: c.x, z: c.z, radius: c.r }));
     this.landmarkLightAnchors = [
       { id: 'arch', x: 0, y: 5.2, z: -5.6, color: 0xffcb77, intensity: 5.5, distance: 24 },
       {
@@ -2105,20 +2349,43 @@ export class QQWorldEngine {
 
     this.lastFreezeStats = freezeStaticSubtree(this.worldGroup, dynamicRoots);
 
+    // Build the Secret Underground Crystal Cavern ("Prism Grotto") sub-level inside sibling cavernGroup
+    // (kept hidden while exploring the surface so overworld draw calls stay completely unaffected!)
+    const prismGrotto = buildPrismGrottoBiome(seedNum, this.mats, this.isSoftwareGl);
+    this.cavernGroup.add(prismGrotto.group);
+    this.prismGrottoRig = prismGrotto.rig;
+    this.cavernBouncyMushrooms = prismGrotto.bouncyMushrooms;
+    this.cavernBouncyMushroomDefs = prismGrotto.bouncyMushroomDefs;
+    this.cavernColliders = [...prismGrotto.colliders];
+
+    const cavernDynamicRoots = new Set<THREE.Object3D>(prismGrotto.dynamicRoots);
+    for (const cqq of this.layout.cavernQQs) {
+      const crt = this.mountQQRuntime(cqq, rng, true);
+      cavernDynamicRoots.add(crt.qqRig.root);
+      cavernDynamicRoots.add(crt.propRig.root);
+    }
+    const cavernFreeze = freezeStaticSubtree(this.cavernGroup, cavernDynamicRoots);
+    this.lastFreezeStats = {
+      frozenCount: this.lastFreezeStats.frozenCount + cavernFreeze.frozenCount,
+      dynamicCount: this.lastFreezeStats.dynamicCount + cavernFreeze.dynamicCount,
+    };
+    this.cavernGroup.visible = false;
+
     // Pre-compile all custom biome & sky shaders upfront (Sunspire sand, Oasis water, Frostglen snow/aurora,
-    // Rainbow Waterfall Cove, Sanctuary Party) so the first camera pan never stutters.
+    // Rainbow Waterfall Cove, Sanctuary Party, and Prism Grotto) so first camera pan or portal warp never stutters.
     precompileSceneShaders(this.renderer, this.scene, this.camera, [
       this.sanctuaryPartyRig?.root,
       this.frostglenRig?.root,
       this.sunspireRig?.root,
       this.weatherSkyRig?.root,
+      this.cavernGroup,
     ]);
 
     if (this.perfBudget.shadowMapSize > 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
-    this.onQQsChanged?.([...this.layout.qqs]);
+    this.onQQsChanged?.(this.getAllQQs());
   }
 
   public getScenePerfDiagnostics(): {
@@ -2161,8 +2428,8 @@ export class QQWorldEngine {
     const existingIds = new Set(this.campSecuredRigs.map((c) => c.id));
     for (const id of this.rules.securedIds) {
       if (existingIds.has(id)) continue;
-      if (this.campSecuredRigs.length >= 20) break;
-      const qq = this.layout.qqs.find((q) => q.id === id);
+      if (this.campSecuredRigs.length >= 24) break;
+      const qq = this.findQQById(id);
       if (!qq) continue;
 
       const idx = this.campSecuredRigs.length;
@@ -2215,7 +2482,7 @@ export class QQWorldEngine {
     const existing = new Set(this.droppedQQRigs.map((d) => d.id));
     for (const rec of this.rules.droppedQQs) {
       if (existing.has(rec.qqId)) continue;
-      const qq = this.layout.qqs.find((q) => q.id === rec.qqId);
+      const qq = this.findQQById(rec.qqId);
       if (!qq) continue;
       const rig = buildQQCreatureRig(qq, this.mats);
       const gy = Math.max(walkableHeightAt(rec.x, rec.z, this.layout.seedNumber), WATER_LEVEL + 0.08);
@@ -2240,7 +2507,7 @@ export class QQWorldEngine {
     const existing = new Set(this.jailedQQRigs.map((j) => j.id));
     for (const id of this.rules.jailedIds) {
       if (existing.has(id)) continue;
-      const qq = this.layout.qqs.find((q) => q.id === id);
+      const qq = this.findQQById(id);
       if (!qq) continue;
       const idx = this.jailedQQRigs.length;
       const a = (idx / 6) * Math.PI * 2 + 0.4;
@@ -2361,7 +2628,7 @@ export class QQWorldEngine {
     this.setStatusBanner(msg, 'emerald');
     // Automatically secure any carried QQs that now fit!
     if (this.rules.carryingIds.length > 0) {
-      const sec = secureCarriedQQsAtCampfire(this.rules, this.layout.qqs);
+      const sec = secureCarriedQQsAtCampfire(this.rules, this.getAllQQs());
       this.rules = sec.state;
       this.syncCampfireSecuredQQs();
       if (sec.victory) {
@@ -2418,8 +2685,10 @@ export class QQWorldEngine {
   }
 
   private triggerMushroomBounceEffect(mushroomId: string, fromRemote = false): void {
-    const bm = this.bouncyMushrooms.find((m) => m.def.id === mushroomId);
+    const inCavernList = this.cavernBouncyMushrooms.find((m) => m.def.id === mushroomId);
+    const bm = inCavernList ?? this.bouncyMushrooms.find((m) => m.def.id === mushroomId);
     if (!bm) return;
+    const siblingList = inCavernList ? this.cavernBouncyMushrooms : this.bouncyMushrooms;
     bm.squashElapsed = 0;
     this.audio.playMushroomBounce();
 
@@ -2445,10 +2714,11 @@ export class QQWorldEngine {
       );
     }
 
-    // Red Panda Bounce Mini-Game: stream golden guide sparkles arcing cleanly toward the NEXT staircase cap!
+    // Summit Bounce Mini-Game: stream golden guide sparkles arcing cleanly toward the NEXT staircase cap!
     if (bm.def.courseStep && bm.def.courseStep >= 1 && bm.def.courseStep <= 4) {
-      const nextStepNum = bm.def.courseStep + 1;
-      const nextBm = this.bouncyMushrooms.find((m) => m.def.courseStep === nextStepNum);
+      const nextBm =
+        siblingList.find((m) => m.def.courseStep === bm.def.courseStep! + 1) ??
+        siblingList.find((m) => (m.def.courseStep ?? 0) > bm.def.courseStep!);
       if (nextBm) {
         const gdx = nextBm.def.x - bm.def.x;
         const gdz = nextBm.def.z - bm.def.z;
@@ -2490,10 +2760,12 @@ export class QQWorldEngine {
   }
 
   private secureAtCampfire(fromAutoStep = false): void {
-    const res = secureCarriedQQsAtCampfire(this.rules, this.layout.qqs);
+    const allQQs = this.getAllQQs();
+    const res = secureCarriedQQsAtCampfire(this.rules, allQQs);
     this.rules = res.state;
     this.syncCampfireSecuredQQs();
 
+    const slotSummary = getSanctuarySlotSummary(this.rules, allQQs);
     const ui = getUi(this.language);
     const tier = getSanctuaryTier(this.rules.sanctuaryLevel);
     if (res.newlySecuredCount > 0) {
@@ -2502,8 +2774,8 @@ export class QQWorldEngine {
       this.setStatusBanner(
         ui.bannerSecuredQQs(
           res.newlySecuredCount,
-          this.rules.securedIds.length,
-          this.rules.sanctuaryCapacity,
+          slotSummary.securedSurfaceCount,
+          slotSummary.effectiveCapacity,
           res.remainingCarriedCount > 0 ? (tier.upgradeStoneCost ?? 3) : null,
           this.rules.fireFuel <= 0,
         ),
@@ -2520,8 +2792,8 @@ export class QQWorldEngine {
       }
       this.setStatusBanner(
         ui.bannerCampFull(
-          this.rules.securedIds.length,
-          this.rules.sanctuaryCapacity,
+          slotSummary.securedSurfaceCount,
+          slotSummary.effectiveCapacity,
           tier.upgradeStoneCost ?? 3,
         ),
         'crimson',
@@ -2542,8 +2814,8 @@ export class QQWorldEngine {
         this.rules.fireFuel <= 0
           ? ui.bannerCampFireOutWarn
           : ui.bannerCampStatus(
-              this.rules.securedIds.length,
-              this.rules.sanctuaryCapacity,
+              slotSummary.securedSurfaceCount,
+              slotSummary.effectiveCapacity,
               Math.round(this.rules.fireFuel),
             ),
         this.rules.fireFuel <= 0 ? 'crimson' : 'gold',
@@ -2591,30 +2863,49 @@ export class QQWorldEngine {
     this.pushHudSnapshot(true);
   }
 
-  private mountQQRuntime(qq: QQCreature, rng: SeededRNG): ActiveQQRuntime {
-    const isRedPandaSummit = qq.dna.archetype === 'qq_red_panda' && qq.hidePlacement === 'on_top';
+  private mountQQRuntime(
+    qq: QQCreature,
+    rng: SeededRNG,
+    inCavernGroup = false,
+  ): ActiveQQRuntime {
+    const isSummitPerch =
+      (qq.dna.archetype === 'qq_red_panda' || qq.dna.archetype === 'qq_crystal_bat') &&
+      qq.hidePlacement === 'on_top';
     const propRig = buildHidingProp(qq, this.mats);
     propRig.root.position.set(qq.propPosition.x, qq.propPosition.y, qq.propPosition.z);
     propRig.root.rotation.y = qq.propRotationY;
-    if (isRedPandaSummit) {
-      // Red Panda perches directly atop the tallest Giant Mushroom Grove toadstool — hide duplicate prop mesh!
+    if (isSummitPerch) {
+      // Summit-perched QQs (Red Panda & Cavern Crystal Bat) sit directly atop the tallest bouncy mushroom — hide duplicate prop mesh!
       propRig.root.visible = false;
     }
-    this.worldGroup.add(propRig.root);
+    const targetParent = inCavernGroup ? this.cavernGroup : this.worldGroup;
+    targetParent.add(propRig.root);
 
     const qqRig = buildQQCreatureRig(qq, this.mats);
     qqRig.root.position.set(qq.qqPosition.x, qq.qqPosition.y, qq.qqPosition.z);
-    qqRig.root.rotation.y = Math.atan2(-qq.qqPosition.x, -qq.qqPosition.z);
+    if (qq.dna.archetype === 'qq_glow_gecko') {
+      // Face out from behind the NE crystal boulder into the open cavern alcove clearing!
+      qqRig.root.rotation.y = computeCreatureForwardYaw(-0.42, 0.91);
+    } else if (inCavernGroup) {
+      // Face warmly inward toward the central Crystal Pool & entrance hall rather than the cave wall
+      qqRig.root.rotation.y = computeCreatureForwardYaw(
+        -qq.qqPosition.x,
+        6.0 - qq.qqPosition.z,
+      );
+    } else {
+      qqRig.root.rotation.y = Math.atan2(-qq.qqPosition.x, -qq.qqPosition.z);
+    }
 
     const startsVisible = qq.hidePlacement !== 'underneath';
     qqRig.bodyGroup.visible = startsVisible;
     qqRig.auraRing.visible = startsVisible;
     qqRig.shadowDisc.visible = startsVisible;
 
-    this.worldGroup.add(qqRig.root);
+    targetParent.add(qqRig.root);
 
-    if (qq.hidePlacement === 'on_top' && !isRedPandaSummit) {
-      this.solidColliders.push({
+    if (qq.hidePlacement === 'on_top' && !isSummitPerch) {
+      const targetColliders = inCavernGroup ? this.cavernColliders : this.solidColliders;
+      targetColliders.push({
         x: qq.propPosition.x,
         z: qq.propPosition.z,
         r: qq.rarity === 'divine' ? 1.85 : 1.35,
@@ -2628,8 +2919,8 @@ export class QQWorldEngine {
       qqRig,
       revealed: qq.hidePlacement === 'on_top',
       collected: false,
-      propOpened: isRedPandaSummit,
-      openProgress: isRedPandaSummit ? 1 : 0,
+      propOpened: isSummitPerch,
+      openProgress: isSummitPerch ? 1 : 0,
       chirpCooldown: rng.range(1.5, 4.5),
       hopPhase: rng.range(0, Math.PI * 2),
       beckonedDown: false,
@@ -2638,7 +2929,11 @@ export class QQWorldEngine {
       particleTimer: rng.range(0.05, 0.35),
       greetedOnce: false,
     };
-    this.qqRuntimes.push(rt);
+    if (inCavernGroup) {
+      this.cavernQQRuntimes.push(rt);
+    } else {
+      this.qqRuntimes.push(rt);
+    }
     return rt;
   }
 
@@ -2653,8 +2948,8 @@ export class QQWorldEngine {
       ...this.layout.hazards.map((h) => ({ x: h.x, z: h.z })),
       ...this.layout.waystones.map((w) => ({ x: w.x, z: w.z })),
     ];
-    const usedNames = new Set(this.layout.qqs.map((q) => q.name));
-    const usedArchetypes = new Set(this.layout.qqs.map((q) => q.dna.archetype));
+    const usedNames = new Set(this.getAllQQs().map((q) => q.name));
+    const usedArchetypes = new Set(this.getAllQQs().map((q) => q.dna.archetype));
     const coords = findWildSpawnCoordinates(this.wildSpawnRng, occupied, {
       x: this.px,
       z: this.pz,
@@ -2709,7 +3004,7 @@ export class QQWorldEngine {
       ),
       'gold',
     );
-    this.onQQsChanged?.([...this.layout.qqs]);
+    this.onQQsChanged?.(this.getAllQQs());
     this.hudDirty = true;
     this.pushHudSnapshot(true);
     return qq;
@@ -2719,20 +3014,20 @@ export class QQWorldEngine {
     const slot0 = this.rules.equippedSlots[0];
     if (slot0 === this.companionId) return;
     if (this.companionRig) {
-      this.worldGroup.remove(this.companionRig.root);
+      this.companionRig.root.parent?.remove(this.companionRig.root);
       this.companionRig = null;
     }
     this.companionId = slot0;
     if (!slot0) return;
 
-    const qq = this.layout.qqs.find((q) => q.id === slot0);
+    const qq = this.findQQById(slot0);
     if (!qq) return;
     const rig = buildQQCreatureRig(qq, this.mats);
     rig.root.scale.setScalar(0.76);
     rig.auraRing.visible = false;
     rig.beaconBeam.visible = false;
     rig.root.position.set(this.px + 1.1, this.py + 0.5, this.pz + 0.6);
-    this.worldGroup.add(rig.root);
+    (this.inCavern ? this.cavernGroup : this.worldGroup).add(rig.root);
     this.companionRig = rig;
   }
 
@@ -2892,7 +3187,7 @@ export class QQWorldEngine {
     }
     const openedPropIds: string[] = [];
     const beckonedQQIds: string[] = [];
-    for (const rt of this.qqRuntimes) {
+    for (const rt of this.getAllQQRuntimes()) {
       if (rt.propOpened) openedPropIds.push(rt.def.id);
       if (rt.beckonedDown) beckonedQQIds.push(rt.def.id);
     }
@@ -2951,6 +3246,8 @@ export class QQWorldEngine {
       fieldShrineCooldowns: this.fieldShrines.map((s) => Math.max(0, s.cooldownRemaining)),
       partyActive: this.partyActive,
       totalQQs: this.layout.qqs.length,
+      inCavern: this.inCavern,
+      cavernVisited: this.cavernVisited,
     };
     this.lastAutoSaveMs = performance.now();
     return persistSavedRun(data);
@@ -2977,9 +3274,9 @@ export class QQWorldEngine {
 
     this.buildWorld(save.seed);
 
-    // Merge saved rules cleanly over fresh defaults & filter IDs against this seed's layout
+    // Merge saved rules cleanly over fresh defaults & filter IDs against this seed's layout (surface + Prism Grotto!)
     const baseRules = createInitialRulesState(this.layout.qqs);
-    const validQQIds = new Set(this.layout.qqs.map((q) => q.id));
+    const validQQIds = new Set(this.getAllQQs().map((q) => q.id));
     const clampIds = (ids: readonly string[] | undefined) =>
       Array.isArray(ids) ? ids.filter((id) => validQQIds.has(id)) : [];
     const savedR = save.rules;
@@ -3078,7 +3375,7 @@ export class QQWorldEngine {
     const openedSet = new Set(save.openedPropIds);
     const revealedSet = new Set(this.rules.revealedIds);
     const beckonedSet = new Set(save.beckonedQQIds);
-    for (const rt of this.qqRuntimes) {
+    for (const rt of this.getAllQQRuntimes()) {
       const isCol = collectedSet.has(rt.def.id);
       rt.collected = isCol;
       rt.qqRig.root.visible = !isCol;
@@ -3139,22 +3436,38 @@ export class QQWorldEngine {
     this.syncCampfireSecuredQQs();
     this.syncCompanionFollower();
 
-    // Restore player pose safely inside playable bounds
-    const maxR = PLAYABLE_RADIUS - 3;
-    const distR = Math.hypot(save.playerX, save.playerZ);
-    const clampScale = distR > maxR && distR > 0 ? maxR / distR : 1;
-    this.px = save.playerX * clampScale;
-    this.pz = save.playerZ * clampScale;
-    this.py = walkableHeightAt(this.px, this.pz, this.layout.seedNumber);
-    this.vx = 0;
-    this.vy = 0;
-    this.vz = 0;
-    this.playerYaw = save.playerYaw;
-    this.camYaw = save.playerYaw;
-    this.camPitch = 0.32;
-    this.playerRig.root.position.set(this.px, this.py, this.pz);
-    this.playerRig.root.rotation.y = this.playerYaw;
-    this.wasInWater = getWaterBodyAt(this.px, this.py, this.pz, this.layout.seedNumber).inWater;
+    // Restore player pose safely inside playable bounds (overworld or Prism Grotto cavern!)
+    this.cavernVisited = Boolean(save.cavernVisited || save.inCavern);
+    if (save.inCavern && !save.partyActive) {
+      this.enterPrismGrotto(true);
+      const maxCavernR = CAVERN_PLAYABLE_RADIUS - 1.5;
+      const distR = Math.hypot(save.playerX, save.playerZ);
+      const clampScale = distR > maxCavernR && distR > 0 ? maxCavernR / distR : 1;
+      this.px = save.playerX * clampScale;
+      this.pz = save.playerZ * clampScale;
+      this.py = cavernFloorHeightAt(this.px, this.pz);
+      this.playerYaw = save.playerYaw;
+      this.camYaw = save.playerYaw;
+      this.playerRig.root.position.set(this.px, this.py, this.pz);
+      this.playerRig.root.rotation.y = this.playerYaw;
+      this.wasInWater = getCavernWaterAt(this.px, this.py, this.pz).inWater;
+    } else {
+      const maxR = PLAYABLE_RADIUS - 3;
+      const distR = Math.hypot(save.playerX, save.playerZ);
+      const clampScale = distR > maxR && distR > 0 ? maxR / distR : 1;
+      this.px = save.playerX * clampScale;
+      this.pz = save.playerZ * clampScale;
+      this.py = walkableHeightAt(this.px, this.pz, this.layout.seedNumber);
+      this.vx = 0;
+      this.vy = 0;
+      this.vz = 0;
+      this.playerYaw = save.playerYaw;
+      this.camYaw = save.playerYaw;
+      this.camPitch = 0.32;
+      this.playerRig.root.position.set(this.px, this.py, this.pz);
+      this.playerRig.root.rotation.y = this.playerYaw;
+      this.wasInWater = getWaterBodyAt(this.px, this.py, this.pz, this.layout.seedNumber).inWater;
+    }
     this.waterSplashCooldown = 0;
 
     const horizDist = Math.cos(this.camPitch) * this.camDist;
@@ -3173,7 +3486,8 @@ export class QQWorldEngine {
     );
     persistTrophyAlmanac(this.trophyAlmanac);
 
-    if (save.partyActive) {
+    const savedSlots = getSanctuarySlotSummary(this.rules, this.getAllQQs());
+    if (save.partyActive || savedSlots.allSurfaceSecured) {
       this.startSanctuaryParty(false);
     } else {
       this.syncBodyState('playing');
@@ -3786,7 +4100,7 @@ export class QQWorldEngine {
             ? isCottageQuestReady(quest, {
                 collectedWildflowers: this.rules.collectedWildflowers,
                 collectedIds: this.rules.collectedIds,
-                allQQs: this.layout.qqs,
+                allQQs: this.getAllQQs(),
                 completedCottageQuests: this.rules.completedCottageQuests,
               })
             : false,
@@ -3955,7 +4269,7 @@ export class QQWorldEngine {
     const result = evaluateCompleteCottageQuest(cottage.id, {
       collectedWildflowers: this.rules.collectedWildflowers,
       collectedIds: this.rules.collectedIds,
-      allQQs: this.layout.qqs,
+      allQQs: this.getAllQQs(),
       completedCottageQuests: this.rules.completedCottageQuests,
       installedArtDecoIds: this.rules.installedArtDecoIds,
     });
@@ -4105,6 +4419,9 @@ export class QQWorldEngine {
 
   private startSanctuaryParty(recordVictory = true): void {
     if (this.partyActive) return;
+    if (this.inCavern) {
+      this.exitPrismGrotto(true);
+    }
     this.partyActive = true;
     this.partyElapsedSec = 0;
     this.partyFireworkTimer = 0.4;
@@ -4114,8 +4431,8 @@ export class QQWorldEngine {
     this.windowPeekActive = false;
     this.activePeekCottageId = null;
 
-    // Reunite all QQs safely at the glowing Sanctuary dance floor!
-    this.rules = gatherAllQQsForParty(this.rules, this.layout.qqs);
+    // Reunite all surface QQs (+ any discovered Prism Grotto VIP guests!) safely at the Sanctuary dance floor!
+    this.rules = gatherAllQQsForParty(this.rules, this.getAllQQs());
     if (recordVictory) {
       this.trophyAlmanac = recordRunCompletionInAlmanac(this.trophyAlmanac, {
         seed: this.layout.seed,
@@ -4413,7 +4730,7 @@ export class QQWorldEngine {
       this.sendCoopIntent({ kind: 'useCompanionAbility', slotIndex });
       return;
     }
-    const res = activateSlotAbility(this.rules, slotIndex, this.layout.qqs);
+    const res = activateSlotAbility(this.rules, slotIndex, this.getAllQQs());
     if (!res.activatedQQ) return;
 
     this.rules = res.state;
@@ -4448,7 +4765,7 @@ export class QQWorldEngine {
       this.activePotency.sight = potency;
       const uncoverRadius = (isLegendarySolarStag ? 18 : 13) * potency;
       let uncovered = 0;
-      for (const rt of this.qqRuntimes) {
+      for (const rt of this.getActiveQQRuntimes()) {
         if (rt.collected || rt.revealed) continue;
         const d = Math.hypot(rt.def.propPosition.x - this.px, rt.def.propPosition.z - this.pz);
         if (d < uncoverRadius) {
@@ -4474,7 +4791,7 @@ export class QQWorldEngine {
       this.airJumpsRemaining = 1;
       const gustRadius = 9.5 * potency;
       let gusted = 0;
-      for (const rt of this.qqRuntimes) {
+      for (const rt of this.getActiveQQRuntimes()) {
         if (rt.collected || rt.revealed) continue;
         const d = Math.hypot(rt.def.propPosition.x - this.px, rt.def.propPosition.z - this.pz);
         if (d < gustRadius) {
@@ -4504,7 +4821,7 @@ export class QQWorldEngine {
       this.activePotency.harmony = potency;
       const callRadius = 16 * potency + this.rules.seekerRangeBonus * 0.5;
       let coaxed = 0;
-      for (const rt of this.qqRuntimes) {
+      for (const rt of this.getActiveQQRuntimes()) {
         if (rt.collected) continue;
         const d = Math.hypot(rt.def.propPosition.x - this.px, rt.def.propPosition.z - this.pz);
         if (d < callRadius) {
@@ -4603,6 +4920,16 @@ export class QQWorldEngine {
     const prompt = this.activePrompt;
     if (!prompt) return;
 
+    // Secret Waterfall Portal transitions work seamlessly & locally for Solo, Host, AND Guest players!
+    if (prompt.kind === 'waterfall_portal') {
+      this.enterPrismGrotto();
+      return;
+    }
+    if (prompt.kind === 'cavern_exit_portal') {
+      this.exitPrismGrotto();
+      return;
+    }
+
     // Guest sends discrete action intents to Host for authoritative execution (cottage window peek & Shop modals stay local!)
     if (this.coopRole === 'guest') {
       if (prompt.kind === 'oasis_bazaar') {
@@ -4648,7 +4975,7 @@ export class QQWorldEngine {
     }
 
     if (prompt.kind === 'dropped_qq') {
-      const qq = this.layout.qqs.find((q) => q.id === prompt.id);
+      const qq = this.findQQById(prompt.id);
       if (qq) {
         this.rules = pickupDroppedQQ(this.rules, qq);
         this.syncDroppedQQs();
@@ -4676,7 +5003,7 @@ export class QQWorldEngine {
     }
 
     if (prompt.kind === 'bandit_jail') {
-      const res = rescueAllJailedQQs(this.rules, this.layout.qqs);
+      const res = rescueAllJailedQQs(this.rules, this.getAllQQs());
       if (res.rescuedQQs.length > 0) {
         this.rules = res.state;
         this.jailGateOpenTimer = 4.2;
@@ -4841,14 +5168,14 @@ export class QQWorldEngine {
     }
 
     if (prompt.kind === 'prop_hide') {
-      const rt = this.qqRuntimes.find((q) => q.def.id === prompt.id);
+      const rt = this.findQQRuntimeById(prompt.id);
       if (rt && !rt.collected) {
-        if (
-          rt.def.dna.archetype === 'qq_red_panda' &&
-          Math.abs(rt.def.qqPosition.y - this.py) >= 2.6
-        ) {
-          // Point players straight toward Step 1 of the glowing golden mushroom staircase!
-          const step1 = this.bouncyMushrooms.find((m) => m.def.courseStep === 1);
+        const isSummitBounceQQ =
+          rt.def.dna.archetype === 'qq_red_panda' || rt.def.dna.archetype === 'qq_crystal_bat';
+        if (isSummitBounceQQ && Math.abs(rt.def.qqPosition.y - this.py) >= 2.6) {
+          // Point players straight toward Step 1 of the glowing mushroom staircase!
+          const mList = this.inCavern ? this.cavernBouncyMushrooms : this.bouncyMushrooms;
+          const step1 = mList.find((m) => m.def.courseStep === 1);
           if (step1) {
             this.spawnSeekerFireflyTrail({ x: step1.def.x, y: step1.def.domeCrownY, z: step1.def.z });
           }
@@ -4859,7 +5186,9 @@ export class QQWorldEngine {
             rt.def.rarity,
           );
           this.setStatusBanner(
-            getUi(this.language).bannerRedPandaBounceTip(rt.def.name),
+            rt.def.dna.archetype === 'qq_crystal_bat'
+              ? getUi(this.language).cavernCrystalBatHint
+              : getUi(this.language).bannerRedPandaBounceTip(rt.def.name),
             'gold',
           );
           this.hudDirty = true;
@@ -4938,7 +5267,7 @@ export class QQWorldEngine {
     }
 
     if (prompt.kind === 'qq_collect') {
-      const rt = this.qqRuntimes.find((q) => q.def.id === prompt.id);
+      const rt = this.findQQRuntimeById(prompt.id);
       if (rt && !rt.collected) {
         this.collectQQ(rt);
         this.evaluateProximityPrompts();
@@ -5015,14 +5344,18 @@ export class QQWorldEngine {
   }
 
   private collectQQ(rt: ActiveQQRuntime): void {
-    const res = collectQQInState(this.rules, rt.def, this.layout.qqs);
+    const allQQs = this.getAllQQs();
+    const res = collectQQInState(this.rules, rt.def, allQQs);
     if (!res.isNew) return;
     this.rules = res.state;
+    const surfaceCollectedCount = this.layout.qqs.filter((q) =>
+      this.rules.collectedIds.includes(q.id),
+    ).length;
     this.trophyAlmanac = recordQQDiscoveryInAlmanac(
       this.trophyAlmanac,
       rt.def,
       this.layout.seed,
-      this.rules.collectedIds.length,
+      surfaceCollectedCount,
       this.layout.qqs.length,
       this.rules.score,
     );
@@ -5048,6 +5381,13 @@ export class QQWorldEngine {
     );
 
     this.recentCapture = { qq: rt.def, timestamp: performance.now() };
+    if (rt.def.isCavernSecret) {
+      const bonusPearls = rt.def.rarity === 'legendary' ? 20 : 10;
+      this.setStatusBanner(
+        getUi(this.language).bannerCavernSecretFound(rt.def.name, bonusPearls),
+        'gold',
+      );
+    }
 
     if (res.victory) {
       this.startSanctuaryParty();
@@ -5089,7 +5429,7 @@ export class QQWorldEngine {
   private findNearestUncollectedQQ(): ActiveQQRuntime | null {
     let best: ActiveQQRuntime | null = null;
     let bestDist = Infinity;
-    for (const rt of this.qqRuntimes) {
+    for (const rt of this.getActiveQQRuntimes()) {
       if (rt.collected) continue;
       const d = Math.hypot(rt.def.qqPosition.x - this.px, rt.def.qqPosition.z - this.pz);
       if (d < bestDist) {
@@ -5433,12 +5773,97 @@ export class QQWorldEngine {
     };
   }
 
-  /** Dev-only biome teleport helper used exclusively when `?perf=1&zone=...` is supplied. */
-  public teleportForPerfInspect(zone: 'frostglen' | 'sunspire'): void {
+  /** Dev-only biome & creature close-up teleport helper used exclusively when `?perf=1&zone=...` is supplied. */
+  public teleportForPerfInspect(
+    zone: 'frostglen' | 'sunspire' | 'waterfall' | 'cavern' | 'bat' | 'gecko' | 'pangolin',
+  ): void {
+    this.devInspectFocus = null;
+    if (zone === 'bat' || zone === 'gecko' || zone === 'pangolin') {
+      if (!this.inCavern) {
+        this.enterPrismGrotto(true);
+      }
+      const targetArch =
+        zone === 'bat'
+          ? 'qq_crystal_bat'
+          : zone === 'gecko'
+            ? 'qq_glow_gecko'
+            : 'qq_amethyst_pangolin';
+      const rt = this.cavernQQRuntimes.find((r) => r.def.dna.archetype === targetArch);
+      if (rt) {
+        rt.revealed = true;
+        rt.propOpened = true;
+        rt.openProgress = 1;
+        rt.qqRig.bodyGroup.visible = true;
+        rt.qqRig.shadowDisc.visible = true;
+        rt.qqRig.auraRing.visible = true;
+        if (rt.def.hidePlacement === 'underneath') {
+          // Lift and swing the ancient prism slab cleanly off to the side/back so the Legendary Pangolin is 100% unobstructed
+          rt.propRig.interactivePart.position.y = rt.propRig.baseY + 0.62;
+          rt.propRig.interactivePart.position.x = -0.62;
+          rt.propRig.interactivePart.rotation.z = rt.propRig.baseRotZ + 0.74;
+        }
+        const qx = rt.qqRig.root.position.x;
+        const qy = rt.qqRig.root.position.y;
+        const qz = rt.qqRig.root.position.z;
+        const fwdAngle = rt.qqRig.root.rotation.y + Math.PI;
+        const camAngle = fwdAngle + (zone === 'pangolin' ? 0.78 : zone === 'gecko' ? 0.48 : 0.44);
+        const closeDist = zone === 'pangolin' ? 2.75 : zone === 'bat' ? 1.85 : 1.65;
+        const camY = qy + (zone === 'bat' ? 0.98 : zone === 'pangolin' ? 1.16 : 0.74);
+        const lookY = qy + (zone === 'bat' ? 0.62 : zone === 'pangolin' ? 0.62 : 0.34);
+
+        // Stand Keeper right behind the studio camera so curious head-tracking & cavern lighting engage naturally
+        this.px = qx + Math.sin(camAngle) * 3.1;
+        this.pz = qz + Math.cos(camAngle) * 3.1;
+        this.py =
+          zone === 'bat' ? qy : cavernFloorHeightAt(this.px, this.pz);
+        this.vx = 0;
+        this.vy = 0;
+        this.vz = 0;
+        this.playerYaw = camAngle + Math.PI;
+        this.camYaw = camAngle;
+        this.playerRig.root.position.set(this.px, this.py, this.pz);
+        this.playerRig.root.rotation.y = this.playerYaw;
+
+        const camPos = new THREE.Vector3(
+          qx + Math.sin(camAngle) * closeDist,
+          camY,
+          qz + Math.cos(camAngle) * closeDist,
+        );
+        const lookAt = new THREE.Vector3(qx, lookY, qz);
+        this.devInspectFocus = { pos: camPos, lookAt, fov: 40 };
+        this.camera.position.copy(camPos);
+        this.camera.fov = 40;
+        this.camera.updateProjectionMatrix();
+        this.camera.lookAt(lookAt);
+      }
+      this.evaluateProximityPrompts();
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return;
+    }
+    if (zone === 'cavern') {
+      if (!this.inCavern) {
+        this.enterPrismGrotto(true);
+      }
+      this.evaluateProximityPrompts();
+      this.hudDirty = true;
+      this.pushHudSnapshot(true);
+      return;
+    }
+    if (this.inCavern) {
+      this.exitPrismGrotto(true);
+    }
+    const wfPortal = getWaterfallPortalWorldCoords();
     const target =
       zone === 'frostglen'
         ? { x: FROSTGLEN_KIOSK_COORDS.x + 8, z: FROSTGLEN_KIOSK_COORDS.z + 10, yaw: 0.65 }
-        : { x: SUNSPIRE_BAZAAR_COORDS.x - 2, z: SUNSPIRE_BAZAAR_COORDS.z + 11, yaw: -0.45 };
+        : zone === 'waterfall'
+          ? {
+              x: wfPortal.exitX + Math.sin(wfPortal.yaw) * 4.5,
+              z: wfPortal.exitZ + Math.cos(wfPortal.yaw) * 4.5,
+              yaw: wfPortal.yaw,
+            }
+          : { x: SUNSPIRE_BAZAAR_COORDS.x - 2, z: SUNSPIRE_BAZAAR_COORDS.z + 11, yaw: -0.45 };
     this.px = target.x;
     this.pz = target.z;
     this.py = walkableHeightAt(this.px, this.pz, this.layout.seedNumber);
@@ -5459,6 +5884,7 @@ export class QQWorldEngine {
       this.pz + Math.cos(this.camYaw) * horizDist,
     );
     this.camera.lookAt(this.px, this.py + 1.4, this.pz);
+    this.evaluateProximityPrompts();
     this.hudDirty = true;
     this.pushHudSnapshot(true);
   }
@@ -5544,11 +5970,12 @@ export class QQWorldEngine {
     // Decay trauma shake
     this.trauma = Math.max(0, this.trauma - dt * 1.8);
 
-    // Animate Sanctuary Campfire Safe Haven flames, fuel-scaled hearth light, ember bed, & rising embers
+    // Animate Sanctuary Campfire Safe Haven & overworld biomes (skipped while underground inside Prism Grotto!)
     const fuelRatio = Math.max(0, Math.min(1, this.rules.fireFuel / MAX_FIRE_FUEL));
     const fireLit = this.rules.fireFuel > 0;
     const flicker = 1 + Math.sin(timeSec * 11.5) * 0.1 + Math.cos(timeSec * 17.3) * 0.06;
 
+    if (!this.inCavern) {
     this.campfireFlameGroup.visible = fireLit;
     if (fireLit) {
       const fScale = 0.32 + fuelRatio * 0.78;
@@ -5887,9 +6314,42 @@ export class QQWorldEngine {
       const partyBeat = getDanceBeat(this.partyElapsedSec);
       this.sanctuaryPartyRig.animate(dt, timeSec, partyBeat);
     }
+    } else {
+      // Underground Secret Crystal Cavern ("Prism Grotto"): animate portal, crystal pool, orbiting gems, spores & bouncy cave-shrooms!
+      this.updateBurstParticles(dt);
+      this.updateQQMagicParticles(dt);
+      if (this.prismGrottoRig) {
+        animatePrismGrottoRig(this.prismGrottoRig, timeSec);
+      }
+      for (let i = 0; i < this.cavernBouncyMushrooms.length; i++) {
+        const bm = this.cavernBouncyMushrooms[i];
+        if (bm.squashElapsed >= 0) {
+          bm.squashElapsed += dt;
+          const sq = sampleMushroomSquash(bm.squashElapsed);
+          bm.group.scale.set(
+            bm.def.scale * sq.scaleXZ,
+            bm.def.scale * sq.scaleY,
+            bm.def.scale * sq.scaleXZ,
+          );
+          if (bm.squashElapsed >= MUSHROOM_SQUASH_DURATION_SEC) {
+            bm.squashElapsed = -1;
+            bm.group.scale.setScalar(bm.def.scale);
+          }
+        }
+      }
+    }
 
-    // Smoothly glide the single roving landmark accent PointLight (or pulse warm party disco glow during Grand Party!)
-    if (this.partyActive) {
+    // Smoothly glide the single roving landmark accent PointLight (or amethyst cavern shimmer when underground!)
+    if (this.inCavern) {
+      const lt = 1 - Math.exp(-4.0 * dt);
+      this.accentLight.position.x = THREE.MathUtils.lerp(this.accentLight.position.x, this.px * 0.4, lt);
+      this.accentLight.position.y = THREE.MathUtils.lerp(this.accentLight.position.y, 6.2, lt);
+      this.accentLight.position.z = THREE.MathUtils.lerp(this.accentLight.position.z, this.pz * 0.55 - 2.0, lt);
+      _color.setHex(0x8b5cf6);
+      this.accentLight.color.lerp(_color, lt);
+      this.accentLight.intensity = THREE.MathUtils.lerp(this.accentLight.intensity, 6.4, lt);
+      this.accentLight.distance = THREE.MathUtils.lerp(this.accentLight.distance, 34, lt);
+    } else if (this.partyActive) {
       const lt = 1 - Math.exp(-5.0 * dt);
       const groundY = groundHeightAt(0, 0, this.layout.seedNumber);
       this.accentLight.position.x = THREE.MathUtils.lerp(this.accentLight.position.x, Math.sin(timeSec * 1.4) * 2.2, lt);
@@ -5980,13 +6440,23 @@ export class QQWorldEngine {
         }
         this.updateBuffsAndCooldowns(simDt);
         this.updatePlayerPhysics(simDt);
-        if (!this.partyActive) {
-          this.updateHazards(simDt, timeSec);
-          this.updateDivineForagers(simDt, timeSec);
-          if (this.gameMode !== 'cozy') {
-            this.updateThiefAI(simDt, timeSec);
-          } else if (this.thiefRig) {
-            this.thiefRig.root.visible = false;
+        if (!this.partyActive && !this.inCavern) {
+          // Auto-secure carried QQs when stepping close to the Sanctuary Campfire hearth
+          // (works in BOTH Classic and Cozy modes and treats secret cavern QQs as VIP guests!)
+          if (this.rules.carryingIds.length > 0 && Math.hypot(this.px, this.pz) < 4.6) {
+            const slotSummary = getSanctuarySlotSummary(this.rules, this.getAllQQs());
+            if (slotSummary.canSecureAny) {
+              this.secureAtCampfire(true);
+            }
+          }
+          if (!this.partyActive) {
+            this.updateHazards(simDt, timeSec);
+            this.updateDivineForagers(simDt, timeSec);
+            if (this.gameMode !== 'cozy') {
+              this.updateThiefAI(simDt, timeSec);
+            } else if (this.thiefRig) {
+              this.thiefRig.root.visible = false;
+            }
           }
         }
         // Periodic lightweight auto-save heartbeat for solo/host progress
@@ -6050,23 +6520,29 @@ export class QQWorldEngine {
     this.animateQQs(dt, timeSec, simDt > 0);
     this.updateGameplayCamera(dt);
 
-    // Sync 3D Spatial Audio Listener, woodland atmosphere, & adaptive QQ Land music
+    // Sync 3D Spatial Audio Listener, woodland/cavern atmosphere, & adaptive QQ Land music
     this.camera.getWorldDirection(_v1);
     this.audio.updateListener(this.px, this.py + 1.4, this.pz, _v1.x, _v1.y, _v1.z);
-    this.audio.tickAtmosphere(dt, this.timeOfDay, this.px, this.pz, fuelRatio);
-    const banditDist =
-      this.gameMode === 'cozy'
-        ? Number.POSITIVE_INFINITY
-        : Math.hypot(this.px - this.thiefX, this.pz - this.thiefZ);
-    this.audio.tickMusic(
-      selectMusicMood(
-        this.timeOfDay,
-        this.gameMode === 'cozy' ? null : this.thiefState,
-        this.partyActive,
-      ),
-      false,
-      banditDist,
-    );
+    if (this.inCavern) {
+      // Quiet subterranean acoustics inside Prism Grotto (hushes outdoor waterfall roar & winter wind!)
+      this.audio.tickAtmosphere(dt, 'starlit_dusk', 0, -50, 0);
+      this.audio.tickMusic(selectMusicMood('starlit_dusk', null, false), false, Number.POSITIVE_INFINITY);
+    } else {
+      this.audio.tickAtmosphere(dt, this.timeOfDay, this.px, this.pz, fuelRatio);
+      const banditDist =
+        this.gameMode === 'cozy'
+          ? Number.POSITIVE_INFINITY
+          : Math.hypot(this.px - this.thiefX, this.pz - this.thiefZ);
+      this.audio.tickMusic(
+        selectMusicMood(
+          this.timeOfDay,
+          this.gameMode === 'cozy' ? null : this.thiefState,
+          this.partyActive,
+        ),
+        false,
+        banditDist,
+      );
+    }
 
     // Throttled HUD snapshot push (cadence scaled per device tier unless dirty)
     if (this.hudDirty || nowMs - this.lastHudPushMs >= this.perfBudget.hudPushIntervalMs) {
@@ -6100,7 +6576,9 @@ export class QQWorldEngine {
       this.seekerTrailTimer += dt;
       if (this.seekerTrailTimer > 1.35) {
         this.seekerTrailTimer = 0;
-        const target = this.qqRuntimes.find((r) => r.def.id === this.seekerTargetId && !r.collected);
+        const target = this.getActiveQQRuntimes().find(
+          (r) => r.def.id === this.seekerTargetId && !r.collected,
+        );
         if (target) {
           this.spawnSeekerFireflyTrail(target.def.qqPosition);
         }
@@ -6156,7 +6634,8 @@ export class QQWorldEngine {
         : 1.0;
     const maxSpeed = baseSpeed * sprintMult * Math.max(swiftMult, ribbonMult, somersaultMult);
 
-    const onIceNow = this.grounded && isOnFrozenSkatingPond(this.px, this.pz);
+    this.portalCooldownSec = Math.max(0, this.portalCooldownSec - dt);
+    const onIceNow = !this.inCavern && this.grounded && isOnFrozenSkatingPond(this.px, this.pz);
 
     let targetVx = 0;
     let targetVz = 0;
@@ -6254,9 +6733,9 @@ export class QQWorldEngine {
     let nextX = this.px + this.vx * dt;
     let nextZ = this.pz + this.vz * dt;
 
-    // Keep inside natural valley perimeter
+    // Keep inside natural valley perimeter (or enclosed Prism Grotto cavern rim!)
     const radial = Math.hypot(nextX, nextZ);
-    const maxR = PLAYABLE_RADIUS - 2.0;
+    const maxR = this.inCavern ? CAVERN_PLAYABLE_RADIUS - 1.2 : PLAYABLE_RADIUS - 2.0;
     if (radial > maxR) {
       const s = maxR / radial;
       nextX *= s;
@@ -6266,8 +6745,9 @@ export class QQWorldEngine {
     // Resolve horizontal colliders & check standable perched platform topY (squared-distance fast reject!)
     let platformY = -999;
     const playerRadius = 0.45;
-    for (let i = 0; i < this.solidColliders.length; i++) {
-      const col = this.solidColliders[i];
+    const activeColliders = this.inCavern ? this.cavernColliders : this.solidColliders;
+    for (let i = 0; i < activeColliders.length; i++) {
+      const col = activeColliders[i];
       if (col.maxY !== undefined && this.py >= col.maxY) continue;
       const dx = nextX - col.x;
       const dz = nextZ - col.z;
@@ -6286,31 +6766,55 @@ export class QQWorldEngine {
     }
 
     // Keep player neatly inside the wooden railings while crossing the Crystal Creek Footbridge
-    const bridgeClamp = constrainToBridgeRails(nextX, nextZ, this.py, playerRadius);
-    nextX = bridgeClamp.x;
-    nextZ = bridgeClamp.z;
+    if (!this.inCavern) {
+      const bridgeClamp = constrainToBridgeRails(nextX, nextZ, this.py, playerRadius);
+      nextX = bridgeClamp.x;
+      nextZ = bridgeClamp.z;
+    }
 
     this.px = nextX;
     this.pz = nextZ;
     this.py += this.vy * dt;
 
-    const terrainY = walkableHeightAt(this.px, this.pz, this.layout.seedNumber);
-    // Cushioned standable summit dome atop the tallest Red Panda Giant Mushroom!
+    // Seamless walk-through portal transition behind the Rainbow Waterfall & at Prism Grotto's Return Arch!
+    if (this.portalCooldownSec <= 0) {
+      if (!this.inCavern) {
+        const wfPortal = getWaterfallPortalWorldCoords();
+        if (Math.hypot(this.px - wfPortal.x, this.pz - wfPortal.z) < WATERFALL_PORTAL_TRIGGER_RADIUS) {
+          this.enterPrismGrotto();
+          return;
+        }
+      } else {
+        if (
+          Math.hypot(this.px - CAVERN_RETURN_PORTAL_COORDS.x, this.pz - CAVERN_RETURN_PORTAL_COORDS.z) <
+          CAVERN_PORTAL_TRIGGER_RADIUS
+        ) {
+          this.exitPrismGrotto();
+          return;
+        }
+      }
+    }
+
+    const terrainY = this.activeWalkableHeightAt(this.px, this.pz);
+    const activeMushroomDefs = this.inCavern ? this.cavernBouncyMushroomDefs : this.bouncyMushroomDefs;
+    const activeMushrooms = this.inCavern ? this.cavernBouncyMushrooms : this.bouncyMushrooms;
+    // Cushioned standable summit dome atop the tallest Red Panda / Crystal Bat Giant Mushroom!
     const summitCheck = checkSummitMushroomPlatform(
       this.px,
       this.py,
       this.pz,
       this.vy,
-      this.bouncyMushroomDefs,
+      activeMushroomDefs,
     );
     if (summitCheck.onSummit) {
       platformY = Math.max(platformY, summitCheck.surfaceY);
     }
     // Swift Paws & QQ Axolotl's Ribbon-Swim allow skimming smoothly across Crystal Creek & Rainbow Waterfall Cove!
-    const ribbonActive = this.rules.activeBuffs.ribbonSwimSec > 0;
+    const ribbonActive = !this.inCavern && this.rules.activeBuffs.ribbonSwimSec > 0;
     const skimmingWater =
-      (ribbonActive && terrainY < WATER_LEVEL + 0.08) ||
-      (this.rules.activeBuffs.swiftPawsSec > 0 && this.pz > 14 && terrainY < WATER_LEVEL + 0.05);
+      !this.inCavern &&
+      ((ribbonActive && terrainY < WATER_LEVEL + 0.08) ||
+        (this.rules.activeBuffs.swiftPawsSec > 0 && this.pz > 14 && terrainY < WATER_LEVEL + 0.05));
     const waterSurfaceY = skimmingWater ? WATER_LEVEL + 0.06 : -999;
     const floorY = Math.max(terrainY, platformY, waterSurfaceY);
 
@@ -6331,14 +6835,14 @@ export class QQWorldEngine {
       }
     }
 
-    // Giant pink & cyan bouncy mushroom trampolines across the valley!
+    // Giant pink & cyan bouncy mushroom trampolines across the valley & Prism Grotto!
     this.mushroomBounceCooldown = Math.max(0, this.mushroomBounceCooldown - dt);
     const mushroomBounce = checkMushroomTrampolineBounce({
       playerX: this.px,
       playerY: this.py,
       playerZ: this.pz,
       playerVy: this.vy,
-      mushrooms: this.bouncyMushroomDefs,
+      mushrooms: activeMushroomDefs,
       cooldownSec: this.mushroomBounceCooldown,
     });
     if (mushroomBounce.bounced && mushroomBounce.mushroom) {
@@ -6359,28 +6863,32 @@ export class QQWorldEngine {
 
     const wasGrounded = this.grounded;
     const impactVy = this.vy;
-    const nextWaterCheck = getWaterBodyAt(
-      this.px,
-      Math.min(this.py, floorY),
-      this.pz,
-      this.layout.seedNumber,
-    );
+    const nextWaterCheck = this.inCavern
+      ? getCavernWaterAt(this.px, Math.min(this.py, floorY), this.pz)
+      : getWaterBodyAt(
+          this.px,
+          Math.min(this.py, floorY),
+          this.pz,
+          this.layout.seedNumber,
+        );
     if (this.py <= floorY) {
       this.py = floorY;
       if (!wasGrounded && impactVy < -3.5) {
         this.squashX = 1.22;
         this.squashY = 0.78;
         if (summitCheck.onSummit && summitCheck.mushroom) {
-          const summitBm = this.bouncyMushrooms.find((m) => m.def.id === summitCheck.mushroom!.id);
+          const summitBm = activeMushrooms.find((m) => m.def.id === summitCheck.mushroom!.id);
           if (summitBm) summitBm.squashElapsed = 0.14;
           this.audio.playAbilityCast();
           this.spawnBurst(this.px, this.py + 0.15, this.pz, 0xfde047, 14, 3.6, 0.75, 0.95);
-        } else if (isOnFrozenSkatingPond(this.px, this.pz)) {
+        } else if (!this.inCavern && isOnFrozenSkatingPond(this.px, this.pz)) {
           this.audio.playIceSkateGlide?.(0.95, true);
           this.spawnBurst(this.px, this.py + 0.08, this.pz, 0xbae6fd, 8, 2.3, 0.45, 0.75);
         } else if (!nextWaterCheck.inWater) {
-          this.audio.playFootstep(isOnCreekBridge(this.px, this.pz) || distanceToTrail(this.px, this.pz) < 2.6);
-          this.spawnBurst(this.px, this.py + 0.08, this.pz, 0xded4bc, 4, 1.6, 0.35, 0.65);
+          this.audio.playFootstep(
+            this.inCavern || isOnCreekBridge(this.px, this.pz) || distanceToTrail(this.px, this.pz) < 2.6,
+          );
+          this.spawnBurst(this.px, this.py + 0.08, this.pz, this.inCavern ? 0xc4b5fd : 0xded4bc, 4, 1.6, 0.35, 0.65);
         }
       }
       this.vy = 0;
@@ -6389,15 +6897,21 @@ export class QQWorldEngine {
       this.grounded = false;
     }
 
-    // Real CC0 water splash SFX & droplet burst whenever entering Crystal Creek, Rainbow Waterfall Cove, or Sunspire Desert Oasis
+    // Real CC0 water splash SFX & droplet burst whenever entering Crystal Creek, Rainbow Waterfall Cove, Sunspire Oasis, or Prism Grotto Crystal Pool!
     this.waterSplashCooldown = Math.max(0, this.waterSplashCooldown - dt);
-    const waterContact = getWaterBodyAt(this.px, this.py, this.pz, this.layout.seedNumber);
+    const waterContact = this.inCavern
+      ? getCavernWaterAt(this.px, this.py, this.pz)
+      : getWaterBodyAt(this.px, this.py, this.pz, this.layout.seedNumber);
     if (!this.wasInWater && waterContact.inWater && this.waterSplashCooldown <= 0) {
       const entrySpeed = Math.max(Math.abs(impactVy), Math.hypot(this.vx, this.vz) * 0.65);
       const splashIntensity = Math.max(0.45, Math.min(1.0, 0.42 + entrySpeed * 0.075));
       this.audio.playWaterEntrySplash(splashIntensity);
       const dropletCount = Math.round(8 + splashIntensity * 10);
-      const dropletColor = waterContact.body === 'desert_oasis' ? 0x5eead4 : 0x7dd3fc;
+      const dropletColor = this.inCavern
+        ? 0x67e8f9
+        : waterContact.body === 'desert_oasis'
+          ? 0x5eead4
+          : 0x7dd3fc;
       this.spawnBurst(
         this.px,
         waterContact.surfaceY + 0.1,
@@ -6432,7 +6946,7 @@ export class QQWorldEngine {
 
     // Distance-synced walk gait / ice-skating glide audio & icy skate-spray particles
     const horizSpeed = Math.hypot(this.vx, this.vz);
-    const skatingOnIce = this.grounded && isOnFrozenSkatingPond(this.px, this.pz);
+    const skatingOnIce = !this.inCavern && this.grounded && isOnFrozenSkatingPond(this.px, this.pz);
     this.iceCarveSfxCooldown = Math.max(0, this.iceCarveSfxCooldown - dt);
 
     if (this.grounded && horizSpeed > 0.35) {
@@ -6488,7 +7002,7 @@ export class QQWorldEngine {
         this.px,
         this.pz,
         this.playerIdleSec,
-        this.layout.qqs,
+        this.inCavern ? this.layout.cavernQQs : this.layout.qqs,
         this.rules.collectedIds,
       );
       if (assist.active) {
@@ -6641,17 +7155,16 @@ export class QQWorldEngine {
     const sideAngle = this.playerYaw + Math.PI * 0.35;
     const targetX = this.px + Math.cos(sideAngle) * 1.15;
     const targetZ = this.pz - Math.sin(sideAngle) * 1.15;
-    const floorUnderCompanion = walkableHeightAt(targetX, targetZ, this.layout.seedNumber);
+    const floorUnderCompanion = this.activeWalkableHeightAt(targetX, targetZ);
     const targetY =
       Math.max(this.py + 0.55, floorUnderCompanion + 0.48) + Math.sin(timeSec * 3.4) * 0.14;
 
     const d = 1 - Math.exp(-6.5 * dt);
     this.companionRig.root.position.x = THREE.MathUtils.lerp(this.companionRig.root.position.x, targetX, d);
     const lerpedY = THREE.MathUtils.lerp(this.companionRig.root.position.y, targetY, d);
-    const liveFloor = walkableHeightAt(
+    const liveFloor = this.activeWalkableHeightAt(
       this.companionRig.root.position.x,
       this.companionRig.root.position.z,
-      this.layout.seedNumber,
     );
     this.companionRig.root.position.y = Math.max(lerpedY, liveFloor + 0.35);
     this.companionRig.root.position.z = THREE.MathUtils.lerp(this.companionRig.root.position.z, targetZ, d);
@@ -6660,7 +7173,7 @@ export class QQWorldEngine {
       this.companionRig.haloMesh.rotation.y += dt * 1.8;
     }
 
-    const compQQ = this.companionId ? this.layout.qqs.find((q) => q.id === this.companionId) : null;
+    const compQQ = this.companionId ? this.findQQById(this.companionId) ?? null : null;
     if (compQQ) {
       const playerSpeed = Math.hypot(this.vx, this.vz);
       const isPreparingStun =
@@ -6771,6 +7284,94 @@ export class QQWorldEngine {
           Math.sin(ang) * orbitRadius,
         );
       }
+    }
+
+    // Living Bioluminescent Skin / Crystal-Vein Shimmer (Glow Gecko rosettes, Crystal Bat patagium, Pangolin rose-quartz!)
+    if (rig.emissivePulseMat && !rig.divineFinish) {
+      const bioFreq =
+        qq.dna.archetype === 'qq_glow_gecko'
+          ? behavior === 'scramble_react' || behavior === 'party_dance'
+            ? 5.8
+            : 2.9
+          : 2.4;
+      const bioWave = 0.5 + 0.5 * Math.sin(timeSec * bioFreq + phaseOffset * 1.7);
+      const baseEm = qq.dna.archetype === 'qq_amethyst_pangolin' ? 0.36 : 0.66;
+      const boostEm = qq.dna.archetype === 'qq_glow_gecko' ? 0.56 : 0.42;
+      rig.emissivePulseMat.emissiveIntensity = baseEm + bioWave * boostEm;
+    }
+
+    // Glow Gecko pulsing gular throat pouch (authentic amphibian/gecko breathing!)
+    if (rig.throatSac) {
+      const gularRate = behavior === 'scramble_react' || behavior === 'party_dance' ? 8.2 : 4.4;
+      const gularPulse = 0.5 + 0.5 * Math.sin(timeSec * gularRate + phaseOffset * 2.1);
+      rig.throatSac.scale.set(
+        1.12 + gularPulse * 0.14,
+        0.48 + gularPulse * 0.24,
+        1.18 + gularPulse * 0.08,
+      );
+    }
+
+    // Two-Stage Articulated Chiropteran Figure-8 Wingbeat for Crystal Bat (`wings` shoulder + `wingWrists` hand-fan!)
+    if (rig.wingWrists && rig.wings.length >= 2 && rig.wingWrists.length >= 2) {
+      const flapExcited =
+        behavior === 'party_dance' || behavior === 'scramble_react'
+          ? 1.35
+          : behavior === 'sleeping_curled'
+            ? 0.22
+            : 1.0;
+      const flapSpeed = behavior === 'party_dance' ? 10.5 : behavior === 'scramble_react' ? 12.0 : 7.8;
+      const flapPhase = timeSec * flapSpeed + phaseOffset * 2.2;
+      for (let i = 0; i < 2; i++) {
+        const wing = rig.wings[i];
+        const wrist = rig.wingWrists[i];
+        const side = (wrist.userData.side as number | undefined) ?? (i === 0 ? -1 : 1);
+        // Inner shoulder power stroke: dihedral lift + forward/back figure-8 rowing sweep
+        const shoulderFlap = -0.14 + Math.sin(flapPhase) * 0.42 * flapExcited;
+        const shoulderSweep = Math.cos(flapPhase) * 0.22 * flapExcited;
+        wing.rotation.z = -side * shoulderFlap;
+        wing.rotation.y = -side * shoulderSweep;
+        wing.rotation.x = Math.sin(flapPhase) * 0.12 * flapExcited;
+
+        // Delayed 2nd-joint wrist & finger-fan articulation (folds softly on upstroke, snaps open on downstroke!)
+        const wristFlap = -0.06 + Math.sin(flapPhase - 0.92) * 0.44 * flapExcited;
+        const wristTwist = Math.cos(flapPhase - 0.55) * 0.18 * flapExcited;
+        wrist.rotation.z = -side * wristFlap;
+        wrist.rotation.y = -side * wristTwist;
+      }
+    }
+
+    // Two-Stage Travelling S-Wave Tail Articulation (`tail` + `tailTip`) for Glow Gecko, Amethyst Pangolin & Crystal Bat!
+    if (rig.tailTip) {
+      const isBat = qq.dna.archetype === 'qq_crystal_bat';
+      const isPango = qq.dna.archetype === 'qq_amethyst_pangolin';
+      if (behavior === 'sleeping_curled' && isPango) {
+        // Curl armored lotus tail protectively around the side when sleeping!
+        rig.tailTip.rotation.y = 0.68;
+        rig.tailTip.rotation.x = 0.32;
+      } else if (isBat) {
+        // Gentle pendulum lantern lag behind hovering motion
+        rig.tailTip.rotation.x = Math.sin(timeSec * 3.8 + phaseOffset) * 0.22;
+        rig.tailTip.rotation.z = Math.cos(timeSec * 2.9 + phaseOffset) * 0.18;
+      } else {
+        const waveRate = behavior === 'party_dance' ? 6.2 : isPango ? 2.8 : 3.4;
+        const waveAmp = behavior === 'party_dance' ? 0.52 : behavior === 'scramble_react' ? 0.48 : 0.34;
+        rig.tailTip.rotation.y = Math.sin(timeSec * waveRate + phaseOffset * 1.6 - 1.15) * waveAmp;
+        rig.tailTip.rotation.x = Math.cos(timeSec * waveRate * 0.65 + phaseOffset) * 0.11;
+      }
+    }
+
+    // Curious mammalian/reptilian head-pitch sniffing & nodding for Amethyst Pangolin & Glow Gecko
+    if (
+      (qq.dna.archetype === 'qq_amethyst_pangolin' || qq.dna.archetype === 'qq_glow_gecko') &&
+      behavior !== 'party_dance'
+    ) {
+      const sniffWave =
+        behavior === 'sleeping_curled'
+          ? 0.28
+          : qq.dna.archetype === 'qq_amethyst_pangolin'
+            ? 0.08 + Math.sin(timeSec * 2.3 + phaseOffset) * 0.075 + Math.sin(timeSec * 6.8 + phaseOffset) * 0.025
+            : -0.04 + Math.sin(timeSec * 1.9 + phaseOffset) * 0.055;
+      rig.headGroup.rotation.x = sniffWave;
     }
 
     // Hypnotic 8-arm ocean-wave undulation for QQ Octopus tentacles (zero allocations!)
@@ -7263,21 +7864,11 @@ export class QQWorldEngine {
 
   private updateThiefAI(dt: number, timeSec: number): void {
     const playerInSafeHaven = isInsideSafeHaven(this.px, this.pz);
-    const distToCamp = Math.hypot(this.px, this.pz);
     const fireLit = this.rules.fireFuel > 0;
     const tyNow = Math.max(
       walkableHeightAt(this.thiefX, this.thiefZ, this.layout.seedNumber),
       WATER_LEVEL + 0.05,
     );
-
-    // Auto-secure carried QQs when stepping close to the Sanctuary Campfire hearth (if space remains)
-    if (
-      distToCamp < 4.4 &&
-      this.rules.carryingIds.length > 0 &&
-      this.rules.securedIds.length < this.rules.sanctuaryCapacity
-    ) {
-      this.secureAtCampfire(true);
-    }
 
     this.thiefStealGrace = Math.max(0, this.thiefStealGrace - dt);
     this.thiefWarningCooldown = Math.max(0, this.thiefWarningCooldown - dt);
@@ -7384,8 +7975,9 @@ export class QQWorldEngine {
         return;
       }
 
-      // Arrived at Bandit Jail: deposit the stolen QQ inside!
-      if (distJail < 3.2) {
+      // Arrived at Bandit Jail gate: deposit the stolen QQ inside!
+      // (Uses BANDIT_JAIL_DEPOSIT_RADIUS = 4.2m, comfortably outside the Jail's 2.75m + 0.48m outer wall collider!)
+      if (distJail < BANDIT_JAIL_DEPOSIT_RADIUS) {
         const deposited = this.thiefStolenQQ;
         this.rules = depositStolenQQInJail(this.rules, deposited.id);
         this.thiefStolenQQ = null;
@@ -7476,14 +8068,15 @@ export class QQWorldEngine {
       }
 
       speed = 7.8;
+      // Aim toward the secured QQ ring (~3.6m from hearth center) rather than inside the stone firepit (0,0)!
       const dxC = -this.thiefX;
       const dzC = -this.thiefZ;
       const distC = Math.hypot(dxC, dzC) || 1;
       moveX = dxC / distC;
       moveZ = dzC / distC;
 
-      if (distC < 3.4) {
-        const res = stealQQsFromTarget(this.rules, this.layout.qqs, {
+      if (distC < 4.1) {
+        const res = stealQQsFromTarget(this.rules, this.getAllQQs(), {
           source: 'sanctuary',
           inSafeHaven: false,
           dropPosition: { x: this.thiefX, y: tyNow, z: this.thiefZ },
@@ -7516,6 +8109,10 @@ export class QQWorldEngine {
           );
           this.hudDirty = true;
           this.pushHudSnapshot(true);
+        } else {
+          // Safety fallback: never linger or get stuck at the campfire if nothing could be stolen!
+          this.thiefState = 'prowling';
+          this.thiefPatrolAngle = Math.atan2(this.thiefZ, this.thiefX) + 0.6;
         }
       }
     } else if (this.rules.droppedQQs.length > 0 && !this.thiefStolenQQ) {
@@ -7531,7 +8128,7 @@ export class QQWorldEngine {
       moveZ = dzD / distD;
 
       if (distD < 2.0) {
-        const qq = this.layout.qqs.find((q) => q.id === drop.qqId) ?? null;
+        const qq = this.findQQById(drop.qqId) ?? null;
         this.rules = banditGrabDroppedQQ(this.rules, drop.qqId);
         this.syncDroppedQQs();
         if (qq) {
@@ -7633,7 +8230,7 @@ export class QQWorldEngine {
 
         // Multi-QQ theft on contact: Bandit carries 1 to Jail & leaves additional stolen QQs dropped here!
         if (distPlayer < 2.15) {
-          const res = stealQQsFromTarget(this.rules, this.layout.qqs, {
+          const res = stealQQsFromTarget(this.rules, this.getAllQQs(), {
             source: 'player',
             inSafeHaven: playerInSafeHaven,
             dropPosition: { x: this.px, y: this.py, z: this.pz },
@@ -7816,24 +8413,78 @@ export class QQWorldEngine {
 
     if (this.thiefState !== 'stunned' && !stationaryPose) {
       const mLen = Math.hypot(moveX, moveZ) || 1;
-      const nx = moveX / mLen;
-      const nz = moveZ / mLen;
+      let nx = moveX / mLen;
+      let nz = moveZ / mLen;
+
+      // Steer smoothly around solid huts, boulders, shrines, and the Campfire Safe Haven perimeter
+      // so the Bandit never stalls head-on while delivering stolen QQs to Jail or patrolling!
+      const minThiefR = fireLit ? SAFE_HAVEN_RADIUS + 2.6 : 2.8;
+      const steered = steerBanditAroundObstacles(
+        { x: this.thiefX, z: this.thiefZ },
+        { x: nx, z: nz },
+        this.cachedObstacleList,
+        {
+          banditRadius: 0.48,
+          lookAhead: this.thiefState === 'fleeing' ? 4.4 : 3.4,
+          ignoreGoalCenter:
+            this.thiefState === 'fleeing' ? this.layout.banditJail : null,
+          ignoreGoalRadius: 2.2,
+          avoidCircle:
+            this.thiefState === 'raiding_sanctuary'
+              ? { x: 0, z: 0, radius: 2.8 }
+              : { x: 0, z: 0, radius: minThiefR },
+          preferredSide: this.thiefUnstuckSide,
+        },
+      );
+      nx = steered.x;
+      nz = steered.z;
+
+      // Anti-stall sidestep watchdog: if wedged between overlapping props, briefly sidestep cleanly!
+      if (this.thiefUnstuckTimer > 0) {
+        this.thiefUnstuckTimer = Math.max(0, this.thiefUnstuckTimer - dt);
+        const sideX = -nz * this.thiefUnstuckSide;
+        const sideZ = nx * this.thiefUnstuckSide;
+        const uLen = Math.hypot(nx * 0.35 + sideX * 0.94, nz * 0.35 + sideZ * 0.94) || 1;
+        nx = (nx * 0.35 + sideX * 0.94) / uLen;
+        nz = (nz * 0.35 + sideZ * 0.94) / uLen;
+      }
+
       let nextX = this.thiefX + nx * speed * dt;
       let nextZ = this.thiefZ + nz * speed * dt;
 
-      // Campfire Safe Haven repels the Bandit ONLY while the Campfire is lit!
+      // Campfire Safe Haven repels the Bandit while lit, and the physical stone firepit (r = 2.8m) ALWAYS blocks entry!
       const nextR = Math.hypot(nextX, nextZ);
-      const minThiefR = SAFE_HAVEN_RADIUS + 2.6;
-      if (fireLit && nextR < minThiefR) {
+      if (nextR < minThiefR) {
         const pushX = nextR > 0.01 ? nextX / nextR : 1;
         const pushZ = nextR > 0.01 ? nextZ / nextR : 0;
         nextX = pushX * minThiefR;
         nextZ = pushZ * minThiefR;
       }
+      // Also slide Bandit smoothly around solid ground obstacles (stone hearth, cottages, shrines, boulders)
+      const banditRadius = 0.48;
+      for (let i = 0; i < this.solidColliders.length; i++) {
+        const col = this.solidColliders[i];
+        if (col.topY !== undefined) continue;
+        const cdx = nextX - col.x;
+        const cdz = nextZ - col.z;
+        const minColDist = col.r + banditRadius;
+        const dSq = cdx * cdx + cdz * cdz;
+        if (dSq < minColDist * minColDist) {
+          const d = Math.sqrt(dSq);
+          if (d > 0.001) {
+            const push = (minColDist - d) / d;
+            nextX += cdx * push;
+            nextZ += cdz * push;
+          } else {
+            nextX = col.x + minColDist;
+          }
+        }
+      }
+      const clampedR = Math.hypot(nextX, nextZ);
       const maxThiefR = PLAYABLE_RADIUS - 5;
-      if (nextR > maxThiefR) {
-        nextX = (nextX / nextR) * maxThiefR;
-        nextZ = (nextZ / nextR) * maxThiefR;
+      if (clampedR > maxThiefR) {
+        nextX = (nextX / clampedR) * maxThiefR;
+        nextZ = (nextZ / clampedR) * maxThiefR;
       }
 
       // Keep Bandit cleanly inside bridge railings when sprinting across the Crystal Creek Footbridge
@@ -7843,6 +8494,22 @@ export class QQWorldEngine {
 
       this.thiefX = nextX;
       this.thiefZ = nextZ;
+
+      // Track real spatial progress; if stalled < 0.4m over 0.65s while trying to move, trigger brief sidestep!
+      this.thiefStuckTimer += dt;
+      if (this.thiefStuckTimer >= 0.65) {
+        const moved = Math.hypot(
+          this.thiefX - this.thiefProgressAnchorX,
+          this.thiefZ - this.thiefProgressAnchorZ,
+        );
+        if (moved < 0.45 && speed > 1.5) {
+          this.thiefUnstuckSide = this.thiefUnstuckSide === 1 ? -1 : 1;
+          this.thiefUnstuckTimer = 0.78;
+        }
+        this.thiefStuckTimer = 0;
+        this.thiefProgressAnchorX = this.thiefX;
+        this.thiefProgressAnchorZ = this.thiefZ;
+      }
 
       const desiredYaw = Math.atan2(-nx, -nz);
       let diff = desiredYaw - this.thiefYaw;
@@ -7876,6 +8543,7 @@ export class QQWorldEngine {
     const partyBeat = getDanceBeat(this.partyElapsedSec);
     const miniBeat = getDanceBeat(this.miniCelebrationElapsed);
     const perfIntervalMult = this.mats.lightweightPbr ? 1.55 : 1.0;
+    if (!this.inCavern) {
     this.campParticleTimer -= dt;
     const emitCampNow = this.campParticleTimer <= 0;
     if (emitCampNow) {
@@ -7943,10 +8611,12 @@ export class QQWorldEngine {
           c.rig.tail.rotation.y = Math.sin(c.phase * 1.4) * (0.35 + movingFactor * 0.3);
         }
         if (c.rig.haloMesh) c.rig.haloMesh.rotation.y += dt * 1.8;
-        c.rig.wings.forEach((w, wIdx) => {
-          const dir = wIdx === 0 ? 1 : -1;
-          w.rotation.z = dir * (0.28 + Math.sin(c.phase * 1.6) * (0.22 + movingFactor * 0.2));
-        });
+        if (!c.rig.wingWrists) {
+          c.rig.wings.forEach((w, wIdx) => {
+            const dir = wIdx === 0 ? 1 : -1;
+            w.rotation.z = dir * (0.28 + Math.sin(c.phase * 1.6) * (0.22 + movingFactor * 0.2));
+          });
+        }
         c.rig.legs.forEach((leg, lIdx) => {
           leg.rotation.x = Math.sin(c.phase * 1.8 + lIdx * Math.PI) * (0.18 + movingFactor * 0.48);
         });
@@ -8001,10 +8671,12 @@ export class QQWorldEngine {
         if (c.rig.haloMesh) {
           c.rig.haloMesh.rotation.y += dt * 3.0;
         }
-        c.rig.wings.forEach((w, wIdx) => {
-          const dir = wIdx === 0 ? 1 : -1;
-          w.rotation.z = dir * (0.28 + Math.sin(activeBeat * Math.PI * 4 + idx) * 0.34 * pose.flapAmp);
-        });
+        if (! c.rig.wingWrists) {
+          c.rig.wings.forEach((w, wIdx) => {
+            const dir = wIdx === 0 ? 1 : -1;
+            w.rotation.z = dir * (0.28 + Math.sin(activeBeat * Math.PI * 4 + idx) * 0.34 * pose.flapAmp);
+          });
+        }
         c.rig.legs.forEach((leg, lIdx) => {
           leg.rotation.x = Math.sin(activeBeat * Math.PI * 4 + lIdx * Math.PI + idx) * 0.45;
         });
@@ -8022,10 +8694,12 @@ export class QQWorldEngine {
         c.rig.headGroup.rotation.z = sway * 1.1;
         if (c.rig.tail) c.rig.tail.rotation.y = Math.sin(miniBeat * Math.PI * 4 + idx) * 0.45;
         if (c.rig.haloMesh) c.rig.haloMesh.rotation.y += dt * 2.1;
-        c.rig.wings.forEach((w, wIdx) => {
-          const dir = wIdx === 0 ? 1 : -1;
-          w.rotation.z = dir * (0.28 + Math.sin(miniBeat * Math.PI * 4 + idx) * 0.28);
-        });
+        if (!c.rig.wingWrists) {
+          c.rig.wings.forEach((w, wIdx) => {
+            const dir = wIdx === 0 ? 1 : -1;
+            w.rotation.z = dir * (0.28 + Math.sin(miniBeat * Math.PI * 4 + idx) * 0.28);
+          });
+        }
         this.applyQQRigPersonality(c.rig, c.qq, dt, timeSec, idx * 0.8, 'party_dance', dCampPlayer, relCampYaw, 0, true);
         this.animateDivineFinishRig(c.rig, timeSec, idx * 0.8);
       } else {
@@ -8055,18 +8729,24 @@ export class QQWorldEngine {
           relCampYaw,
           0,
         );
+        const campHoverY =
+          c.qq.dna.archetype === 'qq_crystal_bat'
+            ? 0.18 + Math.sin(c.phase * 1.3) * 0.09
+            : Math.abs(Math.sin(c.phase)) * (distHome > 0.3 ? 0.16 : 0.07);
         c.rig.root.position.set(c.curX, c.curY, c.curZ);
         c.rig.root.rotation.set(0, c.curYaw, 0);
-        c.rig.bodyGroup.position.set(0, Math.abs(Math.sin(c.phase)) * (distHome > 0.3 ? 0.16 : 0.07), 0);
+        c.rig.bodyGroup.position.set(0, campHoverY, 0);
         c.rig.bodyGroup.rotation.set(0, 0, 0);
         c.rig.bodyGroup.scale.setScalar(c.rig.baseScale);
         c.rig.headGroup.rotation.z = motion.headTiltZ;
         if (c.rig.tail) c.rig.tail.rotation.y = motion.tailWag;
         if (c.rig.haloMesh) c.rig.haloMesh.rotation.y += dt * 1.2;
-        c.rig.wings.forEach((w, wIdx) => {
-          const dir = wIdx === 0 ? 1 : -1;
-          w.rotation.z = dir * (0.28 + Math.sin(timeSec * 4.8 + c.phase) * 0.16);
-        });
+        if (!c.rig.wingWrists) {
+          c.rig.wings.forEach((w, wIdx) => {
+            const dir = wIdx === 0 ? 1 : -1;
+            w.rotation.z = dir * (0.28 + Math.sin(timeSec * 4.8 + c.phase) * 0.16);
+          });
+        }
         this.animateDivineFinishRig(c.rig, timeSec, c.phase);
       }
 
@@ -8081,7 +8761,7 @@ export class QQWorldEngine {
       d.rig.bodyGroup.position.y = Math.abs(Math.sin(d.phase)) * 0.16;
       d.rig.headGroup.rotation.y = Math.sin(timeSec * 3.5 + d.phase) * 0.35;
       if (d.rig.tail) d.rig.tail.rotation.y = Math.sin(timeSec * 6.0 + d.phase) * 0.4;
-      const dQQ = this.layout.qqs.find((q) => q.id === d.id);
+      const dQQ = this.findQQById(d.id);
       if (dQQ) this.applyQQRigPersonality(d.rig, dQQ, dt, timeSec, d.phase, 'scramble_react', 4, 0, 0.5);
       this.animateDivineFinishRig(d.rig, timeSec, d.phase);
     }
@@ -8092,12 +8772,13 @@ export class QQWorldEngine {
       j.rig.bodyGroup.position.y = Math.abs(Math.sin(j.phase)) * 0.09;
       j.rig.headGroup.rotation.y = Math.sin(timeSec * 2.4 + j.phase) * 0.28;
       if (j.rig.tail) j.rig.tail.rotation.y = Math.sin(timeSec * 4.8 + j.phase) * 0.3;
-      const jQQ = this.layout.qqs.find((q) => q.id === j.id);
+      const jQQ = this.findQQById(j.id);
       if (jQQ) this.applyQQRigPersonality(j.rig, jQQ, dt, timeSec, j.phase, 'peeking_shy', 6, 0, 0);
       this.animateDivineFinishRig(j.rig, timeSec, j.phase);
     }
+    }
 
-    for (const rt of this.qqRuntimes) {
+    for (const rt of this.getActiveQQRuntimes()) {
       if (rt.collected) continue;
 
       if (rt.reactTimer > 0) {
@@ -8109,8 +8790,9 @@ export class QQWorldEngine {
         rt.openProgress = Math.min(1, rt.openProgress + dt * 3.8);
         const ease = 1 - Math.pow(1 - rt.openProgress, 3);
         if (rt.def.hidePlacement === 'underneath') {
-          rt.propRig.interactivePart.position.y = rt.propRig.baseY + ease * 0.45;
-          rt.propRig.interactivePart.rotation.z = rt.propRig.baseRotZ + ease * 0.58;
+          rt.propRig.interactivePart.position.y = rt.propRig.baseY + ease * 0.58;
+          rt.propRig.interactivePart.position.x = -ease * 0.56;
+          rt.propRig.interactivePart.rotation.z = rt.propRig.baseRotZ + ease * 0.72;
         }
       }
       if (rt.propRig.rustlePhase > 0) {
@@ -8126,7 +8808,10 @@ export class QQWorldEngine {
 
       // Distance & occlusion culling for wild QQs & their hiding props (huge draw-call savings on iPad/tablets!)
       const dPlayer = Math.hypot(rt.def.qqPosition.x - this.px, rt.def.qqPosition.z - this.pz);
-      rt.propRig.root.visible = dPlayer <= this.perfBudget.propCullRadius;
+      const isSummitPerch =
+        (rt.def.dna.archetype === 'qq_red_panda' || rt.def.dna.archetype === 'qq_crystal_bat') &&
+        rt.def.hidePlacement === 'on_top';
+      rt.propRig.root.visible = !isSummitPerch && dPlayer <= this.perfBudget.propCullRadius;
       // Let curled-up sleeping QQs beneath logs/mushrooms peek faintly when player is within 7m so their sleeping curl is discoverable!
       const hiddenUnderProp =
         !rt.revealed && rt.def.hidePlacement === 'underneath' && !rt.propOpened && dPlayer > 7.5;
@@ -8176,12 +8861,24 @@ export class QQWorldEngine {
 
       const arch = rt.def.dna.archetype;
       const isWyrm = arch === 'celestial_wyrm' || arch === 'divine_phoenix';
-      const isTurtle = arch === 'moss_turtle' || arch === 'qq_koala';
+      const isCrystalBat = arch === 'qq_crystal_bat';
+      const isTurtle =
+        arch === 'moss_turtle' || arch === 'qq_koala' || arch === 'qq_amethyst_pangolin';
       const isPuffer = arch === 'qq_puffer';
       const isOctopus = arch === 'qq_octopus';
-      const isCroc = arch === 'qq_crocodile';
+      const isCroc = arch === 'qq_crocodile' || arch === 'qq_glow_gecko';
 
-      rt.hopPhase += dt * (isWyrm ? 2.2 : isPuffer || isOctopus ? 2.5 : isTurtle || isCroc ? 1.8 : 2.9);
+      rt.hopPhase +=
+        dt *
+        (isCrystalBat
+          ? 3.1
+          : isWyrm
+            ? 2.2
+            : isPuffer || isOctopus
+              ? 2.5
+              : isTurtle || isCroc
+                ? 1.85
+                : 2.9);
 
       const lookAngle =
         Math.atan2(this.px - rt.def.qqPosition.x, this.pz - rt.def.qqPosition.z) -
@@ -8200,17 +8897,19 @@ export class QQWorldEngine {
         rt.reactTimer,
       );
 
-      // Species-authentic vertical bobbing + sleeping curl + cautious peeking lean + scramble bounce
+      // Species-authentic vertical bobbing + mid-air bat hovering + sleeping curl + cautious peeking lean + scramble bounce
       const baseHoverY =
         behavior === 'sleeping_curled'
           ? motion.bodyCurlDropY
-          : isWyrm
-            ? 0.14 + Math.sin(rt.hopPhase) * 0.14
-            : isPuffer || isOctopus
-              ? 0.14 + Math.sin(rt.hopPhase) * 0.11
-              : isTurtle || isCroc
-                ? Math.sin(rt.hopPhase) * 0.025
-                : Math.abs(Math.sin(rt.hopPhase)) * 0.09;
+          : isCrystalBat
+            ? 0.2 + Math.sin(rt.hopPhase * 1.25) * 0.11
+            : isWyrm
+              ? 0.14 + Math.sin(rt.hopPhase) * 0.14
+              : isPuffer || isOctopus
+                ? 0.14 + Math.sin(rt.hopPhase) * 0.11
+                : isTurtle || isCroc
+                  ? Math.sin(rt.hopPhase) * 0.025
+                  : Math.abs(Math.sin(rt.hopPhase)) * 0.09;
 
       rt.qqRig.bodyGroup.position.set(
         motion.peekLeanX,
@@ -8242,13 +8941,26 @@ export class QQWorldEngine {
       if (rt.qqRig.tail) {
         rt.qqRig.tail.rotation.y = motion.tailWag;
       }
-      rt.qqRig.wings.forEach((w, idx) => {
-        const dir = idx === 0 ? 1 : -1;
-        w.rotation.z =
-          dir * (0.24 + Math.sin(timeSec * (isPuffer ? 12.5 : 7.5) + rt.hopPhase) * (isPuffer ? 0.42 : 0.34));
-      });
+      if (!rt.qqRig.wingWrists) {
+        rt.qqRig.wings.forEach((w, idx) => {
+          const dir = idx === 0 ? 1 : -1;
+          w.rotation.z =
+            dir * (0.24 + Math.sin(timeSec * (isPuffer ? 12.5 : 7.5) + rt.hopPhase) * (isPuffer ? 0.42 : 0.34));
+        });
+      }
       rt.qqRig.legs.forEach((leg, idx) => {
-        if (!isTurtle && !isCroc && behavior !== 'sleeping_curled') {
+        if (isCrystalBat) {
+          // Hovering bat tucks & flexes its crystal talons gently in counter-rhythm with its wingbeats!
+          leg.rotation.x = 0.18 + Math.sin(timeSec * 7.8 + rt.hopPhase * 0.88) * 0.16;
+        } else if (arch === 'qq_glow_gecko' && behavior !== 'sleeping_curled') {
+          // Subtle alternating lizard climbing-foot weight shift
+          leg.rotation.z = Math.sin(rt.hopPhase * 1.4 + idx * 1.57) * 0.065;
+        } else if (arch === 'qq_amethyst_pangolin' && behavior !== 'sleeping_curled') {
+          // Curious gentle front-claw digging tap on left/right front paws!
+          if (idx < 2) {
+            leg.rotation.x = Math.max(0, Math.sin(rt.hopPhase * 2.1 + idx * Math.PI)) * 0.22;
+          }
+        } else if (!isTurtle && !isCroc && behavior !== 'sleeping_curled') {
           leg.rotation.x =
             Math.sin(rt.hopPhase + (idx % 2) * Math.PI) * (behavior === 'scramble_react' ? 0.34 : 0.13);
         }
@@ -8304,8 +9016,107 @@ export class QQWorldEngine {
     let bestPrompt: ActivePrompt | null = null;
     let bestDist = Infinity;
 
+    // Underground Secret Crystal Cavern ("Prism Grotto"): check secret cavern QQs & Return Waterfall Portal!
+    if (this.inCavern) {
+      for (const rt of this.cavernQQRuntimes) {
+        if (rt.collected) continue;
+        const distProp = Math.hypot(rt.def.propPosition.x - this.px, rt.def.propPosition.z - this.pz);
+        const distQQ = Math.hypot(rt.def.qqPosition.x - this.px, rt.def.qqPosition.z - this.pz);
+        const dy = Math.abs(rt.def.qqPosition.y - this.py);
+
+        if (!rt.revealed && distProp < 4.4 && distProp < bestDist) {
+          bestDist = distProp;
+          const verb =
+            rt.def.hidePlacement === 'underneath'
+              ? ui.promptPeekUnder
+              : rt.def.hidePlacement === 'behind'
+                ? ui.promptLookBehind
+                : ui.promptCheckTop;
+          bestPrompt = {
+            id: rt.def.id,
+            actionLabel: verb,
+            subjectLabel: getLocalizedPropPromptName(rt.def.propKind, this.language),
+            kind: 'prop_hide',
+            hint: ui.promptHideHint,
+          };
+        } else if (
+          rt.revealed &&
+          distQQ < (rt.def.dna.archetype === 'qq_crystal_bat' ? 5.8 : 4.1) &&
+          distQQ < bestDist
+        ) {
+          const isBatChallenge = rt.def.dna.archetype === 'qq_crystal_bat';
+          const reachable = isBatChallenge
+            ? dy < 2.6 || this.rules.activeBuffs.harmonyCallSec > 0
+            : rt.def.hidePlacement !== 'on_top' || dy < 1.85 || this.rules.activeBuffs.harmonyCallSec > 0;
+          if (reachable) {
+            bestDist = distQQ;
+            bestPrompt = {
+              id: rt.def.id,
+              actionLabel: ui.promptBefriend,
+              subjectLabel: rt.def.name,
+              kind: 'qq_collect',
+              rarity: rt.def.rarity,
+              hint: `${getLocalizedRarityLabel(rt.def.rarity, this.language)} · ${getLocalizedQQAbility(rt.def, this.language).name}`,
+            };
+          } else if (distProp < 6.8 && distProp < bestDist) {
+            bestDist = distProp;
+            bestPrompt = {
+              id: rt.def.id,
+              actionLabel: ui.promptBounceUp,
+              subjectLabel: ui.cavernCrystalBatSummit,
+              kind: 'prop_hide',
+              rarity: rt.def.rarity,
+              hint: ui.cavernCrystalBatHint,
+            };
+          }
+        }
+      }
+
+      if (!bestPrompt) {
+        const dExit = Math.hypot(
+          CAVERN_RETURN_PORTAL_COORDS.x - this.px,
+          CAVERN_RETURN_PORTAL_COORDS.z - this.pz,
+        );
+        if (dExit < CAVERN_PORTAL_PROMPT_RADIUS) {
+          bestPrompt = {
+            id: 'cavern-exit-portal',
+            actionLabel: ui.promptExitCavern,
+            subjectLabel: ui.promptReturnPortalSubject,
+            kind: 'cavern_exit_portal',
+            hint: ui.promptReturnPortalHint,
+          };
+        }
+      }
+
+      const prevKey = this.activePrompt
+        ? `${this.activePrompt.id}:${this.activePrompt.kind}:${this.activePrompt.actionLabel}:${this.activePrompt.subjectLabel}:${this.activePrompt.hint ?? ''}`
+        : '';
+      const nextKey = bestPrompt
+        ? `${bestPrompt.id}:${bestPrompt.kind}:${bestPrompt.actionLabel}:${bestPrompt.subjectLabel}:${bestPrompt.hint ?? ''}`
+        : '';
+      if (prevKey !== nextKey) {
+        this.activePrompt = bestPrompt;
+        this.hudDirty = true;
+      }
+      return;
+    }
+
+    // 0a. Secret Waterfall Portal tucked directly behind Rainbow Waterfall Cove!
+    const wfPortal = getWaterfallPortalWorldCoords();
+    const dWfPortal = Math.hypot(wfPortal.x - this.px, wfPortal.z - this.pz);
+    if (dWfPortal < WATERFALL_PORTAL_PROMPT_RADIUS) {
+      bestDist = dWfPortal;
+      bestPrompt = {
+        id: 'waterfall-secret-portal',
+        actionLabel: ui.promptEnterCavern,
+        subjectLabel: ui.promptWaterfallPortalSubject,
+        kind: 'waterfall_portal',
+        hint: ui.promptWaterfallPortalHint,
+      };
+    }
+
     // 0. Highest priority: Reclaim a stolen QQ from the Bandit Thief!
-    if (this.thiefStolenQQ) {
+    if (!bestPrompt && this.thiefStolenQQ) {
       const distThief = Math.hypot(this.thiefX - this.px, this.thiefZ - this.pz);
       if (distThief < 4.8) {
         bestDist = distThief;
@@ -8325,7 +9136,7 @@ export class QQWorldEngine {
       for (const drop of this.rules.droppedQQs) {
         const dDrop = Math.hypot(drop.x - this.px, drop.z - this.pz);
         if (dDrop < 4.0 && dDrop < bestDist) {
-          const qq = this.layout.qqs.find((q) => q.id === drop.qqId);
+          const qq = this.findQQById(drop.qqId);
           if (qq) {
             bestDist = dDrop;
             bestPrompt = {
@@ -8489,12 +9300,12 @@ export class QQWorldEngine {
         const canUpgrade =
           tier.upgradeStoneCost !== null && this.rules.stoneCount >= tier.upgradeStoneCost;
         const needsFire = this.rules.fireFuel <= 0;
-        const openSlots = Math.max(0, this.rules.sanctuaryCapacity - this.rules.securedIds.length);
-        const canSecure = this.rules.carryingIds.length > 0 && openSlots > 0;
+        const slotSummary = getSanctuarySlotSummary(this.rules, this.getAllQQs());
+        const canSecure = slotSummary.canSecureAny;
         const canStoke = this.rules.fireFuel < 85 && this.rules.woodCount > 0;
 
         if (canSecure) {
-          const toSecure = Math.min(this.rules.carryingIds.length, openSlots);
+          const toSecure = slotSummary.securableCount;
           const leftover = this.rules.carryingIds.length - toSecure;
           bestPrompt = {
             id: 'sanctuary-campfire',
@@ -8711,7 +9522,7 @@ export class QQWorldEngine {
           ? isCottageQuestReady(quest, {
               collectedWildflowers: this.rules.collectedWildflowers,
               collectedIds: this.rules.collectedIds,
-              allQQs: this.layout.qqs,
+              allQQs: this.getAllQQs(),
               completedCottageQuests: this.rules.completedCottageQuests,
             })
           : false;
@@ -8818,6 +9629,24 @@ export class QQWorldEngine {
   }
 
   private updateGameplayCamera(dt: number): void {
+    if (this.devInspectFocus) {
+      if (
+        this.activeCanvasPointers.size > 0 ||
+        Math.hypot(this.vx, this.vz) > 0.15 ||
+        Math.abs(this.vy) > 0.15
+      ) {
+        this.devInspectFocus = null;
+      } else {
+        this.camera.position.copy(this.devInspectFocus.pos);
+        if (Math.abs(this.camera.fov - this.devInspectFocus.fov) > 0.05) {
+          this.camera.fov = this.devInspectFocus.fov;
+          this.camera.updateProjectionMatrix();
+        }
+        this.camera.lookAt(this.devInspectFocus.lookAt);
+        return;
+      }
+    }
+
     // Cozy Window Peek Mode: glide camera cleanly right outside the active cottage glass!
     const peekCottage = this.getActivePeekCottage();
     if (peekCottage) {
@@ -8858,8 +9687,8 @@ export class QQWorldEngine {
     let desiredZ = this.pz + Math.cos(this.camYaw) * horizDist;
     let desiredY = this.py + vertOffset;
 
-    // Terrain & bridge clearance so camera never dips below hills or bridge planks
-    const camGround = walkableHeightAt(desiredX, desiredZ, this.layout.seedNumber) + 1.15;
+    // Terrain & bridge clearance so camera never dips below hills, bridge planks, or cavern slate floor
+    const camGround = this.activeWalkableHeightAt(desiredX, desiredZ) + 1.15;
     if (desiredY < camGround) desiredY = camGround;
 
     // Decaying trauma^2 camera shake
@@ -8909,15 +9738,68 @@ export class QQWorldEngine {
       this.statusBanner = null;
     }
 
-    const zone = getZoneAt(this.px, this.pz);
-    const blips: MinimapBlip[] = [
-      { x: 0, z: 0, kind: 'campfire' },
-      { x: this.layout.banditJail.x, z: this.layout.banditJail.z, kind: 'bandit_jail' },
-      { x: RAINBOW_WATERFALL_COVE_COORDS.x, z: RAINBOW_WATERFALL_COVE_COORDS.z, kind: 'waterfall_cove' },
-      { x: GIANT_MUSHROOM_GROVE_COORDS.x, z: GIANT_MUSHROOM_GROVE_COORDS.z, kind: 'mushroom_landmark' },
-      { x: FROSTGLEN_KIOSK_COORDS.x, z: FROSTGLEN_KIOSK_COORDS.z, kind: 'frostglen_kiosk' },
-      { x: SUNSPIRE_BAZAAR_COORDS.x, z: SUNSPIRE_BAZAAR_COORDS.z, kind: 'oasis_bazaar' },
-    ];
+    const zone: ZoneId = this.inCavern ? 'prism_grotto' : getZoneAt(this.px, this.pz);
+    const blips: MinimapBlip[] = [];
+    const divineForagers: DivineForagerStatus[] = [];
+    let thiefStatus: ThiefStatus | null = null;
+    if (this.inCavern) {
+      blips.push({
+        x: CAVERN_RETURN_PORTAL_COORDS.x,
+        z: CAVERN_RETURN_PORTAL_COORDS.z,
+        kind: 'cavern_exit_portal',
+        colorHex: '#38bdf8',
+      });
+      for (const rt of this.cavernQQRuntimes) {
+        if (rt.collected) continue;
+        if (
+          (this.seekerTargetId === rt.def.id && this.rules.activeBuffs.seekerPulseSec > 0) ||
+          this.rules.activeBuffs.trueSightSec > 0
+        ) {
+          blips.push({
+            x: rt.def.qqPosition.x,
+            z: rt.def.qqPosition.z,
+            kind: 'seeker_target',
+            rarity: rt.def.rarity,
+          });
+        } else if (rt.revealed) {
+          blips.push({
+            x: rt.def.qqPosition.x,
+            z: rt.def.qqPosition.z,
+            kind: 'revealed_qq',
+            rarity: rt.def.rarity,
+          });
+        }
+      }
+      if (
+        this.coopRole !== 'solo' &&
+        this.coopPeerConnected &&
+        Boolean(this.remotePose.inCavern)
+      ) {
+        blips.push({
+          x: this.remotePose.x,
+          z: this.remotePose.z,
+          kind: 'coop_partner',
+          colorHex: this.coopRole === 'host' ? '#38bdf8' : '#fbbf24',
+        });
+      }
+    } else {
+      blips.push(
+        { x: 0, z: 0, kind: 'campfire' },
+        { x: this.layout.banditJail.x, z: this.layout.banditJail.z, kind: 'bandit_jail' },
+        { x: RAINBOW_WATERFALL_COVE_COORDS.x, z: RAINBOW_WATERFALL_COVE_COORDS.z, kind: 'waterfall_cove' },
+        { x: GIANT_MUSHROOM_GROVE_COORDS.x, z: GIANT_MUSHROOM_GROVE_COORDS.z, kind: 'mushroom_landmark' },
+        { x: FROSTGLEN_KIOSK_COORDS.x, z: FROSTGLEN_KIOSK_COORDS.z, kind: 'frostglen_kiosk' },
+        { x: SUNSPIRE_BAZAAR_COORDS.x, z: SUNSPIRE_BAZAAR_COORDS.z, kind: 'oasis_bazaar' },
+      );
+      if (this.cavernVisited) {
+        const wfPortal = getWaterfallPortalWorldCoords();
+        blips.push({
+          x: wfPortal.x,
+          z: wfPortal.z,
+          kind: 'waterfall_portal',
+          colorHex: '#c084fc',
+        });
+      }
     if (this.frostglenRig) {
       for (const fb of this.frostglenRig.berryRuntimes) {
         if (fb.collected) continue;
@@ -8969,7 +9851,7 @@ export class QQWorldEngine {
 
     // Show dropped stolen QQs prominently on the minimap
     for (const drop of this.rules.droppedQQs) {
-      const qq = this.layout.qqs.find((q) => q.id === drop.qqId);
+      const qq = this.findQQById(drop.qqId);
       blips.push({
         x: drop.x,
         z: drop.z,
@@ -8988,7 +9870,6 @@ export class QQWorldEngine {
     }
 
     // Show foraging Divine QQs gliding outside the Sanctuary
-    const divineForagers: DivineForagerStatus[] = [];
     for (const c of this.campSecuredRigs) {
       if (!c.qq.divinePassive) continue;
       divineForagers.push({
@@ -9001,7 +9882,7 @@ export class QQWorldEngine {
         cooldownTotal: c.qq.divinePassive.cooldownSec,
         carrying: c.carryingKind !== null,
       });
-      if (c.foragerState !== 'resting') {
+      if (!this.inCavern && c.foragerState !== 'resting') {
         blips.push({
           x: c.curX,
           z: c.curZ,
@@ -9032,6 +9913,16 @@ export class QQWorldEngine {
         rarity: this.thiefStolenQQ?.rarity,
       });
     }
+    if (this.gameMode !== 'cozy' && !thiefHiddenInCover && (thiefActive || thiefDist < 36)) {
+      thiefStatus = {
+        state: this.thiefState,
+        distanceMeters: Math.max(1, Math.round(thiefDist)),
+        stolenQQId: this.thiefStolenQQ?.id ?? null,
+        stolenQQName: this.thiefStolenQQ?.name ?? null,
+        stolenQQRarity: this.thiefStolenQQ?.rarity ?? null,
+        stunRemainingSec: this.thiefState === 'stunned' ? Math.max(0, this.thiefStateTimer) : 0,
+      };
+    }
 
     for (const ws of this.waystoneGlyphs) {
       if (!ws.visited) {
@@ -9060,7 +9951,12 @@ export class QQWorldEngine {
       }
     }
 
-    if (this.coopRole !== 'solo' && this.coopPeerConnected && this.remotePlayerRig?.root.visible) {
+    if (
+      this.coopRole !== 'solo' &&
+      this.coopPeerConnected &&
+      this.remotePlayerRig?.root.visible &&
+      !this.remotePose.inCavern
+    ) {
       blips.push({
         x: this.remotePose.x,
         z: this.remotePose.z,
@@ -9068,29 +9964,21 @@ export class QQWorldEngine {
         colorHex: this.coopRole === 'host' ? '#38bdf8' : '#fbbf24',
       });
     }
+    } // end overworld minimap blips
 
     const slotDurations: [number, number, number] = [0, 0, 0];
     this.rules.equippedSlots.forEach((id, idx) => {
       if (id) {
-        const qq = this.layout.qqs.find((q) => q.id === id);
+        const qq = this.findQQById(id);
         if (qq) slotDurations[idx] = qq.ability.cooldownSec;
       }
     });
 
-    const thiefStatus: ThiefStatus | null =
-      this.gameMode !== 'cozy' && !thiefHiddenInCover && (thiefActive || thiefDist < 36)
-        ? {
-            state: this.thiefState,
-            distanceMeters: Math.max(1, Math.round(thiefDist)),
-            stolenQQId: this.thiefStolenQQ?.id ?? null,
-            stolenQQName: this.thiefStolenQQ?.name ?? null,
-            stolenQQRarity: this.thiefStolenQQ?.rarity ?? null,
-            stunRemainingSec: this.thiefState === 'stunned' ? Math.max(0, this.thiefStateTimer) : 0,
-          }
-        : null;
-
     const tier = getSanctuaryTier(this.rules.sanctuaryLevel);
     const buriedResourceCount = this.resourceRuntimes.filter((r) => !r.collected && r.buried).length;
+    const secretFoundCount = this.layout.cavernQQs.filter((q) =>
+      this.rules.collectedIds.includes(q.id),
+    ).length;
 
     this.onSnapshot({
       phase: this.phase,
@@ -9104,6 +9992,10 @@ export class QQWorldEngine {
       elapsedSec: this.elapsedSec,
       zone,
       zoneLabel: getLocalizedZoneLabel(zone, this.language),
+      inCavern: this.inCavern,
+      cavernVisited: this.cavernVisited,
+      secretFoundCount,
+      secretTotalCount: this.layout.cavernQQs.length,
       playerX: this.px,
       playerZ: this.pz,
       playerYaw: this.playerYaw,
@@ -9120,11 +10012,13 @@ export class QQWorldEngine {
       sanctuaryCapacity: this.rules.sanctuaryCapacity,
       nextUpgradeStoneCost: tier.upgradeStoneCost,
       fireLit: this.rules.fireFuel > 0,
-      inSafeHaven: isInsideSafeHaven(this.px, this.pz),
+      inSafeHaven: !this.inCavern && isInsideSafeHaven(this.px, this.pz),
       thiefStatus,
       buriedResourceCount,
       divineForagers,
-      revealedIds: this.qqRuntimes.filter((r) => r.revealed && !r.collected).map((r) => r.def.id),
+      revealedIds: this.getAllQQRuntimes()
+        .filter((r) => r.revealed && !r.collected)
+        .map((r) => r.def.id),
       totalQQs: this.layout.qqs.length,
       equippedSlots: [...this.rules.equippedSlots],
       slotCooldowns: [...this.rules.slotCooldowns],
@@ -9234,7 +10128,7 @@ export class QQWorldEngine {
         if (this.partyActive || this.miniCelebrationTimer <= 0 || !this.miniCelebrationLeadId) {
           return null;
         }
-        const leadQQ = this.layout.qqs.find((q) => q.id === this.miniCelebrationLeadId);
+        const leadQQ = this.findQQById(this.miniCelebrationLeadId);
         if (!leadQQ) return null;
         return {
           qqName: leadQQ.name,
@@ -9260,7 +10154,7 @@ export class QQWorldEngine {
   private computeProximitySignal(): ProximitySignal | null {
     let closest: ActiveQQRuntime | null = null;
     let closestDist = Infinity;
-    for (const rt of this.qqRuntimes) {
+    for (const rt of this.getActiveQQRuntimes()) {
       if (rt.collected) continue;
       const d = Math.hypot(rt.def.qqPosition.x - this.px, rt.def.qqPosition.z - this.pz);
       if (d < closestDist) {
@@ -9542,6 +10436,7 @@ export class QQWorldEngine {
         jumping: !this.grounded,
         emoteId: this.localEmoteId,
         emoteElapsedSec: this.localEmoteElapsedSec,
+        inCavern: this.inCavern,
       },
       p2: this.coopPeerConnected ? { ...this.remotePose } : null,
       thief: {
@@ -9555,9 +10450,11 @@ export class QQWorldEngine {
         isHiding: this.thiefState === 'hiding',
       },
       rules: this.rules,
-      openedPropIds: this.qqRuntimes.filter((r) => r.propOpened).map((r) => r.def.id),
-      revealedQQIds: this.qqRuntimes.filter((r) => r.revealed && !r.collected).map((r) => r.def.id),
-      beckonedQQIds: this.qqRuntimes.filter((r) => r.beckonedDown).map((r) => r.def.id),
+      openedPropIds: this.getAllQQRuntimes().filter((r) => r.propOpened).map((r) => r.def.id),
+      revealedQQIds: this.getAllQQRuntimes()
+        .filter((r) => r.revealed && !r.collected)
+        .map((r) => r.def.id),
+      beckonedQQIds: this.getAllQQRuntimes().filter((r) => r.beckonedDown).map((r) => r.def.id),
       resources: this.resourceRuntimes.map((r) => ({
         id: r.def.id,
         collected: r.collected,
@@ -9716,7 +10613,7 @@ export class QQWorldEngine {
         return;
       }
       case 'liftProp': {
-        const rt = this.qqRuntimes.find((q) => q.def.id === intent.qqId);
+        const rt = this.findQQRuntimeById(intent.qqId);
         if (!rt || rt.collected) return;
         const dist = Math.hypot(
           rt.def.propPosition.x - this.remotePose.x,
@@ -9750,7 +10647,7 @@ export class QQWorldEngine {
         return;
       }
       case 'befriendQQ': {
-        const rt = this.qqRuntimes.find((q) => q.def.id === intent.qqId);
+        const rt = this.findQQRuntimeById(intent.qqId);
         if (!rt || rt.collected) return;
         const dist = Math.hypot(
           rt.def.qqPosition.x - this.remotePose.x,
@@ -9758,7 +10655,7 @@ export class QQWorldEngine {
         );
         if (dist > 6.5) return;
         if (
-          rt.def.dna.archetype === 'qq_red_panda' &&
+          (rt.def.dna.archetype === 'qq_red_panda' || rt.def.dna.archetype === 'qq_crystal_bat') &&
           Math.abs(rt.def.qqPosition.y - this.remotePose.y) > 3.6
         ) {
           return;
@@ -9794,7 +10691,7 @@ export class QQWorldEngine {
     // 2. Pick up dropped stolen QQ
     for (const drop of this.rules.droppedQQs) {
       if (Math.hypot(drop.x - gx, drop.z - gz) < 4.2) {
-        const qq = this.layout.qqs.find((q) => q.id === drop.qqId);
+        const qq = this.findQQById(drop.qqId);
         if (qq) {
           this.rules = pickupDroppedQQ(this.rules, qq);
           this.syncDroppedQQs();
@@ -9817,7 +10714,7 @@ export class QQWorldEngine {
       this.rules.jailedIds.length > 0 &&
       Math.hypot(this.layout.banditJail.x - gx, this.layout.banditJail.z - gz) < 5.5
     ) {
-      const res = rescueAllJailedQQs(this.rules, this.layout.qqs);
+      const res = rescueAllJailedQQs(this.rules, this.getAllQQs());
       if (res.rescuedQQs.length > 0) {
         this.rules = res.state;
         this.jailGateOpenTimer = 4.2;
@@ -10014,13 +10911,16 @@ export class QQWorldEngine {
         this.pushHudSnapshot(true);
         break;
       case 'capture': {
-        const qq = this.layout.qqs.find((q) => q.id === event.qqId);
+        const qq = this.findQQById(event.qqId);
         if (qq) {
+          const surfaceCount = this.layout.qqs.filter((q) =>
+            this.rules.collectedIds.includes(q.id),
+          ).length;
           this.trophyAlmanac = recordQQDiscoveryInAlmanac(
             this.trophyAlmanac,
             qq,
             this.layout.seed,
-            Math.max(this.rules.collectedIds.length, 1),
+            Math.max(surfaceCount, 1),
             this.layout.qqs.length,
             this.rules.score,
           );
@@ -10141,7 +11041,7 @@ export class QQWorldEngine {
     const openedSet = new Set(snapshot.openedPropIds);
     const revealedSet = new Set(snapshot.revealedQQIds);
     const beckonedSet = new Set(snapshot.beckonedQQIds ?? []);
-    for (const rt of this.qqRuntimes) {
+    for (const rt of this.getAllQQRuntimes()) {
       const isCol = collectedSet.has(rt.def.id);
       rt.collected = isCol;
       rt.qqRig.root.visible = !isCol;
@@ -10245,7 +11145,7 @@ export class QQWorldEngine {
     this.thiefState = snapshot.thief.state;
     this.thiefStateTimer = snapshot.thief.stunRemainingSec;
     this.thiefStolenQQ = snapshot.thief.stolenQQId
-      ? this.layout.qqs.find((q) => q.id === snapshot.thief.stolenQQId) ?? null
+      ? this.findQQById(snapshot.thief.stolenQQId) ?? null
       : null;
     this.thiefRig.stolenOrb.visible = Boolean(this.thiefStolenQQ);
     this.guestThiefTarget = {
@@ -10332,6 +11232,7 @@ export class QQWorldEngine {
         jumping: !this.grounded,
         emoteId: this.localEmoteId,
         emoteElapsedSec: this.localEmoteElapsedSec,
+        inCavern: this.inCavern,
       },
       buildSnapshot: () => this.buildCoopWorldSnapshot(),
       send: (msg) => this.coopNet.send(msg),
@@ -10339,6 +11240,7 @@ export class QQWorldEngine {
 
     // 2. Smoothly interpolate & animate remote Player rig (P2 on Host, P1 on Guest)
     if (!this.remotePlayerRig || !this.coopPeerConnected) return;
+    const remoteInCavern = Boolean(this.remoteTargetPose.inCavern);
     const nextRemote = stepRemotePlayerRigInterpolation({
       dt,
       timeSec,
@@ -10349,10 +11251,12 @@ export class QQWorldEngine {
       remoteTargetPose: this.remoteTargetPose,
       remoteWalkDist: this.remoteWalkDist,
       rig: this.remotePlayerRig,
-      sampleFloorY: (x, z) => walkableHeightAt(x, z, this.layout.seedNumber),
+      sampleFloorY: (x, z) =>
+        remoteInCavern ? cavernFloorHeightAt(x, z) : walkableHeightAt(x, z, this.layout.seedNumber),
     });
     this.remotePose = nextRemote.remotePose;
     this.remoteWalkDist = nextRemote.remoteWalkDist;
+    this.syncRemoteRigRealmVisibility();
   }
 
   public dispose(): void {
@@ -10378,6 +11282,7 @@ export class QQWorldEngine {
     this.coopNet.close();
     this.audio.dispose();
     disposeObjectSubtree(this.worldGroup, this.protectedWorldResources);
+    disposeObjectSubtree(this.cavernGroup, this.protectedWorldResources);
     for (let i = 0; i < this.worldDisposables.length; i++) {
       this.worldDisposables[i].dispose();
     }

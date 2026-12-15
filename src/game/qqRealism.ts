@@ -197,6 +197,48 @@ export function getQQMaterialRealismProfile(
     };
   }
 
+  if (archetype === 'qq_crystal_bat') {
+    return {
+      surface: 'velvet_fur',
+      rimStrength: 0.96 + rarityLift * 0.35,
+      rimPower: 2.05,
+      sssStrength: 0.44,
+      sssColorHex: 0xc084fc,
+      verticalShadeStrength: 0.22,
+      pearlGlowStrength: 0.36,
+      eyeStyle: 'round',
+      normalScale: 0.66,
+    };
+  }
+
+  if (archetype === 'qq_glow_gecko') {
+    return {
+      surface: 'wet_amphibian',
+      rimStrength: 0.98 + rarityLift * 0.35,
+      rimPower: 2.0,
+      sssStrength: 0.48,
+      sssColorHex: 0x34d399,
+      verticalShadeStrength: 0.18,
+      pearlGlowStrength: 0.42,
+      eyeStyle: 'slit',
+      normalScale: 0.56,
+    };
+  }
+
+  if (archetype === 'qq_amethyst_pangolin') {
+    return {
+      surface: 'pearl_glass',
+      rimStrength: 1.05 + rarityLift * 0.35,
+      rimPower: 1.95,
+      sssStrength: 0.42,
+      sssColorHex: 0xe879f9,
+      verticalShadeStrength: 0.22,
+      pearlGlowStrength: 0.48,
+      eyeStyle: 'round',
+      normalScale: 0.88,
+    };
+  }
+
   if (archetype === 'qq_koala') {
     return {
       surface: 'velvet_fur',

@@ -188,11 +188,11 @@ export function collectQQInState(
     }
   }
 
-  // Unlock next unfound QQ riddle automatically when collecting one
+  // Unlock next unfound surface QQ riddle automatically when collecting one (keep cavern secrets mysterious!)
   const nextRiddles = [...state.unlockedRiddleIds];
   if (!nextRiddles.includes(qq.id)) nextRiddles.push(qq.id);
   const nextUnfound = allQQs.find(
-    (item) => !nextCollected.includes(item.id) && !nextRiddles.includes(item.id),
+    (item) => !item.isCavernSecret && !nextCollected.includes(item.id) && !nextRiddles.includes(item.id),
   );
   if (nextUnfound) {
     nextRiddles.push(nextUnfound.id);
@@ -231,34 +231,42 @@ export function collectQQInState(
     shopInventory: nextShopInventory,
   };
 
+  const surfaceQQs = allQQs.filter((q) => !q.isCavernSecret);
+  const allSurfaceCollected =
+    surfaceQQs.length > 0 && surfaceQQs.every((q) => nextCollected.includes(q.id));
+
   return {
     state: nextState,
     isNew: true,
     autoEquippedSlot,
-    victory: nextCollected.length >= allQQs.length && allQQs.length > 0,
+    victory: allSurfaceCollected,
   };
 }
 
 /**
- * Reunites every QQ at the Sanctuary Campfire dance floor for the Grand Sanctuary Party!
- * Restores full vitality and blazes the Campfire to eternal celebration warmth.
+ * Reunites every surface QQ (plus any discovered bonus cavern QQs) at the Sanctuary Campfire
+ * dance floor for the Grand Sanctuary Party! Unfound secret cavern QQs remain discoverable in Prism Grotto.
  */
 export function gatherAllQQsForParty(
   state: GameRulesState,
   allQQs: readonly QQCreature[],
 ): GameRulesState {
-  const allIds = allQQs.map((q) => q.id);
-  const partyCapacity = Math.max(state.sanctuaryCapacity, allIds.length);
+  const surfaceIds = allQQs.filter((q) => !q.isCavernSecret).map((q) => q.id);
+  const discoveredSecretIds = allQQs
+    .filter((q) => q.isCavernSecret && state.collectedIds.includes(q.id))
+    .map((q) => q.id);
+  const partyIds = Array.from(new Set([...surfaceIds, ...discoveredSecretIds]));
+  const partyCapacity = Math.max(state.sanctuaryCapacity, partyIds.length);
   return {
     ...state,
     hearts: state.maxHearts,
     fireFuel: MAX_FIRE_FUEL,
-    collectedIds: allIds,
-    securedIds: allIds,
+    collectedIds: partyIds,
+    securedIds: partyIds,
     carryingIds: [],
     jailedIds: [],
     droppedQQs: [],
-    revealedIds: Array.from(new Set([...state.revealedIds, ...allIds])),
+    revealedIds: Array.from(new Set([...state.revealedIds, ...partyIds])),
     sanctuaryCapacity: partyCapacity,
   };
 }
@@ -352,6 +360,58 @@ export function upgradeSanctuaryWithStone(
 }
 
 /**
+ * Computes effective Sanctuary slot usage, treating bonus Prism Grotto secret QQs as
+ * VIP guests that never consume Stone-upgraded surface capacity.
+ * At Max Sanctuary Level (`upgradeStoneCost === null`), effective capacity automatically
+ * accommodates any bonus summoned wild QQs as well so players can never get soft-locked.
+ */
+export function getSanctuarySlotSummary(
+  state: GameRulesState,
+  allQQs: readonly QQCreature[],
+): {
+  securedSurfaceCount: number;
+  securedSecretCount: number;
+  effectiveCapacity: number;
+  openSurfaceSlots: number;
+  carryableSecretCount: number;
+  carryableSurfaceCount: number;
+  securableCount: number;
+  canSecureAny: boolean;
+  allSurfaceSecured: boolean;
+} {
+  const secretIdSet = new Set(allQQs.filter((q) => q.isCavernSecret).map((q) => q.id));
+  const surfaceQQs = allQQs.filter((q) => !q.isCavernSecret);
+  const tier = getSanctuaryTier(state.sanctuaryLevel);
+  const effectiveCapacity =
+    tier.upgradeStoneCost === null
+      ? Math.max(state.sanctuaryCapacity, surfaceQQs.length)
+      : state.sanctuaryCapacity;
+
+  const securedSurfaceCount = state.securedIds.filter((id) => !secretIdSet.has(id)).length;
+  const securedSecretCount = state.securedIds.length - securedSurfaceCount;
+  const openSurfaceSlots = Math.max(0, effectiveCapacity - securedSurfaceCount);
+
+  const candidates = state.carryingIds.filter((id) => !state.securedIds.includes(id));
+  const carryableSecretCount = candidates.filter((id) => secretIdSet.has(id)).length;
+  const carryableSurfaceCount = candidates.length - carryableSecretCount;
+  const securableCount = carryableSecretCount + Math.min(carryableSurfaceCount, openSurfaceSlots);
+  const allSurfaceSecured =
+    surfaceQQs.length > 0 && surfaceQQs.every((q) => state.securedIds.includes(q.id));
+
+  return {
+    securedSurfaceCount,
+    securedSecretCount,
+    effectiveCapacity,
+    openSurfaceSlots,
+    carryableSecretCount,
+    carryableSurfaceCount,
+    securableCount,
+    canSecureAny: securableCount > 0,
+    allSurfaceSecured,
+  };
+}
+
+/**
  * Banks carried QQs at the Sanctuary Campfire up to the current sanctuaryCapacity limit
  * and restores Vitality Hearts. Excess carried QQs remain with the player until Stone expands capacity.
  */
@@ -367,10 +427,15 @@ export function secureCarriedQQsAtCampfire(
   healed: boolean;
   victory: boolean;
 } {
-  const openSlots = Math.max(0, state.sanctuaryCapacity - state.securedIds.length);
+  // Bonus secret cavern QQs are VIP Sanctuary guests that never consume surface stone slots
+  const secretIdSet = new Set(allQQs.filter((q) => q.isCavernSecret).map((q) => q.id));
+  const slotSummary = getSanctuarySlotSummary(state, allQQs);
   const candidates = state.carryingIds.filter((id) => !state.securedIds.includes(id));
-  const toSecure = candidates.slice(0, openSlots);
-  const remainingCarried = candidates.slice(openSlots);
+  const secretCandidates = candidates.filter((id) => secretIdSet.has(id));
+  const surfaceCandidates = candidates.filter((id) => !secretIdSet.has(id));
+  const toSecureSurface = surfaceCandidates.slice(0, slotSummary.openSurfaceSlots);
+  const remainingCarried = surfaceCandidates.slice(slotSummary.openSurfaceSlots);
+  const toSecure = [...secretCandidates, ...toSecureSurface];
 
   const nextSecured = [...state.securedIds, ...toSecure];
   const healed = state.hearts < state.maxHearts;
@@ -382,16 +447,22 @@ export function secureCarriedQQsAtCampfire(
     score: state.score + bonusPoints,
     carryingIds: remainingCarried,
     securedIds: nextSecured,
+    sanctuaryCapacity: slotSummary.effectiveCapacity,
   };
+
+  const nextSecuredSurfaceCount = nextSecured.filter((id) => !secretIdSet.has(id)).length;
+  const surfaceQQs = allQQs.filter((q) => !q.isCavernSecret);
+  const allSurfaceSecured =
+    surfaceQQs.length > 0 && surfaceQQs.every((q) => nextSecured.includes(q.id));
 
   return {
     state: nextState,
     newlySecuredCount: toSecure.length,
     newlySecuredIds: toSecure,
     remainingCarriedCount: remainingCarried.length,
-    capacityFull: remainingCarried.length > 0 || nextSecured.length >= state.sanctuaryCapacity,
+    capacityFull: remainingCarried.length > 0 || nextSecuredSurfaceCount >= slotSummary.effectiveCapacity,
     healed,
-    victory: nextSecured.length >= allQQs.length && allQQs.length > 0,
+    victory: allSurfaceSecured,
   };
 }
 

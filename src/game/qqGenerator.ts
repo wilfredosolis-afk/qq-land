@@ -35,6 +35,11 @@ import {
 } from './qqSpawner';
 import { getRedPandaSummitMushroom } from './valleyFeatures';
 import {
+  cavernFloorHeightAt,
+  computeCavernBouncyMushrooms,
+  getCavernSecretQQSpecs,
+} from './cavernLayout';
+import {
   RARITY_META,
   type DivineFinish,
   type DivinePassiveKind,
@@ -68,6 +73,8 @@ function getZoneAngleRange(zone: ZoneId): [number, number] {
       return [-2.28, -1.85];
     case 'sunspire_dunes':
       return [-0.28, 0.28];
+    case 'prism_grotto':
+      return [-Math.PI, Math.PI];
   }
 }
 
@@ -769,10 +776,46 @@ export function generateWorldLayout(seed: string): WorldLayout {
     }
   }
 
+  // Generate the 3 bonus secret Underground Crystal Cavern ("Prism Grotto") QQs
+  // (Crystal Bat, Glow Gecko, & Legendary Amethyst Pangolin — zero duplicate names with surface QQs!)
+  const cavernSpecs = getCavernSecretQQSpecs();
+  const cavernShrooms = computeCavernBouncyMushrooms();
+  const cavernSummit = cavernShrooms[cavernShrooms.length - 1];
+  const cavernRng = new SeededRNG(seedNumber + 7771);
+  const cavernQQs: QQCreature[] = cavernSpecs.map((spec, idx) => {
+    const floorY = cavernFloorHeightAt(spec.x, spec.z);
+    const created = spawnProceduralQQ({
+      rng: cavernRng,
+      seedNumber,
+      spawnIndex: qqs.length + idx,
+      x: spec.x,
+      z: spec.z,
+      usedNames,
+      forcedRarity: spec.rarity,
+      forcedArchetype: spec.archetype,
+      forcedPlacement: spec.placement,
+      forcedAbility: spec.ability,
+      forcedPropKind: spec.propKind,
+      forcedPropRotationY: spec.propRotationY,
+      forcedZone: 'prism_grotto',
+      forcedFloorY: floorY,
+      forcedId: spec.id,
+      isCavernSecret: true,
+    });
+    if (spec.isSummitPerch && cavernSummit) {
+      created.propPosition = { x: cavernSummit.x, y: cavernSummit.y, z: cavernSummit.z };
+      created.qqPosition = { x: cavernSummit.x, y: cavernSummit.domeCrownY + 0.08, z: cavernSummit.z };
+    } else if (spec.placement === 'behind') {
+      created.qqPosition.y = cavernFloorHeightAt(created.qqPosition.x, created.qqPosition.z) + 0.06;
+    }
+    return created;
+  });
+
   return {
     seed,
     seedNumber,
     qqs,
+    cavernQQs,
     hazards,
     waystones,
     resources,

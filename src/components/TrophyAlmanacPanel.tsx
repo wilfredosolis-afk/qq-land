@@ -3,6 +3,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  Compass,
   Crown,
   Gem,
   Play,
@@ -45,6 +46,7 @@ const BADGE_ICONS: Record<TrophyBadgeId, typeof Sparkles> = {
   species_master: BookOpen,
   valley_champion: Crown,
   speed_keeper: Zap,
+  grotto_explorer: Compass,
 };
 
 export function TrophyAlmanacPanel({

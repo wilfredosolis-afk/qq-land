@@ -16,6 +16,8 @@ import {
   sampleCreekFishPose,
   type CreekFishDef,
 } from '../game/creekFish';
+import { WATERFALL_PORTAL_LOCAL_Z } from '../game/cavernLayout';
+import { buildCrystalPortalArch } from '../game/builders/portalArchBuilder';
 
 export interface CreekFishSchoolRig {
   mesh: THREE.InstancedMesh;
@@ -611,6 +613,12 @@ export function buildRainbowWaterfallCoveRig(
   rainbowMesh.renderOrder = 5;
   coveGroup.add(rainbowMesh);
 
+  // 5b. Secret Amethyst-Aqua Waterfall Portal tucked directly behind the falling water curtain!
+  //     Its swirling additive vortex peeks enticingly through the waterfall shimmer, inviting explorers inside.
+  const secretPortal = buildCrystalPortalArch('RainbowWaterfall_SecretPortal', 0xa855f7, 0x38bdf8);
+  secretPortal.root.position.set(0, 0.02, WATERFALL_PORTAL_LOCAL_Z);
+  coveGroup.add(secretPortal.root);
+
   // 6. Luminous cove crystal clusters flanking the dry shore
   const crystalGeo = new THREE.OctahedronGeometry(0.55, 0);
   [
@@ -648,6 +656,7 @@ export function buildRainbowWaterfallCoveRig(
     waterfallShaderMat.uniforms.uTime.value = timeSec;
     plungeRippleMat.uniforms.uTime.value = timeSec;
     rainbowShaderMat.uniforms.uTime.value = timeSec;
+    secretPortal.animate(timeSec);
 
     // Smooth feathery waterfall mist sprites fading gently 0 -> peak -> 0 (zero popping!)
     for (let i = 0; i < mistSprites.length; i++) {

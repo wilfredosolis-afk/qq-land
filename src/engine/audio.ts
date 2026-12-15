@@ -2567,6 +2567,30 @@ export class SpatialAudioEngine {
     });
   }
 
+  /** Ethereal shimmering crystal-portal warp sweep when crossing behind the Rainbow Waterfall. */
+  public playPortalWarp(entering: boolean): void {
+    if (!this.ctx || !this.masterGain || this.muted || this.paused) return;
+    const now = this.ctx.currentTime;
+    const notes = entering
+      ? [392.0, 523.25, 659.25, 783.99, 1046.5, 1318.51]
+      : [1046.5, 783.99, 659.25, 523.25, 659.25];
+    notes.forEach((freq, i) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      const t0 = now + i * 0.052;
+      osc.frequency.setValueAtTime(freq * (entering ? 0.94 : 1.04), t0);
+      osc.frequency.exponentialRampToValueAtTime(freq, t0 + 0.14);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.125, t0 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.44);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t0);
+      osc.stop(t0 + 0.46);
+    });
+  }
+
   public dispose(): void {
     this.audioSessionId++;
     this.stopPartyTrack(false);

@@ -176,35 +176,58 @@ export interface IdleMotionInput {
 export function evaluateCreatureIdleMotion(input: IdleMotionInput): QQIdleMotionSample {
   const { timeSec, phaseOffset, behavior, reactTimer, archetype } = input;
   const isPuffer = archetype === 'qq_puffer' || archetype === 'qq_octopus';
-  const isSlowReptile = archetype === 'moss_turtle' || archetype === 'qq_crocodile' || archetype === 'qq_koala';
+  const isBat = archetype === 'qq_crystal_bat';
+  const isGecko = archetype === 'qq_glow_gecko';
+  const isPangolin = archetype === 'qq_amethyst_pangolin';
+  const isSlowReptile =
+    archetype === 'moss_turtle' ||
+    archetype === 'qq_crocodile' ||
+    archetype === 'qq_koala' ||
+    isPangolin;
 
   // Breathing pulse
   const breathFreq =
-    behavior === 'sleeping_curled' ? 1.55 : isPuffer ? 2.5 : isSlowReptile ? 1.9 : 2.85;
+    behavior === 'sleeping_curled'
+      ? 1.55
+      : isBat
+        ? 3.4
+        : isGecko
+          ? 2.65
+          : isPuffer
+            ? 2.5
+            : isSlowReptile
+              ? 1.9
+              : 2.85;
   const breathWave = Math.sin(timeSec * breathFreq + phaseOffset * 1.9);
   const breathAmp =
-    behavior === 'sleeping_curled' ? 0.055 : isPuffer ? 0.068 : 0.036;
+    behavior === 'sleeping_curled' ? 0.055 : isPuffer ? 0.068 : isGecko ? 0.044 : 0.036;
   const breathScaleY = 1 + breathWave * breathAmp;
   const breathScaleXZ = 1 - breathWave * breathAmp * 0.48;
 
-  // Asymmetric natural ear twitches (brief crisp flicks)
-  const twitchCycleL = ((timeSec + phaseOffset * 1.1) % 3.1 + 3.1) % 3.1;
-  const twitchCycleR = ((timeSec + phaseOffset * 2.3 + 1.4) % 4.3 + 4.3) % 4.3;
+  // Asymmetric natural ear twitches (Crystal Bat scans wider with acoustic echo-ears!)
+  const earPeriodL = isBat ? 2.2 : 3.1;
+  const earPeriodR = isBat ? 2.9 : 4.3;
+  const earWindow = isBat ? 0.34 : 0.22;
+  const earAmp = isBat ? 0.36 : 0.28;
+  const twitchCycleL = ((timeSec + phaseOffset * 1.1) % earPeriodL + earPeriodL) % earPeriodL;
+  const twitchCycleR = ((timeSec + phaseOffset * 2.3 + 1.4) % earPeriodR + earPeriodR) % earPeriodR;
   const earTwitchL =
     behavior === 'sleeping_curled'
       ? 0
-      : twitchCycleL < 0.22
-        ? Math.sin((twitchCycleL / 0.22) * Math.PI) * 0.28
+      : twitchCycleL < earWindow
+        ? Math.sin((twitchCycleL / earWindow) * Math.PI) * earAmp
         : 0;
   const earTwitchR =
     behavior === 'sleeping_curled'
       ? 0
-      : twitchCycleR < 0.2
-        ? -Math.sin((twitchCycleR / 0.2) * Math.PI) * 0.26
+      : twitchCycleR < earWindow * 0.92
+        ? -Math.sin((twitchCycleR / (earWindow * 0.92)) * Math.PI) * (earAmp * 0.93)
         : 0;
 
-  // Curious head tilt
-  let headTiltZ = Math.sin(timeSec * 1.85 + phaseOffset * 2.1) * (isPuffer ? 0.04 : 0.11);
+  // Curious head tilt (Glow Gecko does crisp inquisitive lizard head-cocks!)
+  let headTiltZ = isGecko
+    ? Math.tanh(Math.sin(timeSec * 1.55 + phaseOffset * 2.1) * 2.6) * 0.16
+    : Math.sin(timeSec * 1.85 + phaseOffset * 2.1) * (isPuffer ? 0.04 : isBat ? 0.14 : 0.11);
   if (behavior === 'sleeping_curled') {
     headTiltZ = 0.26 + Math.sin(timeSec * 0.9 + phaseOffset) * 0.04;
   } else if (behavior === 'peeking_shy') {
@@ -214,20 +237,32 @@ export function evaluateCreatureIdleMotion(input: IdleMotionInput): QQIdleMotion
   }
 
   // Organic tail swish
-  const tailFreq = isPuffer ? 7.4 : isSlowReptile ? 3.0 : behavior === 'happy_camp' ? 5.8 : 4.4;
+  const tailFreq = isPuffer
+    ? 7.4
+    : isGecko
+      ? 3.3
+      : isSlowReptile
+        ? 2.8
+        : behavior === 'happy_camp'
+          ? 5.8
+          : 4.4;
   const tailAmp =
     behavior === 'sleeping_curled'
       ? 0.07
       : behavior === 'scramble_react'
         ? 0.56
-        : isSlowReptile
-          ? 0.24
-          : 0.34;
+        : isGecko
+          ? 0.38
+          : isSlowReptile
+            ? 0.26
+            : 0.34;
   const tailWag = Math.sin(timeSec * tailFreq + phaseOffset * 1.6) * tailAmp;
 
-  // Curled-up sleeping posture
-  const bodyCurlPitch = behavior === 'sleeping_curled' ? 0.24 : 0;
-  const bodyCurlDropY = behavior === 'sleeping_curled' ? -0.07 : 0;
+  // Curled-up sleeping posture (Amethyst Pangolin tucks snugly into an armored crystal pinecone!)
+  const bodyCurlPitch =
+    behavior === 'sleeping_curled' ? (isPangolin ? 0.48 : 0.24) : 0;
+  const bodyCurlDropY =
+    behavior === 'sleeping_curled' ? (isPangolin ? -0.13 : -0.07) : 0;
 
   // Cautious side-to-side peeking behind foliage
   const peekLeanX =
@@ -361,6 +396,48 @@ export function selectQQParticleProfile(
       maxAgeSec: 1.45,
       baseSize: 0.28,
       trailBoost: 1.55,
+    };
+  }
+  if (archetype === 'qq_crystal_bat') {
+    // Prism Grotto Crystal Bat — twinkling violet echo-stars & amethyst dust
+    return {
+      shape: 0,
+      primaryHex: 0xc084fc,
+      accentHex: 0x67e8f9,
+      emitIntervalSec: 0.22,
+      riseSpeed: 0.45,
+      driftSpeed: 0.38,
+      maxAgeSec: 1.4,
+      baseSize: 0.27,
+      trailBoost: 1.7,
+    };
+  }
+  if (archetype === 'qq_glow_gecko') {
+    // Prism Grotto Glow Gecko — luminous neon-mint & aqua bioluminescent firefly motes
+    return {
+      shape: 1,
+      primaryHex: 0x34d399,
+      accentHex: 0x67e8f9,
+      emitIntervalSec: 0.24,
+      riseSpeed: 0.34,
+      driftSpeed: 0.32,
+      maxAgeSec: 1.5,
+      baseSize: 0.26,
+      trailBoost: 1.5,
+    };
+  }
+  if (archetype === 'qq_amethyst_pangolin') {
+    // Legendary Amethyst Pangolin — radiant rose-quartz & violet crystalline prism sparks
+    return {
+      shape: 0,
+      primaryHex: 0xe879f9,
+      accentHex: 0xfde047,
+      emitIntervalSec: 0.19,
+      riseSpeed: 0.42,
+      driftSpeed: 0.3,
+      maxAgeSec: 1.55,
+      baseSize: 0.31,
+      trailBoost: 1.8,
     };
   }
   if (archetype === 'qq_koala') {

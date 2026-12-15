@@ -1,4 +1,5 @@
-import { Globe } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Globe, Music } from 'lucide-react';
 import {
   BANDIT_CHASE_ATTRIBUTION,
   MENU_MUSIC_ATTRIBUTION,
@@ -65,8 +66,88 @@ export function StatusModal({
   onToggleWeatherAccents,
 }: StatusModalProps) {
   const ui = getUi(language);
+  const [showCredits, setShowCredits] = useState(false);
+
+  const audioCredits = [
+    { label: ui.menuMusicCreditLabel, attr: MENU_MUSIC_ATTRIBUTION },
+    { label: ui.partyMusicCreditLabel, attr: PARTY_MUSIC_ATTRIBUTION },
+    { label: ui.waterAmbienceCreditLabel, attr: WATER_AMBIENCE_ATTRIBUTION },
+    { label: ui.winterWindCreditLabel, attr: WINTER_WIND_ATTRIBUTION },
+    { label: ui.banditMusicCreditLabel, attr: BANDIT_CHASE_ATTRIBUTION },
+    { label: ui.waterSplashCreditLabel, attr: WATER_SPLASH_ATTRIBUTION },
+  ];
 
   if (mode === 'paused') {
+    if (showCredits) {
+      return (
+        <div
+          className="fixed inset-0 z-30 flex items-center justify-center safe-area-modal bg-[#0a1013]/72"
+          role="dialog"
+          aria-modal="true"
+          aria-label={ui.creditsTitle}
+        >
+          <div
+            data-testid="credits-panel"
+            className="w-full max-w-[420px] max-h-[90dvh] overflow-y-auto touch-scroll rounded-2xl bg-[#152227] border border-[#e6c57a]/45 shadow-[0_24px_60px_rgba(4,8,10,0.85)] p-5 sm:p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#1a292e] border border-[#e6c57a]/30 flex items-center justify-center shrink-0 mt-0.5">
+                <Music className="w-4 h-4 text-[#e6c57a]" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="font-display text-xl font-bold text-[#fbf4e1]">{ui.creditsTitle}</h2>
+                <p className="text-xs text-[#c7bfa9] mt-0.5">{ui.creditsSubtitle}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {audioCredits.map(({ label, attr }) => (
+                <div
+                  key={label}
+                  className="rounded-xl bg-[#1a292e] border border-[#e6c57a]/20 px-3.5 py-2.5 flex flex-col gap-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#e6c57a]">
+                      {label}
+                    </span>
+                    <a
+                      href={attr.licenseUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-[#142024] border border-[#e6c57a]/25 text-[#d4ccb8] hover:text-[#fbf4e1] hover:border-[#e6c57a]/55 shrink-0 transition-colors"
+                    >
+                      {attr.license}
+                    </a>
+                  </div>
+                  <p className="text-xs text-[#fbf4e1] leading-snug">
+                    <a
+                      href={attr.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline decoration-[#e6c57a]/45 hover:text-[#fce7b2]"
+                    >
+                      {attr.title}
+                    </a>{' '}
+                    <span className="text-[#aba28d]">by {attr.author}</span>
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              data-testid="credits-back-btn"
+              onClick={() => setShowCredits(false)}
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#1f3137] hover:bg-[#294048] text-[#fbf4e1] font-semibold text-sm border border-[#e6c57a]/30 cursor-pointer transition-colors active:scale-[0.98] inline-flex items-center justify-center gap-2"
+            >
+              <ArrowLeft className="w-4 h-4 text-[#e6c57a]" aria-hidden="true" />
+              {ui.creditsBack}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         className="fixed inset-0 z-30 flex items-center justify-center safe-area-modal bg-[#0a1013]/72"
@@ -160,153 +241,23 @@ export function StatusModal({
             </button>
           </div>
 
-          <div className="flex flex-col gap-1.5 rounded-xl bg-[#1a292e] border border-[#e6c57a]/22 px-3.5 py-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex flex-col">
-                <span className="text-xs font-semibold text-[#fbf4e1]">{ui.musicTitle}</span>
-                <span className="text-[11px] text-[#aba28d]">{ui.musicSubtitle}</span>
-              </div>
-              <button
-                type="button"
-                onClick={onToggleMusic}
-                aria-pressed={musicEnabled}
-                className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors active:scale-95 shrink-0 ${
-                  musicEnabled
-                    ? 'bg-[#2a3f46] text-[#fce7b2] border-[#e6c57a]/70'
-                    : 'bg-[#142024] text-[#9b9484] border-[#e6c57a]/20 hover:text-[#fbf4e1]'
-                }`}
-              >
-                {musicEnabled ? ui.musicOn : ui.musicOff}
-              </button>
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-[#1a292e] border border-[#e6c57a]/22 px-3.5 py-2.5">
+            <div className="flex flex-col">
+              <span className="text-xs font-semibold text-[#fbf4e1]">{ui.musicTitle}</span>
+              <span className="text-[11px] text-[#aba28d]">{ui.musicSubtitle}</span>
             </div>
-            <div className="flex flex-col gap-0.5 text-[10px] leading-snug text-[#9b9484] border-t border-[#e6c57a]/15 pt-1.5">
-              <p>
-                {ui.menuMusicCreditLabel}:{' '}
-                <a
-                  href={MENU_MUSIC_ATTRIBUTION.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {MENU_MUSIC_ATTRIBUTION.title}
-                </a>{' '}
-                by {MENU_MUSIC_ATTRIBUTION.author} (
-                <a
-                  href={MENU_MUSIC_ATTRIBUTION.licenseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {MENU_MUSIC_ATTRIBUTION.license}
-                </a>
-                )
-              </p>
-              <p>
-                {ui.partyMusicCreditLabel}:{' '}
-                <a
-                  href={PARTY_MUSIC_ATTRIBUTION.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {PARTY_MUSIC_ATTRIBUTION.title}
-                </a>{' '}
-                by {PARTY_MUSIC_ATTRIBUTION.author} (
-                <a
-                  href={PARTY_MUSIC_ATTRIBUTION.licenseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {PARTY_MUSIC_ATTRIBUTION.license}
-                </a>
-                )
-              </p>
-              <p>
-                {ui.waterAmbienceCreditLabel}:{' '}
-                <a
-                  href={WATER_AMBIENCE_ATTRIBUTION.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {WATER_AMBIENCE_ATTRIBUTION.title}
-                </a>{' '}
-                by {WATER_AMBIENCE_ATTRIBUTION.author} (
-                <a
-                  href={WATER_AMBIENCE_ATTRIBUTION.licenseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {WATER_AMBIENCE_ATTRIBUTION.license}
-                </a>
-                )
-              </p>
-              <p>
-                {ui.winterWindCreditLabel}:{' '}
-                <a
-                  href={WINTER_WIND_ATTRIBUTION.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {WINTER_WIND_ATTRIBUTION.title}
-                </a>{' '}
-                by {WINTER_WIND_ATTRIBUTION.author} (
-                <a
-                  href={WINTER_WIND_ATTRIBUTION.licenseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {WINTER_WIND_ATTRIBUTION.license}
-                </a>
-                )
-              </p>
-              <p>
-                {ui.banditMusicCreditLabel}:{' '}
-                <a
-                  href={BANDIT_CHASE_ATTRIBUTION.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {BANDIT_CHASE_ATTRIBUTION.title}
-                </a>{' '}
-                by {BANDIT_CHASE_ATTRIBUTION.author} (
-                <a
-                  href={BANDIT_CHASE_ATTRIBUTION.licenseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {BANDIT_CHASE_ATTRIBUTION.license}
-                </a>
-                )
-              </p>
-              <p>
-                {ui.waterSplashCreditLabel}:{' '}
-                <a
-                  href={WATER_SPLASH_ATTRIBUTION.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {WATER_SPLASH_ATTRIBUTION.title}
-                </a>{' '}
-                by {WATER_SPLASH_ATTRIBUTION.author} (
-                <a
-                  href={WATER_SPLASH_ATTRIBUTION.licenseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#e6c57a]/45 text-[#d4ccb8] hover:text-[#fbf4e1]"
-                >
-                  {WATER_SPLASH_ATTRIBUTION.license}
-                </a>
-                )
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={onToggleMusic}
+              aria-pressed={musicEnabled}
+              className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors active:scale-95 shrink-0 ${
+                musicEnabled
+                  ? 'bg-[#2a3f46] text-[#fce7b2] border-[#e6c57a]/70'
+                  : 'bg-[#142024] text-[#9b9484] border-[#e6c57a]/20 hover:text-[#fbf4e1]'
+              }`}
+            >
+              {musicEnabled ? ui.musicOn : ui.musicOff}
+            </button>
           </div>
 
           <div className="flex flex-col gap-2.5 pt-1">
@@ -324,13 +275,24 @@ export function StatusModal({
             >
               {ui.generateNewSeed}
             </button>
-            <button
-              type="button"
-              onClick={onReturnTitle}
-              className="w-full min-h-[44px] py-2.5 rounded-xl bg-transparent hover:bg-[#1d2c31] text-[#c7bfa9] font-medium text-sm cursor-pointer transition-colors active:scale-[0.98]"
-            >
-              {ui.returnToTitle}
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onReturnTitle}
+                className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-transparent hover:bg-[#1d2c31] text-[#c7bfa9] font-medium text-sm border border-[#e6c57a]/15 cursor-pointer transition-colors active:scale-[0.98]"
+              >
+                {ui.returnToTitle}
+              </button>
+              <button
+                type="button"
+                data-testid="pause-credits-btn"
+                onClick={() => setShowCredits(true)}
+                className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#1a292e] hover:bg-[#23373e] text-[#e6c57a] font-medium text-sm border border-[#e6c57a]/25 cursor-pointer transition-colors active:scale-[0.98] inline-flex items-center justify-center gap-1.5"
+              >
+                <Music className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                {ui.creditsButton}
+              </button>
+            </div>
           </div>
         </div>
       </div>

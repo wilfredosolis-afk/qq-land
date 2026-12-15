@@ -26,6 +26,12 @@ export const DIVINE_DETECT_RADIUS = 9.5;
 export const DIVINE_ATTACK_RADIUS = 2.45;
 export const BANDIT_AMBUSH_TRIGGER_RADIUS = 13.5;
 export const BANDIT_BURY_DURATION_SEC = 1.9;
+/**
+ * Deposit distance from Bandit Jail center.
+ * Must stay comfortably outside the Bandit Jail solid wall collider (`r = 2.75`) + Bandit body radius (`0.48`)
+ * so the Bandit reliably locks stolen QQs into the Jail gate without getting blocked by the wall!
+ */
+export const BANDIT_JAIL_DEPOSIT_RADIUS = 4.2;
 
 function clampToPlayable(x: number, z: number, margin = 4.5): Vec2 {
   const maxR = PLAYABLE_RADIUS - margin;
@@ -296,6 +302,103 @@ export interface DivineAmbushOutcome {
   droppedKind: ResourceKind | null;
   nextState: DivineForagerState;
   nextCooldown: number;
+}
+
+/**
+ * Smooth tangential obstacle-avoidance steering for the Bandit Thief QQ.
+ * Detects solid huts, boulders, ruins, shrines, and the Campfire Safe Haven perimeter ahead
+ * of the Bandit's travel vector and steers smoothly around the tangent so the Bandit never
+ * gets dead-center stuck while fleeing to the Bandit Jail, stalking, or prowling.
+ */
+export function steerBanditAroundObstacles(
+  banditPos: Vec2,
+  desiredDir: Vec2,
+  obstacles: readonly ObstacleCircle[],
+  opts?: {
+    banditRadius?: number;
+    lookAhead?: number;
+    ignoreGoalCenter?: Vec2 | null;
+    ignoreGoalRadius?: number;
+    avoidCircle?: ObstacleCircle | null;
+    preferredSide?: 1 | -1;
+  },
+): { x: number; z: number; avoiding: boolean } {
+  const rawLen = Math.hypot(desiredDir.x, desiredDir.z);
+  if (rawLen < 0.0001) return { x: 0, z: 0, avoiding: false };
+  const dirX = desiredDir.x / rawLen;
+  const dirZ = desiredDir.z / rawLen;
+
+  const banditRadius = opts?.banditRadius ?? 0.48;
+  const lookAhead = opts?.lookAhead ?? 3.6;
+  const ignoreGoalCenter = opts?.ignoreGoalCenter ?? null;
+  const ignoreGoalRadius = opts?.ignoreGoalRadius ?? 2.2;
+  const preferredSide = opts?.preferredSide ?? 1;
+
+  let blocking: ObstacleCircle | null = null;
+  let blockingDist = Infinity;
+  let blockingLateral = 0;
+  let blockingSafeR = 0;
+
+  const consider = (obs: ObstacleCircle): void => {
+    if (ignoreGoalCenter) {
+      const dGoal = Math.hypot(obs.x - ignoreGoalCenter.x, obs.z - ignoreGoalCenter.z);
+      if (dGoal <= ignoreGoalRadius) return;
+    }
+    const toX = obs.x - banditPos.x;
+    const toZ = obs.z - banditPos.z;
+    const along = toX * dirX + toZ * dirZ;
+    const safeR = obs.radius + banditRadius + 0.55;
+    if (along < -safeR * 0.35 || along > lookAhead + safeR) return;
+
+    const lateral = toX * -dirZ + toZ * dirX;
+    if (Math.abs(lateral) >= safeR) return;
+
+    const hitDist = along - Math.sqrt(Math.max(0, safeR * safeR - lateral * lateral));
+    if (hitDist < blockingDist) {
+      blockingDist = hitDist;
+      blocking = obs;
+      blockingLateral = lateral;
+      blockingSafeR = safeR;
+    }
+  };
+
+  if (opts?.avoidCircle) {
+    consider(opts.avoidCircle);
+  }
+  for (let i = 0; i < obstacles.length; i++) {
+    consider(obstacles[i]);
+  }
+
+  if (!blocking) {
+    return { x: dirX, z: dirZ, avoiding: false };
+  }
+
+  // Choose tangent side away from obstacle center; use deterministic preferredSide when dead-center head-on
+  const side = Math.abs(blockingLateral) > 0.22 ? (blockingLateral > 0 ? -1 : 1) : preferredSide;
+  const obs = blocking as ObstacleCircle;
+  const outX = banditPos.x - obs.x;
+  const outZ = banditPos.z - obs.z;
+  const outLen = Math.hypot(outX, outZ) || 1;
+  const radX = outX / outLen;
+  const radZ = outZ / outLen;
+
+  // Tangent perpendicular to the radial outward normal, oriented toward the chosen escape side
+  // Right-hand tangent around obstacle: (-radZ, radX) vs (radZ, -radX)
+  const tangAX = -radZ;
+  const tangAZ = radX;
+  const perpX = -dirZ * side;
+  const perpZ = dirX * side;
+  const alignA = tangAX * perpX + tangAZ * perpZ;
+  const tangX = alignA >= 0 ? tangAX : -tangAX;
+  const tangZ = alignA >= 0 ? tangAZ : -tangAZ;
+
+  const urgency = Math.max(0, Math.min(1, 1 - blockingDist / Math.max(0.5, lookAhead)));
+  const radialPush = outLen < blockingSafeR ? 0.35 : 0;
+  const blendX = dirX * (1 - urgency * 0.85) + tangX * (0.65 + urgency * 1.15) + radX * radialPush;
+  const blendZ = dirZ * (1 - urgency * 0.85) + tangZ * (0.65 + urgency * 1.15) + radZ * radialPush;
+  const bLen = Math.hypot(blendX, blendZ) || 1;
+
+  return { x: blendX / bLen, z: blendZ / bLen, avoiding: true };
 }
 
 /**

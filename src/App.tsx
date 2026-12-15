@@ -107,11 +107,20 @@ export default function App() {
     if (import.meta.env.DEV) {
       (window as unknown as { __qqEngine?: QQWorldEngine }).__qqEngine = engine;
       const perfZone = params.get('perf') === '1' ? params.get('zone') : null;
-      if (autostart && (perfZone === 'frostglen' || perfZone === 'sunspire')) {
+      if (
+        autostart &&
+        (perfZone === 'frostglen' ||
+          perfZone === 'sunspire' ||
+          perfZone === 'waterfall' ||
+          perfZone === 'cavern' ||
+          perfZone === 'bat' ||
+          perfZone === 'gecko' ||
+          perfZone === 'pangolin')
+      ) {
         engine.teleportForPerfInspect(perfZone);
       }
     }
-    setAllQQs(engine.getWorldLayout().qqs);
+    setAllQQs(engine.getAllQQs());
 
     const onKeySatchel = (e: KeyboardEvent) => {
       if (document.body.dataset.state !== 'playing') return;
@@ -157,7 +166,7 @@ export default function App() {
     setCoopModalOpen(false);
     const ok = engineRef.current?.resumeSavedRun();
     if (ok && engineRef.current) {
-      setAllQQs(engineRef.current.getWorldLayout().qqs);
+      setAllQQs(engineRef.current.getAllQQs());
       setTrophyAlmanac(engineRef.current.getTrophyAlmanac());
     }
     setSavedRun(loadSavedRunSummary());
@@ -185,7 +194,7 @@ export default function App() {
     setCoopModalOpen(false);
     engineRef.current?.playSeedFromHistory(seed, true);
     if (engineRef.current) {
-      setAllQQs(engineRef.current.getWorldLayout().qqs);
+      setAllQQs(engineRef.current.getAllQQs());
       setTrophyAlmanac(engineRef.current.getTrophyAlmanac());
     }
     setSavedRun(loadSavedRunSummary());
@@ -227,7 +236,7 @@ export default function App() {
     const nextSeed = generateReadableSeed();
     engineRef.current?.regenerateSeed(nextSeed, autoEnter);
     if (engineRef.current) {
-      setAllQQs(engineRef.current.getWorldLayout().qqs);
+      setAllQQs(engineRef.current.getAllQQs());
     }
     setSatchelOpen(false);
   };

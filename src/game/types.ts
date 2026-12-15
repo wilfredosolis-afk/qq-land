@@ -24,7 +24,10 @@ export type QQArchetype =
   | 'qq_octopus'
   | 'qq_koala'
   | 'qq_polar_bear'
-  | 'qq_snake';
+  | 'qq_snake'
+  | 'qq_crystal_bat'
+  | 'qq_glow_gecko'
+  | 'qq_amethyst_pangolin';
 
 export type DivineFinish = 'gold' | 'silver' | 'bronze' | 'fire' | 'rainbow';
 
@@ -86,7 +89,8 @@ export type ZoneId =
   | 'sunken_ruins'
   | 'crystal_creek'
   | 'frostglen_hollow'
-  | 'sunspire_dunes';
+  | 'sunspire_dunes'
+  | 'prism_grotto';
 
 export type PropKind =
   | 'hollow_log'
@@ -157,6 +161,7 @@ export interface QQCreature {
   isShy: boolean;
   spawnIndex: number;
   isWildSpawn?: boolean;
+  isCavernSecret?: boolean;
 }
 
 export interface ProximitySignal {
@@ -192,6 +197,7 @@ export interface WorldLayout {
   seed: string;
   seedNumber: number;
   qqs: QQCreature[];
+  cavernQQs: QQCreature[];
   hazards: HazardDef[];
   waystones: WaystoneDef[];
   resources: ResourceNodeDef[];
@@ -252,7 +258,9 @@ export interface ActivePrompt {
     | 'oasis_bazaar'
     | 'sunfire_date'
     | 'frostberry'
-    | 'deliver_polar_scoop';
+    | 'deliver_polar_scoop'
+    | 'waterfall_portal'
+    | 'cavern_exit_portal';
   rarity?: Rarity;
   hint?: string;
 }
@@ -335,7 +343,9 @@ export interface MinimapBlip {
     | 'frostglen_kiosk'
     | 'oasis_bazaar'
     | 'sunfire_date'
-    | 'frostberry';
+    | 'frostberry'
+    | 'waterfall_portal'
+    | 'cavern_exit_portal';
   rarity?: Rarity;
   completed?: boolean;
   colorHex?: string;
@@ -416,6 +426,10 @@ export interface HudSnapshot {
   divineForagers: DivineForagerStatus[];
   revealedIds: string[];
   totalQQs: number;
+  inCavern: boolean;
+  cavernVisited: boolean;
+  secretFoundCount: number;
+  secretTotalCount: number;
   equippedSlots: [string | null, string | null, string | null];
   slotCooldowns: [number, number, number];
   slotDurations: [number, number, number];
@@ -531,4 +545,5 @@ export const ZONE_LABELS: Record<ZoneId, string> = {
   crystal_creek: 'Crystal Creek & Moonlit Shrine',
   frostglen_hollow: 'Frostglen Snowfields',
   sunspire_dunes: 'Sunspire Dunes & Oasis',
+  prism_grotto: 'Prism Grotto (Secret Cavern)',
 };

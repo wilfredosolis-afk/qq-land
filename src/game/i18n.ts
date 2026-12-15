@@ -85,6 +85,9 @@ const SPECIES_LABELS: Record<Language, Record<QQArchetype, string>> = {
     qq_koala: 'Koala',
     qq_polar_bear: 'Polar Bear',
     qq_snake: 'Snake',
+    qq_crystal_bat: 'Crystal Bat',
+    qq_glow_gecko: 'Glow Gecko',
+    qq_amethyst_pangolin: 'Amethyst Pangolin',
   },
   es: {
     fox_sprig: 'Zorro',
@@ -104,6 +107,9 @@ const SPECIES_LABELS: Record<Language, Record<QQArchetype, string>> = {
     qq_koala: 'Koala',
     qq_polar_bear: 'Oso Polar',
     qq_snake: 'Serpiente',
+    qq_crystal_bat: 'Murciélago Cristal',
+    qq_glow_gecko: 'Geco Luminoso',
+    qq_amethyst_pangolin: 'Pangolín Amatista',
   },
   de: {
     fox_sprig: 'Fuchs',
@@ -123,6 +129,9 @@ const SPECIES_LABELS: Record<Language, Record<QQArchetype, string>> = {
     qq_koala: 'Koala',
     qq_polar_bear: 'Eisbär',
     qq_snake: 'Schlange',
+    qq_crystal_bat: 'Kristall-Fledermaus',
+    qq_glow_gecko: 'Leucht-Gecko',
+    qq_amethyst_pangolin: 'Amethyst-Schuppentier',
   },
 };
 
@@ -134,6 +143,7 @@ const ZONE_FULL_LABELS: Record<Language, Record<ZoneId, string>> = {
     crystal_creek: 'Crystal Creek & Moonlit Shrine',
     frostglen_hollow: 'Frostglen Snowfields',
     sunspire_dunes: 'Sunspire Dunes & Oasis',
+    prism_grotto: 'Prism Grotto (Secret Cavern)',
   },
   es: {
     sanctuary_meadow: 'Pradera del Santuario',
@@ -142,6 +152,7 @@ const ZONE_FULL_LABELS: Record<Language, Record<ZoneId, string>> = {
     crystal_creek: 'Arroyo Cristal y Santuario Lunar',
     frostglen_hollow: 'Campos Nevados de Frostglen',
     sunspire_dunes: 'Dunas Solares y Oasis',
+    prism_grotto: 'Gruta Prisma (Cueva Secreta)',
   },
   de: {
     sanctuary_meadow: 'Sonnige Lagerwiese',
@@ -150,6 +161,7 @@ const ZONE_FULL_LABELS: Record<Language, Record<ZoneId, string>> = {
     crystal_creek: 'Kristallbach & Mondschrein',
     frostglen_hollow: 'Frostglen-Schneefelder',
     sunspire_dunes: 'Sonnenspitzen-Dünen & Oase',
+    prism_grotto: 'Prismagrotte (Geheimhöhle)',
   },
 };
 
@@ -161,6 +173,7 @@ const ZONE_SHORT_LABELS: Record<Language, Record<ZoneId, string>> = {
     crystal_creek: 'Crystal Creek',
     frostglen_hollow: 'Frostglen Snow',
     sunspire_dunes: 'Sunspire Dunes',
+    prism_grotto: 'Prism Grotto',
   },
   es: {
     sanctuary_meadow: 'Campamento',
@@ -169,6 +182,7 @@ const ZONE_SHORT_LABELS: Record<Language, Record<ZoneId, string>> = {
     crystal_creek: 'Arroyo Cristal',
     frostglen_hollow: 'Nieve Frostglen',
     sunspire_dunes: 'Dunas Solares',
+    prism_grotto: 'Gruta Prisma',
   },
   de: {
     sanctuary_meadow: 'Lagerplatz',
@@ -177,6 +191,7 @@ const ZONE_SHORT_LABELS: Record<Language, Record<ZoneId, string>> = {
     crystal_creek: 'Kristallbach',
     frostglen_hollow: 'Frostglen-Schnee',
     sunspire_dunes: 'Sonnendünen',
+    prism_grotto: 'Prismagrotte',
   },
 };
 
@@ -610,7 +625,20 @@ const DIVINE_PASSIVE_LABELS: Record<
   },
 };
 
-const DANCE_LABELS: Record<Language, Record<PartyDanceStyle | 'octopus' | 'koala' | 'polar_bear' | 'snake', string>> = {
+const DANCE_LABELS: Record<
+  Language,
+  Record<
+    | PartyDanceStyle
+    | 'octopus'
+    | 'koala'
+    | 'polar_bear'
+    | 'snake'
+    | 'crystal_bat'
+    | 'glow_gecko'
+    | 'amethyst_pangolin',
+    string
+  >
+> = {
   en: {
     backflip_spin: 'Backflip Spin',
     puff_bounce: 'Disco Puff-Pop',
@@ -623,6 +651,9 @@ const DANCE_LABELS: Record<Language, Record<PartyDanceStyle | 'octopus' | 'koala
     koala: 'Eucalyptus Tumble Groove',
     polar_bear: 'Arctic Paw Slide',
     snake: 'Desert Coil Charm',
+    crystal_bat: 'Echo Wing Waltz',
+    glow_gecko: 'Neon Gecko Shimmy',
+    amethyst_pangolin: 'Amethyst Roll Spin',
   },
   es: {
     backflip_spin: 'Giro Mortal',
@@ -636,6 +667,9 @@ const DANCE_LABELS: Record<Language, Record<PartyDanceStyle | 'octopus' | 'koala
     koala: 'Giro de Eucalipto',
     polar_bear: 'Desliz Polar',
     snake: 'Baile de la Cobra',
+    crystal_bat: 'Vals de Alas de Cristal',
+    glow_gecko: 'Baile Neón del Geco',
+    amethyst_pangolin: 'Giro Bola Amatista',
   },
   de: {
     backflip_spin: 'Rückwärts-Salto',
@@ -649,6 +683,9 @@ const DANCE_LABELS: Record<Language, Record<PartyDanceStyle | 'octopus' | 'koala
     koala: 'Eukalyptus-Rolle',
     polar_bear: 'Eisbären-Rutscher',
     snake: 'Wüstenschlangen-Tanz',
+    crystal_bat: 'Echoflügel-Walzer',
+    glow_gecko: 'Neon-Gecko-Wackler',
+    amethyst_pangolin: 'Amethyst-Kugelwirbel',
   },
 };
 
@@ -933,6 +970,10 @@ export interface UiStrings {
   winterWindCreditLabel: string;
   banditMusicCreditLabel: string;
   waterSplashCreditLabel: string;
+  creditsButton: string;
+  creditsTitle: string;
+  creditsSubtitle: string;
+  creditsBack: string;
   resumeExploration: string;
   generateNewSeed: string;
   returnToTitle: string;
@@ -1331,6 +1372,20 @@ export interface UiStrings {
   trophyStarSeedLabel: string;
   trophyUnstarSeedLabel: string;
   trophySeedBestMeta: (collected: number, total: number, score: number) => string;
+  // Prism Grotto Secret Waterfall Cavern
+  promptEnterCavern: string;
+  promptWaterfallPortalSubject: string;
+  promptWaterfallPortalHint: string;
+  promptExitCavern: string;
+  promptReturnPortalSubject: string;
+  promptReturnPortalHint: string;
+  bannerEnteredCavern: string;
+  bannerExitedCavern: string;
+  bannerCavernSecretFound: (name: string, pearls: number) => string;
+  secretGrottoBadge: string;
+  cavernCrystalBatSummit: string;
+  cavernCrystalBatHint: string;
+  cavernSafeZoneTag: string;
 }
 
 const UI_STRINGS: Record<Language, UiStrings> = {
@@ -1382,6 +1437,10 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     winterWindCreditLabel: 'Winter Winds',
     banditMusicCreditLabel: 'Bandit Chase Music',
     waterSplashCreditLabel: 'Water Splash',
+    creditsButton: 'Credits',
+    creditsTitle: 'Music & Audio Credits',
+    creditsSubtitle: 'Music and sound effects used in QQ Land',
+    creditsBack: 'Back',
     resumeExploration: 'Keep Playing',
     generateNewSeed: 'Start a New World',
     returnToTitle: 'Back to Title',
@@ -1817,6 +1876,20 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     trophyUnstarSeedLabel: 'Remove favorite star',
     trophySeedBestMeta: (collected, total, score) =>
       `Best ${collected}/${total} QQs · ${score.toLocaleString()} pts`,
+    promptEnterCavern: 'Enter',
+    promptWaterfallPortalSubject: 'Hidden Waterfall Portal',
+    promptWaterfallPortalHint: 'Step through to explore the secret Prism Grotto underground!',
+    promptExitCavern: 'Return to',
+    promptReturnPortalSubject: 'Rainbow Waterfall Cove',
+    promptReturnPortalHint: 'Step through the crystal arch to surface back at the waterfall!',
+    bannerEnteredCavern: 'You discovered Prism Grotto! 3 secret Rare & Legendary QQs hide in these crystal depths!',
+    bannerExitedCavern: 'Returned through the Rainbow Waterfall to the sunlit valley!',
+    bannerCavernSecretFound: (name, pearls) =>
+      `Secret Cavern QQ! ${name} joined as a VIP bonus friend (+${pearls} Star Pearls)!`,
+    secretGrottoBadge: 'Secret Grotto',
+    cavernCrystalBatSummit: 'Crystal Bat Summit',
+    cavernCrystalBatHint: 'Bounce up the 3 glowing cave-shrooms to reach the summit!',
+    cavernSafeZoneTag: 'Secret Underground · Bandit-Free',
   },
 
   es: {
@@ -1867,6 +1940,10 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     winterWindCreditLabel: 'Viento Invernal',
     banditMusicCreditLabel: 'Música del Bandido',
     waterSplashCreditLabel: 'Chapoteo en Agua',
+    creditsButton: 'Créditos',
+    creditsTitle: 'Créditos de Música y Audio',
+    creditsSubtitle: 'Música y efectos de sonido usados en QQ Land',
+    creditsBack: 'Volver',
     resumeExploration: 'Seguir Jugando',
     generateNewSeed: 'Crear Nuevo Mundo',
     returnToTitle: 'Volver al Inicio',
@@ -2302,6 +2379,20 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     trophyUnstarSeedLabel: 'Quitar de favoritos',
     trophySeedBestMeta: (collected, total, score) =>
       `Mejor ${collected}/${total} QQs · ${score.toLocaleString()} pts`,
+    promptEnterCavern: 'Entrar a',
+    promptWaterfallPortalSubject: 'Portal Secreto de la Cascada',
+    promptWaterfallPortalHint: '¡Cruza para descubrir la Gruta Prisma subterránea!',
+    promptExitCavern: 'Volver a',
+    promptReturnPortalSubject: 'Cascada del Arcoíris',
+    promptReturnPortalHint: '¡Cruza el arco de cristal para regresar a la cascada!',
+    bannerEnteredCavern: '¡Descubriste la Gruta Prisma! ¡3 QQs secretos Raros y Legendarios se esconden aquí abajo!',
+    bannerExitedCavern: '¡Regresaste por la Cascada del Arcoíris al valle soleado!',
+    bannerCavernSecretFound: (name, pearls) =>
+      `¡QQ Secreto de la Cueva! ¡${name} se unió como amigo VIP (+${pearls} Perlas Estelares)!`,
+    secretGrottoBadge: 'Gruta Secreta',
+    cavernCrystalBatSummit: 'Cima del Murciélago Cristal',
+    cavernCrystalBatHint: '¡Salta por los 3 hongos brillantes de la cueva hasta la cima!',
+    cavernSafeZoneTag: 'Cueva Secreta · Sin Bandido',
   },
 
   de: {
@@ -2352,6 +2443,10 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     winterWindCreditLabel: 'Winterwind',
     banditMusicCreditLabel: 'Banditen-Musik',
     waterSplashCreditLabel: 'Wasserplatscher',
+    creditsButton: 'Credits',
+    creditsTitle: 'Musik- & Audio-Credits',
+    creditsSubtitle: 'Musik und Soundeffekte in QQ Land',
+    creditsBack: 'Zurück',
     resumeExploration: 'Weiterspielen',
     generateNewSeed: 'Neue Welt starten',
     returnToTitle: 'Zum Hauptmenü',
@@ -2787,6 +2882,20 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     trophyUnstarSeedLabel: 'Aus Favoriten entfernen',
     trophySeedBestMeta: (collected, total, score) =>
       `Bestwert ${collected}/${total} QQs · ${score.toLocaleString()} Pkt.`,
+    promptEnterCavern: 'Betreten',
+    promptWaterfallPortalSubject: 'Geheimes Wasserfall-Portal',
+    promptWaterfallPortalHint: 'Tritt hindurch und entdecke die geheime Prismagrotte unter der Erde!',
+    promptExitCavern: 'Zurück zur',
+    promptReturnPortalSubject: 'Regenbogen-Wasserfallbucht',
+    promptReturnPortalHint: 'Tritt durch den Kristallbogen zurück ans Tageslicht!',
+    bannerEnteredCavern: 'Du hast die Prismagrotte entdeckt! 3 geheime Seltene & Legendäre QQs verstecken sich hier!',
+    bannerExitedCavern: 'Durch den Regenbogen-Wasserfall zurück ins sonnige Tal gekehrt!',
+    bannerCavernSecretFound: (name, pearls) =>
+      `Geheimes Höhlen-QQ! ${name} schließt sich als VIP-Bonusfreund an (+${pearls} Sternperlen)!`,
+    secretGrottoBadge: 'Geheimgrotte',
+    cavernCrystalBatSummit: 'Kristall-Fledermaus-Gipfel',
+    cavernCrystalBatHint: 'Hüpfe über die 3 leuchtenden Höhlenpilze bis ganz nach oben!',
+    cavernSafeZoneTag: 'Geheimhöhle · Banditenfrei',
   },
 };
 
@@ -3146,6 +3255,9 @@ export function getLocalizedDanceLabel(
   if (archetype === 'qq_koala') return DANCE_LABELS[lang].koala;
   if (archetype === 'qq_polar_bear') return DANCE_LABELS[lang].polar_bear;
   if (archetype === 'qq_snake') return DANCE_LABELS[lang].snake;
+  if (archetype === 'qq_crystal_bat') return DANCE_LABELS[lang].crystal_bat;
+  if (archetype === 'qq_glow_gecko') return DANCE_LABELS[lang].glow_gecko;
+  if (archetype === 'qq_amethyst_pangolin') return DANCE_LABELS[lang].amethyst_pangolin;
   return DANCE_LABELS[lang][style];
 }
 
@@ -3569,7 +3681,11 @@ export function getLocalizedTrophyBadge(
       },
       species_master: {
         name: 'Species Master',
-        description: 'Discover all 17 unique QQ species across QQ Land.',
+        description: 'Discover all 20 unique QQ species across QQ Land & Prism Grotto.',
+      },
+      grotto_explorer: {
+        name: 'Prism Grotto Explorer',
+        description: 'Find all 3 secret Rare & Legendary QQs behind the Rainbow Waterfall.',
       },
       valley_champion: {
         name: 'Valley Champion',
@@ -3595,7 +3711,11 @@ export function getLocalizedTrophyBadge(
       },
       species_master: {
         name: 'Maestro de Especies',
-        description: 'Descubre las 17 especies únicas de QQ en QQ Land.',
+        description: 'Descubre las 20 especies únicas de QQ en QQ Land y la Gruta Prisma.',
+      },
+      grotto_explorer: {
+        name: 'Explorador de la Gruta',
+        description: 'Encuentra los 3 QQs secretos detrás de la Cascada del Arcoíris.',
       },
       valley_champion: {
         name: 'Campeón del Valle',
@@ -3621,7 +3741,11 @@ export function getLocalizedTrophyBadge(
       },
       species_master: {
         name: 'Arten-Meister',
-        description: 'Entdecke alle 17 einzigartigen QQ-Arten in QQ Land.',
+        description: 'Entdecke alle 20 einzigartigen QQ-Arten in QQ Land & der Prismagrotte.',
+      },
+      grotto_explorer: {
+        name: 'Grotten-Entdecker',
+        description: 'Finde alle 3 geheimen QQs hinter dem Regenbogen-Wasserfall.',
       },
       valley_champion: {
         name: 'Tal-Champion',

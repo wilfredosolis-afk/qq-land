@@ -640,6 +640,113 @@ export const QQPortraitSVG = memo(
           <path d="M 28.5 29.2 Q 32 31.2 35.5 29.2" fill="none" stroke="#0d3b32" strokeWidth="1.2" strokeLinecap="round" />
           <path d="M 32 30.2 L 32 34.2 M 32 34.2 L 30.2 36.2 M 32 34.2 L 33.8 36.2" fill="none" stroke="#fb7185" strokeWidth="1.3" strokeLinecap="round" />
         </g>
+      ) : archetype === 'qq_crystal_bat' ? (
+        <g>
+          {/* Scalloped 2-joint iridescent crystal bat wings with glowing cyan venation */}
+          <path
+            d="M 23 34 C 16 25, 9 22, 5 24 C 7 31, 9 36, 9 40 C 12 37, 15 37, 17 42 C 19 39, 21 39, 23 41 Z"
+            fill="#8b5cf6"
+            fillOpacity="0.9"
+            stroke="#67e8f9"
+            strokeWidth="1.2"
+          />
+          <path d="M 18 32 L 10 34 M 18 32 L 14 39" stroke="#a5f3fc" strokeWidth="0.8" opacity="0.85" />
+          <path
+            d="M 41 34 C 48 25, 55 22, 59 24 C 57 31, 55 36, 55 40 C 52 37, 49 37, 47 42 C 45 39, 43 39, 41 41 Z"
+            fill="#8b5cf6"
+            fillOpacity="0.9"
+            stroke="#67e8f9"
+            strokeWidth="1.2"
+          />
+          <path d="M 46 32 L 54 34 M 46 32 L 50 39" stroke="#a5f3fc" strokeWidth="0.8" opacity="0.85" />
+          {/* Oversized concave cupped echo-ears with acoustic pleat lines */}
+          <path d="M 19 25 C 12 19, 12 9, 17 8 C 22 9, 26 15, 27 20 Z" fill={primaryColor} stroke="#c084fc" strokeWidth="1.0" />
+          <path d="M 20 22 C 16 18, 16 12, 18 11 C 21 12, 24 16, 24 20 Z" fill="#f5d0fe" />
+          <path d="M 17 15 Q 20 14 22 16 M 18 18 Q 21 17 23 19" fill="none" stroke="#c084fc" strokeWidth="0.7" />
+          <path d="M 45 25 C 52 19, 52 9, 47 8 C 42 9, 38 15, 37 20 Z" fill={primaryColor} stroke="#c084fc" strokeWidth="1.0" />
+          <path d="M 44 22 C 48 18, 48 12, 46 11 C 43 12, 40 16, 40 20 Z" fill="#f5d0fe" />
+          <path d="M 47 15 Q 44 14 42 16 M 46 18 Q 43 17 41 19" fill="none" stroke="#c084fc" strokeWidth="0.7" />
+          {/* Plush twilight bat body & snowy-lavender Honduran-bat neck ruff */}
+          <ellipse cx="32" cy="45" rx="9.8" ry="8.4" fill={primaryColor} />
+          <ellipse cx="32" cy="46" rx="5.8" ry="5.5" fill={secondaryColor} />
+          <path
+            d="M 21 37 Q 24 42 28 39 Q 32 43 36 39 Q 40 42 43 37 Q 38 34 32 34 Q 26 34 21 37 Z"
+            fill="#f5ecff"
+          />
+          <ellipse cx="32" cy="28.8" rx="11.6" ry="10.4" fill={primaryColor} />
+          <polygon points="32,17.8 34.6,22.2 32,24.8 29.4,22.2" fill="#67e8f9" />
+          {renderSoulfulEyes(26.8, 37.2, 29.2, 2.9)}
+          {/* Heart-shaped leaf-nose & tiny ivory fangs */}
+          <path d="M 32 30.8 C 30.2 30.8, 29.6 32.8, 32 34.4 C 34.4 32.8, 33.8 30.8, 32 30.8 Z" fill="#f5d0fe" />
+          <path d="M 28.4 35.6 Q 32 37.8 35.6 35.6" fill="none" stroke="#1e1030" strokeWidth="1.1" strokeLinecap="round" />
+          <polygon points="29.4,35.8 30.2,38.3 31.0,35.8" fill="#ffffff" />
+          <polygon points="34.6,35.8 33.8,38.3 33.0,35.8" fill="#ffffff" />
+        </g>
+      ) : archetype === 'qq_glow_gecko' ? (
+        <g>
+          {/* Plump articulated leopard-gecko fat tail with glowing bioluminescent rings */}
+          <path
+            d="M 40 44 C 51 44, 55 34, 49 26 C 46 23, 43 26, 45 30"
+            fill="none"
+            stroke="#10b981"
+            strokeWidth="6.0"
+            strokeLinecap="round"
+          />
+          <circle cx="48.5" cy="27.5" r="4.4" fill="#6ee7b7" stroke="#67e8f9" strokeWidth="1.0" />
+          <circle cx="48.5" cy="27.5" r="2.0" fill="#ecfdf5" />
+          {/* Supple cave gecko body with glowing neon-mint & aqua ocelli rosettes + fanned toe pads */}
+          <ellipse cx="29.5" cy="43.5" rx="11.8" ry="8.0" fill={primaryColor} />
+          <circle cx="23.8" cy="42.8" r="2.1" fill="none" stroke="#6ee7b7" strokeWidth="1.1" />
+          <circle cx="23.8" cy="42.8" r="0.9" fill="#a7f3d0" />
+          <circle cx="30.5" cy="41.2" r="2.3" fill="none" stroke="#67e8f9" strokeWidth="1.1" />
+          <circle cx="30.5" cy="41.2" r="1.0" fill="#ecfeff" />
+          <circle cx="36.2" cy="43.8" r="1.8" fill="none" stroke="#6ee7b7" strokeWidth="1.0" />
+          {/* Fanned 5-toe climbing pads */}
+          <g fill="#6ee7b7">
+            <circle cx="16.5" cy="48.5" r="1.3" />
+            <circle cx="19.0" cy="50.0" r="1.4" />
+            <circle cx="21.5" cy="49.2" r="1.3" />
+            <circle cx="38.5" cy="49.2" r="1.3" />
+            <circle cx="41.0" cy="50.0" r="1.4" />
+            <circle cx="43.5" cy="48.5" r="1.3" />
+          </g>
+          {/* Sculpted crested-gecko head, eyelash brow fringes & big golden nocturnal eyes */}
+          <path
+            d="M 16.5 27.5 C 16.5 20, 22.5 17, 30 17 C 37.5 17, 43.5 20, 43.5 27.5 C 43.5 33.5, 37.5 37.2, 30 37.2 C 22.5 37.2, 16.5 33.5, 16.5 27.5 Z"
+            fill={primaryColor}
+            stroke="#67e8f9"
+            strokeWidth="1.0"
+          />
+          <path d="M 20 21.5 L 18 19 M 23 20.2 L 22 17.6 M 40 21.5 L 42 19 M 37 20.2 L 38 17.6" stroke="#a7f3d0" strokeWidth="1.2" strokeLinecap="round" />
+          <polygon points="30,14.5 32.6,18.8 30,20.8 27.4,18.8" fill="#67e8f9" />
+          {renderSoulfulEyes(24.0, 36.0, 26.8, 3.4)}
+          <path d="M 24.0 32.4 Q 30 36.0 36.0 32.4" fill="none" stroke="#062c28" strokeWidth="1.35" strokeLinecap="round" />
+        </g>
+      ) : archetype === 'qq_amethyst_pangolin' ? (
+        <g>
+          {/* Sovereign Legendary golden halo crown with floating crystal drops */}
+          <ellipse cx="32" cy="11.5" rx="10.5" ry="2.8" fill="none" stroke="#fde047" strokeWidth="1.5" />
+          <circle cx="20.5" cy="11.5" r="1.3" fill="#f0abfc" />
+          <circle cx="43.5" cy="11.5" r="1.3" fill="#67e8f9" />
+          {/* Overlapping curved artichoke-petal amethyst & rose-quartz armor scales */}
+          <ellipse cx="32" cy="41" rx="17.2" ry="13.2" fill={primaryColor} stroke="#f0abfc" strokeWidth="1.1" />
+          <path d="M 20 34 Q 25 26 30 34 Z" fill="#c084fc" stroke="#f5d0fe" strokeWidth="0.75" />
+          <path d="M 27 33 Q 32 24.5 37 33 Z" fill="#f0abfc" stroke="#ffffff" strokeWidth="0.8" />
+          <path d="M 34 34 Q 39 26 44 34 Z" fill="#c084fc" stroke="#f5d0fe" strokeWidth="0.75" />
+          <path d="M 16 42 Q 22 33.5 28 42 Z" fill="#9333ea" stroke="#f5d0fe" strokeWidth="0.75" />
+          <path d="M 26 42 Q 32 33 38 42 Z" fill="#e879f9" stroke="#ffffff" strokeWidth="0.8" />
+          <path d="M 36 42 Q 42 33.5 48 42 Z" fill="#9333ea" stroke="#f5d0fe" strokeWidth="0.75" />
+          {/* Velvety lavender belly & curved ivory fossorial digging claws */}
+          <ellipse cx="32" cy="49" rx="10.5" ry="5.2" fill={secondaryColor} />
+          <path d="M 20.5 50.5 Q 18.5 53 18.5 55 M 23.2 51 Q 21.8 53.8 21.8 55.5 M 43.5 50.5 Q 45.5 53 45.5 55 M 40.8 51 Q 42.2 53.8 42.2 55.5" fill="none" stroke="#fef3c7" strokeWidth="1.6" strokeLinecap="round" />
+          {/* Smooth curved pangolin head, rose-quartz tiara scale & tapered snout */}
+          <ellipse cx="32" cy="26.8" rx="9.8" ry="8.2" fill={secondaryColor} stroke="#c084fc" strokeWidth="1.0" />
+          <path d="M 28.4 20.8 Q 32 14.5 35.6 20.8 Z" fill="#f0abfc" stroke="#fde047" strokeWidth="0.8" />
+          {renderSoulfulEyes(27.0, 37.0, 25.8, 2.55)}
+          <path d="M 27.6 29.5 Q 32 27.8 36.4 29.5 Q 35.2 34.4 32 34.8 Q 28.8 34.4 27.6 29.5 Z" fill={secondaryColor} />
+          <ellipse cx="32" cy="33.0" rx="2.1" ry="1.6" fill="#2e1836" />
+          <circle cx="32.6" cy="32.5" r="0.55" fill="#ffffff" opacity="0.75" />
+        </g>
       ) : (
         <g>
           {/* Fox Sprig: bushy curled tail, plush ruff, tall cupped fox ears, slender snout */}

@@ -111,14 +111,19 @@ export const GameHud = memo(function GameHud({
     }
     return map;
   }, [allQQs]);
-  const totalQQs = hud.totalQQs || allQQs.length;
-  const foundCount = hud.collectedIds.length;
+  const totalQQs = hud.totalQQs || allQQs.filter((q) => !q.isCavernSecret).length;
+  const surfaceFoundCount = hud.collectedIds.length - (hud.secretFoundCount ?? 0);
   const carryingCount = hud.carryingIds.length;
-  const securedCount = hud.securedIds.length;
+  const securedSurfaceCount = hud.securedIds.filter(
+    (id) => !qqById.get(id)?.isCavernSecret,
+  ).length;
+  const securedSecretCount = hud.securedIds.length - securedSurfaceCount;
+  const securedCount = securedSurfaceCount;
   const jailedCount = hud.jailedIds.length;
   const droppedCount = hud.droppedQQs.length;
   const fuelPct = Math.max(0, Math.min(100, Math.round((hud.fireFuel / (hud.maxFireFuel || 100)) * 100)));
   const minimapRadiusPx = 44;
+  const minimapWorldRadius = hud.inCavern ? 34 : PLAYABLE_RADIUS;
   const safeHavenMinimapR = Math.max(4.5, (SAFE_HAVEN_RADIUS / PLAYABLE_RADIUS) * minimapRadiusPx);
 
   const canStoke = hud.woodCount > 0 && hud.fireFuel < hud.maxFireFuel - 0.5;
@@ -640,8 +645,16 @@ export const GameHud = memo(function GameHud({
                   className="flex items-baseline gap-1 font-display text-xl sm:text-2xl font-bold text-[#fbf4e1] hud-num-stroke leading-none mt-1"
                   data-testid="hud-found-count"
                 >
-                  <span>{foundCount}</span>
+                  <span>{surfaceFoundCount}</span>
                   <span className="text-xs sm:text-sm font-normal text-[#c2b89e]">/ {totalQQs}</span>
+                  {hud.secretFoundCount > 0 && (
+                    <span
+                      className="ml-1 px-1.5 py-0.5 rounded-full bg-[#7c3aed]/35 border border-[#c084fc]/60 text-[10px] sm:text-[11px] font-mono-num font-bold text-[#e9d5ff]"
+                      data-testid="hud-secret-count"
+                    >
+                      +{hud.secretFoundCount}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -683,6 +696,9 @@ export const GameHud = memo(function GameHud({
                   >
                     {ui.safeShort(securedCount, hud.sanctuaryCapacity)}
                   </span>
+                  {securedSecretCount > 0 && (
+                    <span className="text-[#d8b4fe] font-semibold">+{securedSecretCount}</span>
+                  )}
                   {carryingCount > 0 && (
                     <span className="text-[#fbbf24] font-semibold">{ui.heldShort(carryingCount)}</span>
                   )}
@@ -749,6 +765,7 @@ export const GameHud = memo(function GameHud({
                 }`}
               >
                 {ui.safeShort(securedCount, hud.sanctuaryCapacity)}
+                {securedSecretCount > 0 ? ` +${securedSecretCount}` : ''}
               </span>
               {carryingCount > 0 && (
                 <span className="sm:hidden text-[#fbbf24] font-semibold">{ui.heldShort(carryingCount)}</span>
@@ -787,9 +804,25 @@ export const GameHud = memo(function GameHud({
           </div>
 
           {/* Clean inline metadata: Current Zone, Safe Haven state & Alerts */}
-          <div className="px-2.5 sm:px-3 py-1 rounded-lg bg-[#111b1f]/86 border border-[#e3c37d]/22 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#f4edd9] w-fit max-w-[calc(100vw-110px)] sm:max-w-xl">
-            <span className="font-semibold">{getLocalizedZoneLabel(hud.zone, language)}</span>
-            {hud.inSafeHaven ? (
+          <div
+            className={`px-2.5 sm:px-3 py-1 rounded-lg flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#f4edd9] w-fit max-w-[calc(100vw-110px)] sm:max-w-xl ${
+              hud.inCavern
+                ? 'bg-[#1a1333]/92 border border-[#c084fc]/55'
+                : 'bg-[#111b1f]/86 border border-[#e3c37d]/22'
+            }`}
+            data-testid="hud-zone-badge"
+          >
+            <span className={`font-semibold ${hud.inCavern ? 'text-[#e9d5ff]' : ''}`}>
+              {getLocalizedZoneLabel(hud.zone, language)}
+            </span>
+            {hud.inCavern ? (
+              <>
+                <span aria-hidden="true" className="text-[#c084fc]/70">·</span>
+                <span className="font-semibold text-[#67e8f9]" data-testid="hud-cavern-status">
+                  {hud.secretFoundCount}/{hud.secretTotalCount} · {ui.cavernSafeZoneTag}
+                </span>
+              </>
+            ) : hud.inSafeHaven ? (
               <>
                 <span aria-hidden="true" className="text-[#e3c37d]/70">·</span>
                 <span
@@ -1235,32 +1268,74 @@ export const GameHud = memo(function GameHud({
             )}
           </div>
 
-          {/* Circular Real-Geometry Sanctuary Minimap (Always visible on Phones, Tablets & PCs!) */}
+          {/* Circular Real-Geometry Sanctuary / Prism Grotto Minimap (Always visible on Phones, Tablets & PCs!) */}
           <div
-            className="flex items-center justify-center w-[68px] h-[68px] sm:w-[86px] sm:h-[86px] lg:w-[104px] lg:h-[104px] rounded-full bg-[#131e22]/90 border-2 border-[#e3c37d]/50 shadow-[0_8px_22px_rgba(8,12,15,0.5)] relative p-1"
+            className={`flex items-center justify-center w-[68px] h-[68px] sm:w-[86px] sm:h-[86px] lg:w-[104px] lg:h-[104px] rounded-full shadow-[0_8px_22px_rgba(8,12,15,0.5)] relative p-1 ${
+              hud.inCavern
+                ? 'bg-[#171130]/94 border-2 border-[#c084fc]/65'
+                : 'bg-[#131e22]/90 border-2 border-[#e3c37d]/50'
+            }`}
             aria-label="QQ Land Minimap"
             data-testid="hud-minimap"
           >
             <svg className="w-full h-full" viewBox="-48 -48 96 96">
-              <circle cx="0" cy="0" r={minimapRadiusPx} fill="#18272b" />
-              <line x1="0" y1="0" x2="-28" y2="-32" stroke="#c2b48d" strokeWidth="1.6" strokeOpacity="0.45" />
-              <line x1="0" y1="0" x2="31" y2="-28" stroke="#c2b48d" strokeWidth="1.6" strokeOpacity="0.45" />
-              <line x1="0" y1="0" x2="0" y2="40" stroke="#c2b48d" strokeWidth="1.6" strokeOpacity="0.45" />
-              <path d="M -24 24 Q 0 32 24 24" fill="none" stroke="#5cc4dc" strokeWidth="3.5" strokeOpacity="0.55" />
-              <circle
-                cx="0"
-                cy="0"
-                r={safeHavenMinimapR}
-                fill={hud.fireLit ? '#4a3724' : '#3a1619'}
-                fillOpacity="0.48"
-                stroke={hud.fireLit ? '#f5b352' : '#ef4444'}
-                strokeWidth="1.15"
-                strokeDasharray="2.5 1.8"
-              />
+              {hud.inCavern ? (
+                <>
+                  <circle cx="0" cy="0" r={minimapRadiusPx} fill="#1f1740" />
+                  <circle
+                    cx="0"
+                    cy={(2.5 / minimapWorldRadius) * minimapRadiusPx}
+                    r={(8.4 / minimapWorldRadius) * minimapRadiusPx}
+                    fill="#38bdf8"
+                    fillOpacity="0.34"
+                    stroke="#67e8f9"
+                    strokeWidth="1"
+                  />
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r={minimapRadiusPx - 3}
+                    fill="none"
+                    stroke="#a855f7"
+                    strokeWidth="0.9"
+                    strokeOpacity="0.45"
+                    strokeDasharray="3 2.5"
+                  />
+                </>
+              ) : (
+                <>
+                  <circle cx="0" cy="0" r={minimapRadiusPx} fill="#18272b" />
+                  <line x1="0" y1="0" x2="-28" y2="-32" stroke="#c2b48d" strokeWidth="1.6" strokeOpacity="0.45" />
+                  <line x1="0" y1="0" x2="31" y2="-28" stroke="#c2b48d" strokeWidth="1.6" strokeOpacity="0.45" />
+                  <line x1="0" y1="0" x2="0" y2="40" stroke="#c2b48d" strokeWidth="1.6" strokeOpacity="0.45" />
+                  <path d="M -24 24 Q 0 32 24 24" fill="none" stroke="#5cc4dc" strokeWidth="3.5" strokeOpacity="0.55" />
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r={safeHavenMinimapR}
+                    fill={hud.fireLit ? '#4a3724' : '#3a1619'}
+                    fillOpacity="0.48"
+                    stroke={hud.fireLit ? '#f5b352' : '#ef4444'}
+                    strokeWidth="1.15"
+                    strokeDasharray="2.5 1.8"
+                  />
+                </>
+              )}
 
               {hud.minimapBlips.map((b, idx) => {
-                const bx = (b.x / PLAYABLE_RADIUS) * minimapRadiusPx;
-                const bz = (b.z / PLAYABLE_RADIUS) * minimapRadiusPx;
+                const bx = (b.x / minimapWorldRadius) * minimapRadiusPx;
+                const bz = (b.z / minimapWorldRadius) * minimapRadiusPx;
+                if (b.kind === 'waterfall_portal' || b.kind === 'cavern_exit_portal') {
+                  const outerCol = b.kind === 'cavern_exit_portal' ? '#38bdf8' : '#c084fc';
+                  const innerCol = b.kind === 'cavern_exit_portal' ? '#e0f2fe' : '#67e8f9';
+                  return (
+                    <g key={idx}>
+                      <circle cx={bx} cy={bz} r="5.2" fill={outerCol} fillOpacity="0.32" />
+                      <circle cx={bx} cy={bz} r="3.4" fill="none" stroke={outerCol} strokeWidth="1.25" />
+                      <circle cx={bx} cy={bz} r="1.6" fill={innerCol} />
+                    </g>
+                  );
+                }
                 if (b.kind === 'campfire') {
                   return (
                     <g key={idx}>
@@ -1546,8 +1621,8 @@ export const GameHud = memo(function GameHud({
               })}
 
               {(() => {
-                const px = (hud.playerX / PLAYABLE_RADIUS) * minimapRadiusPx;
-                const pz = (hud.playerZ / PLAYABLE_RADIUS) * minimapRadiusPx;
+                const px = (hud.playerX / minimapWorldRadius) * minimapRadiusPx;
+                const pz = (hud.playerZ / minimapWorldRadius) * minimapRadiusPx;
                 const deg = (-hud.playerYaw * 180) / Math.PI;
                 return (
                   <g transform={`translate(${px}, ${pz}) rotate(${deg})`}>

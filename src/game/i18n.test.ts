@@ -265,3 +265,16 @@ test('localizes all adaptive narrative events and reward banners while preservin
     }
   }
 });
+
+test('localizes Music & Audio Credits button, title, subtitle, and back label across EN/ES/DE', () => {
+  for (const lang of LANGUAGES) {
+    const ui = getUi(lang);
+    assert.ok(ui.creditsButton.trim().length > 0);
+    assert.ok(ui.creditsTitle.trim().length > 0);
+    assert.ok(ui.creditsSubtitle.trim().length > 0);
+    assert.ok(ui.creditsBack.trim().length > 0);
+  }
+  assert.notEqual(getUi('en').creditsTitle, getUi('es').creditsTitle);
+  assert.notEqual(getUi('en').creditsTitle, getUi('de').creditsTitle);
+  assert.notEqual(getUi('es').creditsTitle, getUi('de').creditsTitle);
+});

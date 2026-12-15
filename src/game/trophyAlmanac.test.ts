@@ -139,7 +139,7 @@ test('Favorite seeds stay pinned to top and are never evicted past MAX_SEED_HIST
   assert.equal(data.seedHistory[1].seed, 'SEED-10');
 });
 
-test('All 6 Collector Badges evaluate accurately as milestones unlock', () => {
+test('All 7 Collector Badges evaluate accurately as milestones unlock', () => {
   let data = createEmptyTrophyAlmanac();
   assert.deepEqual(evaluateEarnedBadges(data), []);
 
@@ -172,12 +172,13 @@ test('All 6 Collector Badges evaluate accurately as milestones unlock', () => {
   }
   assert.ok(evaluateEarnedBadges(data).includes('prism_master'));
 
-  // 4. species_master (all 17 species)
-  assert.equal(TOTAL_SPECIES_COUNT, 17);
+  // 4. species_master & grotto_explorer (all 20 unique species: 17 surface + 3 secret cavern!)
+  assert.equal(TOTAL_SPECIES_COUNT, 20);
   for (const species of ALL_SPECIES_ARCHETYPES) {
     data = recordQQDiscoveryInAlmanac(data, makeQQStub(species), 'AURORA-420', 17, 17, 6000);
   }
   assert.ok(evaluateEarnedBadges(data).includes('species_master'));
+  assert.ok(evaluateEarnedBadges(data).includes('grotto_explorer'));
 
   // 5. valley_champion (slow run does not earn speed_keeper yet)
   data = recordRunCompletionInAlmanac(data, {
@@ -190,7 +191,7 @@ test('All 6 Collector Badges evaluate accurately as milestones unlock', () => {
   assert.ok(evaluateEarnedBadges(data).includes('valley_champion'));
   assert.ok(!evaluateEarnedBadges(data).includes('speed_keeper'));
 
-  // 6. speed_keeper
+  // 6. speed_keeper (all 7 badges earned!)
   data = recordRunCompletionInAlmanac(data, {
     seed: 'SPEED-RUN',
     elapsedSec: SPEED_KEEPER_THRESHOLD_SEC - 30,
@@ -198,6 +199,7 @@ test('All 6 Collector Badges evaluate accurately as milestones unlock', () => {
     collectedCount: 17,
     totalQQs: 17,
   });
+  assert.equal(TROPHY_BADGE_DEFS.length, 7);
   assert.equal(evaluateEarnedBadges(data).length, TROPHY_BADGE_DEFS.length);
   assert.ok(evaluateEarnedBadges(data).includes('speed_keeper'));
 });

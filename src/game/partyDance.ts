@@ -82,20 +82,30 @@ export function getQQDanceMove(qq: Pick<QQCreature, 'rarity' | 'dna'>): QQDanceM
     case 'qq_red_panda':
     case 'qq_koala':
     case 'qq_polar_bear':
+    case 'qq_amethyst_pangolin':
       return {
         style: 'somersault_groove',
         label:
-          qq.dna.archetype === 'qq_polar_bear'
+          qq.dna.archetype === 'qq_amethyst_pangolin'
+            ? 'Amethyst Roll Spin'
+            : qq.dna.archetype === 'qq_polar_bear'
             ? 'Arctic Paw Slide'
             : qq.dna.archetype === 'qq_koala'
               ? 'Eucalyptus Tumble Groove'
               : 'Somersault Shuffle',
         beatSpeed: 1.0,
       };
+    case 'qq_glow_gecko':
+      return { style: 'tail_breakdance', label: 'Neon Gecko Shimmy', beatSpeed: 1.0 };
+    case 'qq_crystal_bat':
     case 'divine_phoenix':
     case 'celestial_wyrm':
     case 'crystal_owl':
-      return { style: 'celestial_spiral', label: 'Celestial Ribbon Spiral', beatSpeed: 1.0 };
+      return {
+        style: 'celestial_spiral',
+        label: qq.dna.archetype === 'qq_crystal_bat' ? 'Echo Wing Waltz' : 'Celestial Ribbon Spiral',
+        beatSpeed: 1.0,
+      };
   }
 }
 

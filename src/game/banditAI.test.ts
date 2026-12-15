@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BANDIT_JAIL_DEPOSIT_RADIUS,
   DIVINE_DETECT_RADIUS,
   canBanditDetectDivine,
   computeCreatureForwardYaw,
@@ -12,6 +13,7 @@ import {
   isLineOccludedByObstacle,
   lerpAngle,
   resolveDivineBanditAttack,
+  steerBanditAroundObstacles,
 } from './banditAI';
 
 test('Bandit predictive intercept cuts off players running back to Campfire Sanctuary', () => {
@@ -133,4 +135,71 @@ test('computeCreatureForwardYaw aligns local -Z head forward with travel vector 
   // lerpAngle must take the shortest arc across the ±PI seam
   const wrapped = lerpAngle(Math.PI - 0.1, -Math.PI + 0.1, 0.5);
   assert.ok(Math.abs(Math.abs(wrapped) - Math.PI) < 0.01);
+});
+
+test('Bandit Jail deposit radius clears the Jail wall collider and tangential steering navigates past blocking obstacles to Jail', () => {
+  // Jail solid collider radius is 2.75m + Bandit radius 0.48m = 3.23m -> deposit must trigger strictly outside that!
+  assert.ok(
+    BANDIT_JAIL_DEPOSIT_RADIUS > 2.75 + 0.48 + 0.5,
+    `Expected BANDIT_JAIL_DEPOSIT_RADIUS > 3.73m, got ${BANDIT_JAIL_DEPOSIT_RADIUS}`,
+  );
+
+  // Simulate Bandit fleeing from SW (-26, 22) toward NE Bandit Jail (74, -64) with lit Campfire Safe Haven
+  // AND a large cottage boulder dead-center along the direct line, plus the Jail's own 2.75m solid wall collider!
+  const jail = { x: 74, z: -64 };
+  const obstacles = [
+    { x: 32, z: -28, radius: 3.4 }, // Blocking cottage/boulder dead-center on route to Jail
+    { x: jail.x, z: jail.z, radius: 2.75 }, // Jail wall collider itself
+  ];
+  const safeHavenBarrier = { x: 0, z: 0, radius: 13.6 };
+
+  let bx = -26;
+  let bz = 22;
+  const speed = 8.5;
+  const dt = 0.05;
+  let reachedJail = false;
+
+  for (let step = 0; step < 500; step++) {
+    const dx = jail.x - bx;
+    const dz = jail.z - bz;
+    const distJail = Math.hypot(dx, dz);
+    if (distJail < BANDIT_JAIL_DEPOSIT_RADIUS) {
+      reachedJail = true;
+      break;
+    }
+    const steered = steerBanditAroundObstacles(
+      { x: bx, z: bz },
+      { x: dx / distJail, z: dz / distJail },
+      obstacles,
+      {
+        banditRadius: 0.48,
+        lookAhead: 4.4,
+        ignoreGoalCenter: jail,
+        ignoreGoalRadius: 2.2,
+        avoidCircle: safeHavenBarrier,
+        preferredSide: 1,
+      },
+    );
+    bx += steered.x * speed * dt;
+    bz += steered.z * speed * dt;
+
+    // Enforce the exact same solid push-out constraints as QQWorldEngine
+    const rCamp = Math.hypot(bx, bz);
+    if (rCamp < safeHavenBarrier.radius) {
+      bx = (bx / rCamp) * safeHavenBarrier.radius;
+      bz = (bz / rCamp) * safeHavenBarrier.radius;
+    }
+    for (const obs of obstacles) {
+      const cdx = bx - obs.x;
+      const cdz = bz - obs.z;
+      const minD = obs.radius + 0.48;
+      const d = Math.hypot(cdx, cdz);
+      if (d < minD && d > 0.001) {
+        bx += (cdx / d) * (minD - d);
+        bz += (cdz / d) * (minD - d);
+      }
+    }
+  }
+
+  assert.equal(reachedJail, true, `Bandit must smoothly navigate around Campfire & boulders and reach Jail gate (ended at ${bx.toFixed(1)}, ${bz.toFixed(1)})`);
 });

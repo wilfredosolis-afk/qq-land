@@ -28,6 +28,8 @@ export interface SavedRunData {
   fieldShrineCooldowns: number[];
   partyActive: boolean;
   totalQQs: number;
+  inCavern?: boolean;
+  cavernVisited?: boolean;
 }
 
 export interface SavedRunSummary {
