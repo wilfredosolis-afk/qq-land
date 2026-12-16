@@ -24,11 +24,109 @@ export const CAVERN_WATER_Y = -0.22;
 export const CAVERN_POOL_CENTER = { x: 0, z: 2.5 } as const;
 export const CAVERN_POOL_RADIUS = 8.4;
 
-export const CAVERN_RETURN_PORTAL_COORDS = { x: 0, z: 26.2 } as const;
-export const CAVERN_SPAWN_POINT = { x: 0, z: 17.5, yaw: 0 } as const;
+export const CAVERN_RETURN_PORTAL_COORDS = { x: 0, z: 27.4 } as const;
+export const CAVERN_SPAWN_POINT = { x: 0, z: 15.8, yaw: 0 } as const;
 
 export const CAVERN_PORTAL_TRIGGER_RADIUS = 2.4;
 export const CAVERN_PORTAL_PROMPT_RADIUS = 4.4;
+
+export type CavernChamberId = 'entry_grotto' | 'echo_pool' | 'amethyst_vault';
+
+/** Ceiling sinkhole opening above the Entry Waterfall Grotto feeding twilight light-shaft cones. */
+export const CAVERN_SKYLIGHT_COORDS = { x: 0, z: 19.6, radius: 4.1 } as const;
+
+/** Ancient carved stone stairway ascending smoothly from the Central Echo Pool to the Deep Amethyst Vault. */
+export const CAVERN_VAULT_STAIRS = {
+  startZ: -10.8,
+  endZ: -18.0,
+  stepCount: 10,
+  width: 6.2,
+  startY: 0.48,
+  endY: 1.55,
+} as const;
+
+export interface CavernArchwayDef {
+  id: string;
+  pierA: { x: number; z: number };
+  pierB: { x: number; z: number };
+  crownY: number;
+  thickness: number;
+  accentHex: number;
+  /** True for primary chamber-dividing arches that carry upper spandrel rocks tying into the vault ceiling. */
+  hasSpandrel: boolean;
+}
+
+/** Natural stone archways framing the 3 interconnected chambers + the NE Amethyst Geode alcove. */
+export const CAVERN_CHAMBER_ARCHWAYS: readonly CavernArchwayDef[] = [
+  {
+    id: 'entry-to-pool',
+    pierA: { x: -11.5, z: 14.0 },
+    pierB: { x: 11.5, z: 14.0 },
+    crownY: 10.2,
+    thickness: 1.7,
+    accentHex: 0x38bdf8,
+    hasSpandrel: true,
+  },
+  {
+    id: 'pool-cathedral-rib',
+    pierA: { x: -15.5, z: 3.0 },
+    pierB: { x: 15.5, z: 3.0 },
+    crownY: 14.8,
+    thickness: 1.55,
+    accentHex: 0x818cf8,
+    hasSpandrel: false,
+  },
+  {
+    id: 'pool-to-vault',
+    pierA: { x: -11.0, z: -16.5 },
+    pierB: { x: 11.0, z: -16.5 },
+    crownY: 11.8,
+    thickness: 1.8,
+    accentHex: 0xc084fc,
+    hasSpandrel: true,
+  },
+  {
+    id: 'pool-to-geode',
+    pierA: { x: 15.5, z: 3.0 },
+    pierB: { x: 17.5, z: -10.5 },
+    crownY: 9.8,
+    thickness: 1.3,
+    accentHex: 0x34d399,
+    hasSpandrel: false,
+  },
+];
+
+export interface CavernLanternPostDef {
+  id: string;
+  x: number;
+  z: number;
+  /** Y-yaw pointing the hanging cross-arm gently inward toward the explorer sightline path. */
+  yaw: number;
+  glowHex: number;
+  height: number;
+}
+
+/** Warm explorer hanging rope-lantern posts guiding sightlines from the Entry Grotto to the North Vault. */
+export const CAVERN_LANTERN_POSTS: readonly CavernLanternPostDef[] = [
+  { id: 'lantern-entry-w', x: -3.9, z: 19.8, yaw: 0.35, glowHex: 0xfbbf24, height: 2.55 },
+  { id: 'lantern-entry-e', x: 3.9, z: 19.8, yaw: Math.PI - 0.35, glowHex: 0xfbbf24, height: 2.55 },
+  { id: 'lantern-gate-w', x: -6.4, z: 14.0, yaw: 0.25, glowHex: 0xf59e0b, height: 2.75 },
+  { id: 'lantern-gate-e', x: 6.4, z: 14.0, yaw: Math.PI - 0.25, glowHex: 0xf59e0b, height: 2.75 },
+  { id: 'lantern-pool-w', x: -12.6, z: 4.8, yaw: 0.15, glowHex: 0xfbbf24, height: 2.6 },
+  { id: 'lantern-pool-e', x: 12.6, z: 4.8, yaw: Math.PI - 0.15, glowHex: 0xfbbf24, height: 2.6 },
+  { id: 'lantern-stair-bot-w', x: -5.4, z: -10.0, yaw: 0.22, glowHex: 0xfde68a, height: 2.7 },
+  { id: 'lantern-stair-bot-e', x: 5.4, z: -10.0, yaw: Math.PI - 0.22, glowHex: 0xfde68a, height: 2.7 },
+  { id: 'lantern-stair-top-w', x: -5.6, z: -18.0, yaw: 0.2, glowHex: 0xf5d0fe, height: 2.85 },
+  { id: 'lantern-stair-top-e', x: 5.6, z: -18.0, yaw: Math.PI - 0.2, glowHex: 0xf5d0fe, height: 2.85 },
+];
+
+export interface CavernDripEmitterDef {
+  x: number;
+  z: number;
+  ceilingY: number;
+  phase: number;
+  period: number;
+}
 
 export interface WaterfallPortalWorldCoords {
   x: number;
@@ -81,10 +179,10 @@ export function cavernFloorHeightAt(x: number, z: number): number {
   const r = Math.hypot(x, z);
   let h = 0.45 + Math.sin(x * 0.14) * Math.cos(z * 0.13) * 0.24;
 
-  // 1. Southern Return Portal landing terrace
-  const southDist = Math.hypot(x - CAVERN_RETURN_PORTAL_COORDS.x, z - 23.0);
-  if (southDist < 9.5) {
-    const blend = 1 - smoothstep(4.5, 9.5, southDist);
+  // 1. Southern Return Portal landing terrace (covers spawn z=15.8 through portal z=27.4)
+  const southDist = Math.hypot(x - CAVERN_RETURN_PORTAL_COORDS.x, z - 22.0);
+  if (southDist < 10.8) {
+    const blend = 1 - smoothstep(5.2, 10.8, southDist);
     h = h * (1 - blend) + 0.5 * blend;
   }
 
@@ -95,15 +193,34 @@ export function cavernFloorHeightAt(x: number, z: number): number {
     h = h * (1 - poolBlend) + -0.62 * poolBlend;
   }
 
-  // 3. Raised Northern Secret Vault dais + gradual ramp from z = -9 to z = -18
+  // 3. Raised Northern Secret Vault dais + continuous linear carved-stairway ramp from z = -10.8 to -18.0
   const northDist = Math.hypot(x, z + 23.5);
-  if (northDist < 11.5) {
-    const northBlend = 1 - smoothstep(5.4, 11.5, northDist);
-    h = h * (1 - northBlend) + 1.55 * northBlend;
-  } else if (Math.abs(x) < 5.5 && z <= -9.5 && z >= -19.5) {
-    const lat = 1 - smoothstep(2.6, 5.5, Math.abs(x));
-    const ramp = smoothstep(-9.5, -18.5, z);
-    h = h * (1 - lat * 0.7) + (0.45 + ramp * 1.1) * (lat * 0.7);
+  if (northDist < 11.8) {
+    const northBlend = 1 - smoothstep(5.4, 11.8, northDist);
+    h = h * (1 - northBlend) + CAVERN_VAULT_STAIRS.endY * northBlend;
+  }
+  if (
+    Math.abs(x) < 6.0 &&
+    z <= CAVERN_VAULT_STAIRS.startZ + 1.4 &&
+    z >= CAVERN_VAULT_STAIRS.endZ - 1.2
+  ) {
+    const lat = 1 - smoothstep(CAVERN_VAULT_STAIRS.width * 0.5, 6.0, Math.abs(x));
+    const endFade =
+      smoothstep(CAVERN_VAULT_STAIRS.startZ + 1.4, CAVERN_VAULT_STAIRS.startZ, z) *
+      smoothstep(CAVERN_VAULT_STAIRS.endZ - 1.2, CAVERN_VAULT_STAIRS.endZ, z);
+    const ramp = Math.max(
+      0,
+      Math.min(
+        1,
+        (CAVERN_VAULT_STAIRS.startZ - z) /
+          (CAVERN_VAULT_STAIRS.startZ - CAVERN_VAULT_STAIRS.endZ),
+      ),
+    );
+    const stairH =
+      CAVERN_VAULT_STAIRS.startY +
+      ramp * (CAVERN_VAULT_STAIRS.endY - CAVERN_VAULT_STAIRS.startY);
+    const w = lat * endFade;
+    h = h * (1 - w) + stairH * w;
   }
 
   // 4. NW Bioluminescent Cave-Shroom Alcove pad (-17, -10)
@@ -143,6 +260,59 @@ export function getCavernWaterAt(x: number, y: number, z: number): WaterContactI
 export function isInsideCavernBounds(x: number, z: number): boolean {
   return Math.hypot(x, z) <= CAVERN_PLAYABLE_RADIUS;
 }
+
+/** Classifies which of the 3 interconnected Prism Grotto chambers contains `(x, z)`. */
+export function getCavernChamberAt(x: number, z: number): CavernChamberId {
+  if (z >= 13.0) return 'entry_grotto';
+  if (z <= -13.5 && Math.abs(x) <= 13.5) return 'amethyst_vault';
+  return 'echo_pool';
+}
+
+/**
+ * Analytical sculpted rock ceiling height above `(x, z)` matching the 3-chamber Vault Dome.
+ * Stalactites, ceiling ribs, hanging roots, water-drip emitters, and camera ceiling clamping
+ * all sample this helper so nothing floats or pokes outside the dome rock!
+ */
+export function getCavernCeilingHeightAt(x: number, z: number): number {
+  const shellR = CAVERN_RADIUS + 4;
+  const rSq = Math.min(x * x + z * z, shellR * shellR);
+  let y = Math.sqrt(Math.max(0, shellR * shellR - rSq)) * 0.62 - 2.0;
+
+  // Slightly cozier low-vault coves over the Entry Waterfall Grotto & Deep Amethyst Vault,
+  // with a soaring cathedral lift above the Central Echo Pool.
+  y -= 1.4 * smoothstep(11.0, 22.0, z);
+  y -= 1.3 * smoothstep(-11.0, -22.0, z);
+  const poolDist = Math.hypot(x - CAVERN_POOL_CENTER.x, z - CAVERN_POOL_CENTER.z);
+  y += 1.2 * (1 - smoothstep(0, 14.0, poolDist));
+
+  // Gentle organic limestone ceiling crag (flattened slightly right around the skylight rim)
+  const skyDist = Math.hypot(x - CAVERN_SKYLIGHT_COORDS.x, z - CAVERN_SKYLIGHT_COORDS.z);
+  const cragFade = smoothstep(CAVERN_SKYLIGHT_COORDS.radius - 0.5, CAVERN_SKYLIGHT_COORDS.radius + 3.0, skyDist);
+  y += (Math.sin(x * 0.19 + z * 0.14) * 0.65 + Math.cos(x * 0.13 - z * 0.21) * 0.45) * cragFade;
+  return y;
+}
+
+/** Deterministic stalactite ceiling water-drip emitters hovering strictly over the Central Echo Pool. */
+export const CAVERN_DRIP_EMITTERS: readonly CavernDripEmitterDef[] = (
+  [
+    [0.0, 0.2, 0.0, 2.35],
+    [-3.8, 1.9, 0.42, 2.7],
+    [4.1, 3.6, 0.78, 2.55],
+    [-2.2, 6.2, 0.19, 2.9],
+    [2.6, -1.8, 0.63, 2.45],
+    [-5.6, 4.4, 0.51, 3.1],
+    [5.4, 0.4, 0.11, 2.8],
+    [0.8, 4.8, 0.89, 2.25],
+    [-3.1, -1.6, 0.31, 3.0],
+    [3.5, 6.1, 0.72, 2.65],
+  ] as const
+).map(([x, z, phase, period]) => ({
+  x,
+  z,
+  ceilingY: getCavernCeilingHeightAt(x, z),
+  phase,
+  period,
+}));
 
 /**
  * 3 bioluminescent glowing cave-shrooms ascending cleanly to the NW Stalagmite Summit
@@ -269,14 +439,21 @@ export function getCavernSecretQQSpecs(): readonly CavernSecretQQSpec[] {
 }
 
 export const CAVERN_STATIC_COLLIDERS: readonly { x: number; z: number; r: number }[] = [
-  // Flanking glowing crystal stalagmite pillars framing the grand subterranean hall
-  { x: -11.5, z: 14.0, r: 1.5 },
-  { x: 11.5, z: 14.0, r: 1.5 },
-  { x: -15.5, z: 3.0, r: 1.75 },
-  { x: 15.5, z: 3.0, r: 1.75 },
-  { x: -11.0, z: -16.5, r: 1.65 },
-  { x: 11.0, z: -16.5, r: 1.65 },
-  // Hidden NE crystal screen boulders camouflaging the Glow Gecko alcove
-  { x: 17.5, z: -10.5, r: 1.4 },
+  // Primary chamber-archway buttress piers (matched 1:1 with CAVERN_CHAMBER_ARCHWAYS)
+  { x: -11.5, z: 14.0, r: 1.7 },
+  { x: 11.5, z: 14.0, r: 1.7 },
+  { x: -15.5, z: 3.0, r: 1.85 },
+  { x: 15.5, z: 3.0, r: 1.85 },
+  { x: -11.0, z: -16.5, r: 1.75 },
+  { x: 11.0, z: -16.5, r: 1.75 },
+  // Hidden NE crystal screen boulders camouflaging the Glow Gecko alcove (pierB of pool-to-geode arch + flank)
+  { x: 17.5, z: -10.5, r: 1.45 },
   { x: 23.2, z: -4.2, r: 1.45 },
+  // Flanking rocky chamber partition buttresses tying Entry & Vault archways into the outer cave walls
+  { x: -17.6, z: 13.6, r: 2.2 },
+  { x: 17.6, z: 13.6, r: 2.2 },
+  { x: -23.6, z: 13.0, r: 2.4 },
+  { x: 23.6, z: 13.0, r: 2.4 },
+  { x: -15.5, z: -20.6, r: 2.0 },
+  { x: 15.8, z: -19.8, r: 2.1 },
 ];

@@ -7,6 +7,7 @@ import {
 } from '../builders/meshHelpers';
 import type { SeededRNG } from '../rng';
 import {
+  BANDIT_JAIL_COORDS,
   CREEK_BRIDGE,
   FROSTGLEN_KIOSK_COORDS,
   FROSTGLEN_POND_COORDS,
@@ -17,6 +18,7 @@ import {
   SUNSPIRE_OASIS_RADIUS,
   WATER_LEVEL,
   WORLD_RADIUS,
+  banditHideoutDirtWeightAt,
   distanceToTrail,
   frostglenSnowWeightAt,
   getZoneAt,
@@ -237,7 +239,8 @@ export function buildSanctuaryRimAndTrails(params: {
         Math.hypot(sx - FROSTGLEN_KIOSK_COORDS.x, sz - FROSTGLEN_KIOSK_COORDS.z) < 5.2 ||
         Math.hypot(sx - SUNSPIRE_OASIS_COORDS.x, sz - SUNSPIRE_OASIS_COORDS.z) <
           SUNSPIRE_OASIS_RADIUS + 1.8 ||
-        Math.hypot(sx - SUNSPIRE_BAZAAR_COORDS.x, sz - SUNSPIRE_BAZAAR_COORDS.z) < 5.6
+        Math.hypot(sx - SUNSPIRE_BAZAAR_COORDS.x, sz - SUNSPIRE_BAZAAR_COORDS.z) < 5.6 ||
+        banditHideoutDirtWeightAt(sx, sz) > 0.12
       ) {
         continue;
       }
@@ -368,7 +371,13 @@ export function buildValleyFoliageBiome(params: {
     }
     const ty = groundHeightAt(tx, tz, seedNum);
     if (ty < WATER_LEVEL + 0.25) continue;
-    if (frostglenSnowWeightAt(tx, tz) > 0.22 || sunspireSandWeightAt(tx, tz) > 0.2) continue;
+    if (
+      frostglenSnowWeightAt(tx, tz) > 0.22 ||
+      sunspireSandWeightAt(tx, tz) > 0.2 ||
+      banditHideoutDirtWeightAt(tx, tz) > 0.14 ||
+      Math.hypot(tx - BANDIT_JAIL_COORDS.x, tz - BANDIT_JAIL_COORDS.z) < 20.5
+    )
+      continue;
 
     const zone = getZoneAt(tx, tz);
     const spot: TreeSpot = { x: tx, y: ty, z: tz, s: rng.range(0.88, 1.52), zone };
@@ -612,7 +621,8 @@ export function buildValleyFoliageBiome(params: {
     if (
       hy < WATER_LEVEL + 0.3 ||
       frostglenSnowWeightAt(hx, hz) > 0.14 ||
-      sunspireSandWeightAt(hx, hz) > 0.14
+      sunspireSandWeightAt(hx, hz) > 0.14 ||
+      banditHideoutDirtWeightAt(hx, hz) > 0.14
     )
       continue;
     const spot = { x: hx, y: hy, z: hz, s: rng.range(0.92, 1.58) };
@@ -770,7 +780,8 @@ export function buildValleyFoliageBiome(params: {
       fy < WATER_LEVEL + 0.25 ||
       distanceToTrail(fx, fz) < 2.1 ||
       frostglenSnowWeightAt(fx, fz) > 0.14 ||
-      sunspireSandWeightAt(fx, fz) > 0.14
+      sunspireSandWeightAt(fx, fz) > 0.14 ||
+      banditHideoutDirtWeightAt(fx, fz) > 0.12
     ) {
       _mat4.makeScale(0, 0, 0);
     } else {
@@ -821,7 +832,8 @@ export function buildValleyFoliageBiome(params: {
       gy < WATER_LEVEL + 0.18 ||
       distanceToTrail(gx, gz) < 2.2 ||
       frostglenSnowWeightAt(gx, gz) > 0.14 ||
-      sunspireSandWeightAt(gx, gz) > 0.14
+      sunspireSandWeightAt(gx, gz) > 0.14 ||
+      banditHideoutDirtWeightAt(gx, gz) > 0.12
     ) {
       _mat4.makeScale(0, 0, 0);
     } else {
@@ -852,7 +864,8 @@ export function buildValleyFoliageBiome(params: {
     _euler.set(rng.range(0, 2), rng.range(0, 6), rng.range(0, 2));
     _quat.setFromEuler(_euler);
     _scale.set(rng.range(0.9, 1.8), rng.range(0.7, 1.5), rng.range(0.9, 1.7));
-    _mat4.compose(_v2.set(rx, ry + 0.6, rz), _quat, _scale);
+    // Sink horizon boulders firmly into the steep perimeter cliff slopes so downhill edges never hover
+    _mat4.compose(_v2.set(rx, ry - 1.55, rz), _quat, _scale);
     rockInst.setMatrixAt(i, _mat4);
     rockInst.setColorAt(i, _color.setHex(rng.pick(boulderPalette)));
   }

@@ -1002,7 +1002,7 @@ export function buildFrostglenWinterRig(
         isPink ? frostBerryPinkMat : frostBerryMat,
       );
       berry.position.set(oxx, oyy, ozz);
-      berry.castShadow = true;
+      berry.castShadow = false;
       cluster.add(berry);
     }
     for (let l = 0; l < 4; l++) {
@@ -1137,13 +1137,14 @@ export function animateFrostglenRig(
   timeSec: number,
   playerX: number,
   playerZ: number,
+  maxCullRadius = 112,
 ): void {
   const dxCenter = playerX - FROSTGLEN_COORDS.x;
   const dzCenter = playerZ - FROSTGLEN_COORDS.z;
   const distSq = dxCenter * dxCenter + dzCenter * dzCenter;
 
-  // Cull the entire Frostglen landmark beyond fog horizon (~124m) for 0 GPU draw calls across the rest of QQ Land!
-  const landmarkVisible = distSq < 126 * 126;
+  // Cull the entire Frostglen landmark beyond fog horizon for 0 GPU draw calls across the rest of QQ Land!
+  const landmarkVisible = distSq < maxCullRadius * maxCullRadius;
   rig.root.visible = landmarkVisible;
   if (!landmarkVisible) return;
 

@@ -1,5 +1,6 @@
 import type { CoopHudState } from './coopProtocol';
 import type { GuardianEmoteId, GuardianStyleSelection } from './cosmetics';
+import type { DailyBountyBoardState } from './dailyBounties';
 import type { SideQuestStatus } from './questState';
 import type { ShopInventoryState } from './shopCatalog';
 
@@ -460,8 +461,11 @@ export interface HudSnapshot {
   oasisLanternInstalled: boolean;
   guardianStyle: GuardianStyleSelection;
   p2GuardianStyle: GuardianStyleSelection;
+  equippedQQAccessories: Record<string, string>;
+  dailyBounties: DailyBountyBoardState;
   activeEmote: GuardianEmoteId | null;
   styleModalOpen: boolean;
+  bountiesModalOpen: boolean;
   oasisShopOpen: boolean;
   pippinShopOpen: boolean;
   pippinQuestStatus: SideQuestStatus;

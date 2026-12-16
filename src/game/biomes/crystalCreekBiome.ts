@@ -172,6 +172,13 @@ export function buildCrystalCreekBiome(params: {
   creekBridge.position.set(CREEK_BRIDGE.x, 0, CREEK_BRIDGE.z);
   creekBridge.rotation.y = CREEK_BRIDGE.yaw;
   group.add(creekBridge);
+  const bridgeCull = propCullRadius + 30;
+  cullEntries.push({
+    obj: creekBridge,
+    x: CREEK_BRIDGE.x,
+    z: CREEK_BRIDGE.z,
+    radiusSq: bridgeCull * bridgeCull,
+  });
 
   // 3. Rainbow Waterfall Cove + Creek Fish School + Hero Silver King Salmon
   const rainbowWaterfallCoveRig = buildRainbowWaterfallCoveRig(mats, seedNum);

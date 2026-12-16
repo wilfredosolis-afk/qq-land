@@ -126,6 +126,25 @@ export class SpatialAudioEngine {
   private jailGain: GainNode | null = null;
   private jailPanner: PannerNode | null = null;
   private jailCoords = { x: 102, y: 2, z: -98 };
+  private lastJailGainTarget = -1;
+  private lastJailHasPrisoners = false;
+
+  // Subterranean Prism Grotto acoustic bed + lightweight feedback echo delay bus
+  private sharedNoiseBuf: AudioBuffer | null = null;
+  private inCavern = false;
+  private cavernDroneSource: AudioBufferSourceNode | null = null;
+  private cavernDroneFilter: BiquadFilterNode | null = null;
+  private cavernDroneLfo: OscillatorNode | null = null;
+  private cavernDroneGain: GainNode | null = null;
+  private lastCavernDroneGainTarget = -1;
+  private cavernEchoIn: GainNode | null = null;
+  private cavernEchoDelay: DelayNode | null = null;
+  private cavernEchoFilter: BiquadFilterNode | null = null;
+  private cavernEchoFeedback: GainNode | null = null;
+  private cavernEchoOut: GainNode | null = null;
+  private lastCavernEchoOutTarget = -1;
+  private cavernDripTimer = 0.85;
+  private cavernShimmerTimer = 4.5;
 
   private wildlifeTimer = 2.8;
   private crackleTimer = 0.5;
@@ -234,7 +253,8 @@ export class SpatialAudioEngine {
       !customBanditOwnsMusic
     ) {
       const base = this.musicMood === 'dusk' ? 0.36 : this.musicMood === 'bandit' ? 0.38 : 0.4;
-      target = base * (isTitle ? 0.76 : 1.0) * (ducked ? 0.52 : 1.0);
+      const cavernDuck = this.inCavern && !isTitle ? 0.34 : 1.0;
+      target = base * (isTitle ? 0.76 : 1.0) * (ducked ? 0.52 : 1.0) * cavernDuck;
     }
     if (Math.abs(target - this.lastMusicGainTarget) < 0.003) return;
     this.lastMusicGainTarget = target;
@@ -694,6 +714,94 @@ export class SpatialAudioEngine {
         this.jailPanner.positionZ.value = z;
       } else {
         this.jailPanner.setPosition(x, y + 2.2, z);
+      }
+    }
+  }
+
+  /** Swells the Bandit Hideout's hollow eerie spatial wind when QQs are locked inside the cage. */
+  public setJailPresence(hasPrisoners: boolean): void {
+    this.lastJailHasPrisoners = hasPrisoners;
+    if (!this.ctx || !this.jailGain) return;
+    const target = this.inCavern ? 0.0001 : hasPrisoners ? 0.44 : 0.28;
+    if (Math.abs(target - this.lastJailGainTarget) < 0.005) return;
+    this.lastJailGainTarget = target;
+    const now = this.ctx.currentTime;
+    this.jailGain.gain.cancelScheduledValues(now);
+    this.jailGain.gain.setTargetAtTime(target, now, 0.25);
+  }
+
+  /**
+   * Switches acoustic routing cleanly between the sunlit overworld valley and the echoing
+   * underground Prism Grotto cavern (ducks outdoor music, silences wind/fire/jail/creek loops,
+   * and fades in the deep subterranean resonance drone + feedback echo bus).
+   */
+  public setCavernMode(inCavern: boolean): void {
+    if (this.inCavern === inCavern) return;
+    this.inCavern = inCavern;
+    this.lastMusicGainTarget = -1;
+    this.lastJailGainTarget = -1;
+    this.lastMeadowWindGainTarget = -1;
+    this.lastFireGainTarget = -1;
+    this.lastCavernDroneGainTarget = -1;
+    this.lastCavernEchoOutTarget = -1;
+    this.applyCavernAudioRouting();
+    this.applyMusicGain(this.lastIsTitle);
+    this.setJailPresence(this.lastJailHasPrisoners);
+    if (inCavern) {
+      this.cavernDripTimer = 0.55;
+      this.cavernShimmerTimer = 3.8;
+    }
+  }
+
+  private applyCavernAudioRouting(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const droneTarget = this.inCavern ? 0.11 : 0.0001;
+    if (this.cavernDroneGain && Math.abs(droneTarget - this.lastCavernDroneGainTarget) >= 0.002) {
+      this.lastCavernDroneGainTarget = droneTarget;
+      this.cavernDroneGain.gain.cancelScheduledValues(now);
+      this.cavernDroneGain.gain.setTargetAtTime(droneTarget, now, 0.35);
+    }
+    const echoTarget = this.inCavern ? 0.42 : 0.0001;
+    if (this.cavernEchoOut && Math.abs(echoTarget - this.lastCavernEchoOutTarget) >= 0.002) {
+      this.lastCavernEchoOutTarget = echoTarget;
+      this.cavernEchoOut.gain.cancelScheduledValues(now);
+      this.cavernEchoOut.gain.setTargetAtTime(echoTarget, now, 0.25);
+    }
+    if (this.musicFilter) {
+      this.musicFilter.frequency.cancelScheduledValues(now);
+      this.musicFilter.frequency.setTargetAtTime(this.inCavern ? 1180 : 3400, now, 0.3);
+    }
+    if (this.inCavern) {
+      if (this.windGain) {
+        this.lastMeadowWindGainTarget = 0.0001;
+        this.windGain.gain.cancelScheduledValues(now);
+        this.windGain.gain.setTargetAtTime(0.0001, now, 0.18);
+      }
+      if (this.winterWindGain) {
+        this.lastWinterWindGainTarget = 0.0001;
+        this.winterWindGain.gain.cancelScheduledValues(now);
+        this.winterWindGain.gain.setTargetAtTime(0.0001, now, 0.18);
+      }
+      if (this.fireGain) {
+        this.lastFireGainTarget = 0.0001;
+        this.fireGain.gain.cancelScheduledValues(now);
+        this.fireGain.gain.setTargetAtTime(0.0001, now, 0.18);
+      }
+      if (this.creekWaterGain) {
+        this.lastCreekWaterGainTarget = 0.0001;
+        this.creekWaterGain.gain.cancelScheduledValues(now);
+        this.creekWaterGain.gain.setTargetAtTime(0.0001, now, 0.18);
+      }
+      if (this.waterfallWaterGain) {
+        this.lastWaterfallGainTarget = 0.0001;
+        this.waterfallWaterGain.gain.cancelScheduledValues(now);
+        this.waterfallWaterGain.gain.setTargetAtTime(0.0001, now, 0.18);
+      }
+      if (this.creekGain) {
+        this.lastCreekFallbackGainTarget = 0.0001;
+        this.creekGain.gain.cancelScheduledValues(now);
+        this.creekGain.gain.setTargetAtTime(0.0001, now, 0.18);
       }
     }
   }
@@ -1168,6 +1276,7 @@ export class SpatialAudioEngine {
     if (!this.ctx || !this.masterGain) return;
     try {
       const noiseBuf = this.createPinkNoiseBuffer(3);
+      this.sharedNoiseBuf = noiseBuf;
 
       // 1. Soft breathing woodland breeze & rustling leaves (non-spatial stereo bed)
       const windSrc = this.ctx.createBufferSource();
@@ -1311,6 +1420,64 @@ export class SpatialAudioEngine {
       this.jailSource = jailSrc;
       this.jailGain = jailGain;
       this.jailPanner = jailPanner;
+
+      // 5. Subterranean Prism Grotto resonant air drone (100% procedural, commercial-safe)
+      const cavernSrc = this.ctx.createBufferSource();
+      cavernSrc.buffer = noiseBuf;
+      cavernSrc.loop = true;
+      const cavernFilter = this.ctx.createBiquadFilter();
+      cavernFilter.type = 'bandpass';
+      cavernFilter.frequency.value = 128;
+      cavernFilter.Q.value = 3.2;
+      const cavernLfo = this.ctx.createOscillator();
+      const cavernLfoGain = this.ctx.createGain();
+      cavernLfo.type = 'sine';
+      cavernLfo.frequency.value = 0.09;
+      cavernLfoGain.gain.value = 34;
+      cavernLfo.connect(cavernLfoGain);
+      cavernLfoGain.connect(cavernFilter.frequency);
+      const cavernGain = this.ctx.createGain();
+      cavernGain.gain.value = this.inCavern ? 0.11 : 0.0001;
+      cavernSrc.connect(cavernFilter);
+      cavernFilter.connect(cavernGain);
+      cavernGain.connect(this.masterGain);
+      cavernSrc.start();
+      cavernLfo.start();
+      this.cavernDroneSource = cavernSrc;
+      this.cavernDroneFilter = cavernFilter;
+      this.cavernDroneLfo = cavernLfo;
+      this.cavernDroneGain = cavernGain;
+      this.lastCavernDroneGainTarget = this.inCavern ? 0.11 : 0.0001;
+
+      // 5b. Lightweight 4-node cavern echo delay bus for water drips, crystal sighs & wet stone footsteps
+      const echoIn = this.ctx.createGain();
+      echoIn.gain.value = 1.0;
+      const echoDelay = this.ctx.createDelay(0.6);
+      echoDelay.delayTime.value = 0.26;
+      const echoFilter = this.ctx.createBiquadFilter();
+      echoFilter.type = 'lowpass';
+      echoFilter.frequency.value = 1750;
+      const echoFeedback = this.ctx.createGain();
+      echoFeedback.gain.value = 0.42;
+      const echoOut = this.ctx.createGain();
+      echoOut.gain.value = this.inCavern ? 0.42 : 0.0001;
+      echoIn.connect(echoDelay);
+      echoDelay.connect(echoFilter);
+      echoFilter.connect(echoFeedback);
+      echoFeedback.connect(echoDelay);
+      echoFilter.connect(echoOut);
+      echoOut.connect(this.masterGain);
+      this.cavernEchoIn = echoIn;
+      this.cavernEchoDelay = echoDelay;
+      this.cavernEchoFilter = echoFilter;
+      this.cavernEchoFeedback = echoFeedback;
+      this.cavernEchoOut = echoOut;
+      this.lastCavernEchoOutTarget = this.inCavern ? 0.42 : 0.0001;
+
+      if (this.inCavern) {
+        this.applyCavernAudioRouting();
+        this.setJailPresence(this.lastJailHasPrisoners);
+      }
     } catch {
       // Ignore if audio context blocked
     }
@@ -1764,8 +1931,54 @@ export class SpatialAudioEngine {
     playerX: number,
     playerZ: number,
     fireFuelRatio: number,
+    inCavern = false,
   ): void {
     if (!this.ctx || !this.masterGain || !this.unlocked || this.muted || this.paused) return;
+
+    if (inCavern !== this.inCavern) {
+      this.setCavernMode(inCavern);
+    }
+
+    if (inCavern) {
+      // Stop idle surface water/winter loops cleanly once hushed underground
+      if (this.creekWaterSource || this.waterfallWaterSource) {
+        this.creekQuietSec += dt;
+        if (this.creekQuietSec > 0.7) {
+          this.stopWaterLoops();
+          this.creekQuietSec = 0;
+        }
+      }
+      if (this.winterWindSource) {
+        this.winterWindQuietSec += dt;
+        if (this.winterWindQuietSec > 0.7) {
+          this.stopWinterWindLoop();
+          this.winterWindQuietSec = 0;
+        }
+      }
+
+      // Spatialized Minnaert-bubble water drips echoing off the cave walls (livelier near Central Echo Pool!)
+      const poolDist = Math.hypot(playerX, playerZ - 2.5);
+      const nearPool = poolDist < 14;
+      this.cavernDripTimer -= dt;
+      if (this.cavernDripTimer <= 0) {
+        this.cavernDripTimer = nearPool
+          ? 0.75 + Math.random() * 1.45
+          : 1.35 + Math.random() * 2.1;
+        const a = Math.random() * Math.PI * 2;
+        const rad = nearPool ? 1.5 + Math.random() * 6.5 : 4.5 + Math.random() * 11.0;
+        const dx = nearPool ? Math.cos(a) * rad : playerX + Math.cos(a) * rad;
+        const dz = nearPool ? 2.5 + Math.sin(a) * rad : playerZ + Math.sin(a) * rad;
+        this.playCavernWaterDrip(dx, 0.1, dz);
+      }
+
+      // Occasional soft crystalline harmonic resonance sigh in the Deep Vault & Echo Pool
+      this.cavernShimmerTimer -= dt;
+      if (this.cavernShimmerTimer <= 0) {
+        this.cavernShimmerTimer = playerZ < -12 ? 5.5 + Math.random() * 5.0 : 8.5 + Math.random() * 6.5;
+        this.playCavernCrystalSigh(playerZ < -12);
+      }
+      return;
+    }
 
     const snowWeight = frostglenSnowWeightAt(playerX, playerZ);
     this.setCampfireLevel(fireFuelRatio);
@@ -2117,22 +2330,150 @@ export class SpatialAudioEngine {
     window.setTimeout(() => panner.disconnect(), 550);
   }
 
-  public playFootstep(isStone: boolean): void {
-    if (!this.ctx || !this.masterGain || this.muted || this.paused) return;
+  /** Spatialized procedural cavern water-drip "bloop" (upward Minnaert bubble chirp + echo send). */
+  private playCavernWaterDrip(x: number, y: number, z: number): void {
+    if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
+    const panner = this.createPanner(x, y, z, 4.0, 32);
+    panner.connect(this.masterGain);
+    if (this.cavernEchoIn) {
+      panner.connect(this.cavernEchoIn);
+    }
+
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    const pitch = (isStone ? 165 : 108) * (0.92 + Math.random() * 0.16);
-    osc.type = isStone ? 'triangle' : 'sine';
+    osc.type = 'sine';
+    const startFreq = 640 + Math.random() * 680;
+    const dur = 0.048 + Math.random() * 0.028;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(startFreq * (2.05 + Math.random() * 0.45), now + dur);
+
+    const peak = 0.055 + Math.random() * 0.045;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.025);
+
+    osc.connect(gain);
+    gain.connect(panner);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+      panner.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + dur + 0.035);
+  }
+
+  /** Soft shimmering crystalline chord sigh echoing subtly inside Prism Grotto. */
+  private playCavernCrystalSigh(inVault: boolean): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const roots = inVault ? [523.25, 587.33, 659.25] : [440, 493.88, 523.25];
+    const root = roots[Math.floor(Math.random() * roots.length)];
+    [root, root * 1.498].forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.linearRampToValueAtTime(freq * (idx === 0 ? 1.004 : 0.996), now + 2.4);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(inVault ? 0.022 : 0.014, now + 0.85);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.55);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      if (this.cavernEchoIn) gain.connect(this.cavernEchoIn);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(now);
+      osc.stop(now + 2.6);
+    });
+  }
+
+  public playFootstep(
+    isStone: boolean,
+    surface: 'default' | 'cavern_rock' | 'puddle' = 'default',
+  ): void {
+    if (!this.ctx || !this.masterGain || this.muted || this.paused) return;
+    const now = this.ctx.currentTime;
+    const jitter = 0.9 + Math.random() * 0.2;
+
+    if (surface === 'puddle') {
+      // Soft wet splashy puddle step (bandpass-filtered noise + tiny bubble pop)
+      if (this.sharedNoiseBuf) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.sharedNoiseBuf;
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(1150 * jitter, now);
+        filt.frequency.exponentialRampToValueAtTime(520 * jitter, now + 0.095);
+        filt.Q.value = 1.6;
+        const ng = this.ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, now);
+        ng.gain.linearRampToValueAtTime(0.09, now + 0.008);
+        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+        src.connect(filt);
+        filt.connect(ng);
+        ng.connect(this.masterGain);
+        if (this.inCavern && this.cavernEchoIn) ng.connect(this.cavernEchoIn);
+        src.onended = () => {
+          src.disconnect();
+          filt.disconnect();
+          ng.disconnect();
+        };
+        src.start(now, Math.random() * 1.5, 0.12);
+      }
+      const pop = this.ctx.createOscillator();
+      const pg = this.ctx.createGain();
+      pop.type = 'sine';
+      pop.frequency.setValueAtTime(380 * jitter, now);
+      pop.frequency.exponentialRampToValueAtTime(860 * jitter, now + 0.042);
+      pg.gain.setValueAtTime(0.0001, now);
+      pg.gain.linearRampToValueAtTime(0.032, now + 0.005);
+      pg.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+      pop.connect(pg);
+      pg.connect(this.masterGain);
+      if (this.inCavern && this.cavernEchoIn) pg.connect(this.cavernEchoIn);
+      pop.onended = () => {
+        pop.disconnect();
+        pg.disconnect();
+      };
+      pop.start(now);
+      pop.stop(now + 0.055);
+      return;
+    }
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    const isCavernRock = surface === 'cavern_rock';
+    const pitch = (isCavernRock ? 235 : isStone ? 165 : 108) * jitter;
+    osc.type = isStone || isCavernRock ? 'triangle' : 'sine';
     osc.frequency.setValueAtTime(pitch, now);
-    osc.frequency.exponentialRampToValueAtTime(pitch * 0.45, now + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(pitch * (isCavernRock ? 0.38 : 0.45), now + 0.055);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.075, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    gain.gain.linearRampToValueAtTime(isCavernRock ? 0.068 : 0.075, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isCavernRock ? 0.06 : 0.07));
 
     osc.connect(gain);
     gain.connect(this.masterGain);
+    if (isCavernRock && this.cavernEchoIn) {
+      const send = this.ctx.createGain();
+      send.gain.value = 0.28;
+      gain.connect(send);
+      send.connect(this.cavernEchoIn);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+        send.disconnect();
+      };
+    } else {
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+    }
     osc.start(now);
     osc.stop(now + 0.08);
   }
@@ -2567,6 +2908,62 @@ export class SpatialAudioEngine {
     });
   }
 
+  /** Heavy forged-iron padlock clank and creaking dungeon hinge sweep when unlocking the Bandit Jail. */
+  public playJailGateUnlock(): void {
+    if (!this.ctx || !this.masterGain || this.muted || this.paused) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    // Dual metallic padlock snap pings
+    for (const [offset, freq] of [
+      [0, 620],
+      [0.085, 890],
+      [0.14, 410],
+    ]) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t0 = now + offset;
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.48, t0 + 0.14);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.18, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+      osc.start(t0);
+      osc.stop(t0 + 0.17);
+    }
+    // Low creaking iron gate hinge sweep
+    const creak = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const cg = ctx.createGain();
+    creak.type = 'sawtooth';
+    const tc = now + 0.18;
+    creak.frequency.setValueAtTime(118, tc);
+    creak.frequency.linearRampToValueAtTime(192, tc + 0.34);
+    creak.frequency.linearRampToValueAtTime(144, tc + 0.62);
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(340, tc);
+    filter.Q.value = 6.5;
+    cg.gain.setValueAtTime(0.001, tc);
+    cg.gain.linearRampToValueAtTime(0.095, tc + 0.09);
+    cg.gain.exponentialRampToValueAtTime(0.001, tc + 0.66);
+    creak.connect(filter);
+    filter.connect(cg);
+    cg.connect(this.masterGain);
+    creak.onended = () => {
+      creak.disconnect();
+      filter.disconnect();
+      cg.disconnect();
+    };
+    creak.start(tc);
+    creak.stop(tc + 0.68);
+  }
+
   /** Ethereal shimmering crystal-portal warp sweep when crossing behind the Rainbow Waterfall. */
   public playPortalWarp(entering: boolean): void {
     if (!this.ctx || !this.masterGain || this.muted || this.paused) return;
@@ -2604,6 +3001,8 @@ export class SpatialAudioEngine {
       this.fireSource?.stop();
       this.creekSource?.stop();
       this.jailSource?.stop();
+      this.cavernDroneSource?.stop();
+      this.cavernDroneLfo?.stop();
       this.windSource?.disconnect();
       this.windGain?.disconnect();
       this.winterWindGain?.disconnect();
@@ -2622,6 +3021,15 @@ export class SpatialAudioEngine {
       this.jailSource?.disconnect();
       this.jailGain?.disconnect();
       this.jailPanner?.disconnect();
+      this.cavernDroneSource?.disconnect();
+      this.cavernDroneFilter?.disconnect();
+      this.cavernDroneLfo?.disconnect();
+      this.cavernDroneGain?.disconnect();
+      this.cavernEchoIn?.disconnect();
+      this.cavernEchoDelay?.disconnect();
+      this.cavernEchoFilter?.disconnect();
+      this.cavernEchoFeedback?.disconnect();
+      this.cavernEchoOut?.disconnect();
       this.musicFilter?.disconnect();
       this.musicGain?.disconnect();
       this.partyTrackGain?.disconnect();
@@ -2658,6 +3066,16 @@ export class SpatialAudioEngine {
     this.waterfallWaterFilter = null;
     this.waterfallWaterGain = null;
     this.waterfallPanner = null;
+    this.sharedNoiseBuf = null;
+    this.cavernDroneSource = null;
+    this.cavernDroneFilter = null;
+    this.cavernDroneLfo = null;
+    this.cavernDroneGain = null;
+    this.cavernEchoIn = null;
+    this.cavernEchoDelay = null;
+    this.cavernEchoFilter = null;
+    this.cavernEchoFeedback = null;
+    this.cavernEchoOut = null;
     this.musicActive = false;
     this.unlocked = false;
   }

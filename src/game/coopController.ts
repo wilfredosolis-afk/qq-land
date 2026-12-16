@@ -14,6 +14,7 @@ import {
   type CoopWorldSnapshot,
 } from './coopProtocol';
 import { evaluateEmoteMotion } from './cosmetics';
+import { cloneDailyBountyBoard, createDailyBountyBoard, getLocalDayKey } from './dailyBounties';
 import { getDanceBeat } from './partyDance';
 import type { GameRulesState } from './rules';
 import { cloneShopInventoryState } from './shopCatalog';
@@ -165,6 +166,10 @@ export function cloneRulesStateForCoop(rules: GameRulesState): GameRulesState {
     iceFountainInstalled: Boolean(rules.iceFountainInstalled),
     guardianStyle: { ...rules.guardianStyle },
     p2GuardianStyle: { ...rules.p2GuardianStyle },
+    equippedQQAccessories: { ...(rules.equippedQQAccessories ?? {}) },
+    dailyBounties: rules.dailyBounties
+      ? cloneDailyBountyBoard(rules.dailyBounties)
+      : createDailyBountyBoard(getLocalDayKey()),
   };
 }
 

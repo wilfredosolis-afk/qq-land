@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import {
+  BANDIT_HIDEOUT_RADIUS,
+  BANDIT_JAIL_COORDS,
   FROSTGLEN_COORDS,
   FROSTGLEN_RADIUS,
   SUNSPIRE_COORDS,
@@ -51,6 +53,10 @@ export interface WorldMaterials {
   fabricNormal: THREE.CanvasTexture;
   stoneNormal: THREE.CanvasTexture;
   cliffRockNormal: THREE.CanvasTexture;
+  caveRockMap: THREE.CanvasTexture;
+  caveRockNormal: THREE.CanvasTexture;
+  caveRockRoughnessMap: THREE.CanvasTexture;
+  caveVeinEmissiveMap: THREE.CanvasTexture;
   barkNormal: THREE.CanvasTexture;
   organicNormal: THREE.CanvasTexture;
   qqVelvetFurMap: THREE.CanvasTexture;
@@ -200,6 +206,193 @@ function createCliffRockNormalMap(size = 256): THREE.CanvasTexture {
   }
 
   return heightCanvasToNormalMap(canvas, 2.5, 1.8, 1.8);
+}
+
+/**
+ * Seamless procedural subterranean cave-rock PBR set for Prism Grotto:
+ * - `map`: layered wet blue-slate & cool limestone strata with crevice AO and damp mineral seepage streaks
+ * - `normalMap`: wrapping 3x3 Sobel normal map carved from strata ridges, angular cleavage & fractures
+ * - `roughnessMap`: glossy wet seepage bands (0.24..0.44) contrasting matte dry slate ledges (0.78..0.95)
+ * - `veinEmissiveMap`: delicate branching mineral fissure veins (tinted cyan/amethyst by material emissive)
+ */
+function createCaveRockStrataTextures(size = 512): {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  veinEmissiveMap: THREE.CanvasTexture;
+} {
+  const albedoCanvas = document.createElement('canvas');
+  const heightCanvas = document.createElement('canvas');
+  const roughCanvas = document.createElement('canvas');
+  const veinCanvas = document.createElement('canvas');
+  albedoCanvas.width = heightCanvas.width = roughCanvas.width = veinCanvas.width = size;
+  albedoCanvas.height = heightCanvas.height = roughCanvas.height = veinCanvas.height = size;
+
+  const aCtx = albedoCanvas.getContext('2d')!;
+  const hCtx = heightCanvas.getContext('2d')!;
+  const rCtx = roughCanvas.getContext('2d')!;
+  const vCtx = veinCanvas.getContext('2d')!;
+
+  const aImg = aCtx.createImageData(size, size);
+  const hImg = hCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const ad = aImg.data;
+  const hd = hImg.data;
+  const rd = rImg.data;
+
+  const TAU = Math.PI * 2;
+  const invSize = 1 / size;
+
+  // Deterministic tileable periodic strata + wet seepage + mineral speckle field
+  for (let y = 0; y < size; y++) {
+    const v = y * invSize;
+    for (let x = 0; x < size; x++) {
+      const u = x * invSize;
+      // Gently folded sedimentary limestone/slate bedding planes (strictly periodic in u, v)
+      const warp =
+        Math.sin(u * TAU * 2 + Math.cos(v * TAU) * 0.8) * 0.055 +
+        Math.sin(u * TAU * 5 - v * TAU * 2) * 0.02 +
+        Math.cos(u * TAU * 3 + v * TAU * 3) * 0.015;
+      const sv = (v + warp) * TAU;
+
+      const bandA = Math.sin(sv * 6) * 0.42;
+      const bandB = Math.sin(sv * 14 + 1.3) * 0.28;
+      const bandC = Math.cos(sv * 27 - 0.7) * 0.14;
+      const fine =
+        Math.sin((u * 19 + v * 11) * TAU) * Math.cos((u * 13 - v * 23) * TAU) * 0.16;
+
+      // Subtle terraced ledge height (0..1) with crisp horizontal bedding crevices
+      let elev = 0.52 + (bandA + bandB + bandC + fine) * 0.34;
+      const terrace = Math.sin(sv * 12);
+      if (terrace < -0.76) {
+        elev -= (-0.76 - terrace) * 0.78;
+      }
+      elev = Math.max(0.05, Math.min(0.96, elev));
+
+      // Hash micro-grain for authentic limestone sparkle & mineral pitting
+      const hash = (((Math.sin(x * 127.1 + y * 311.7) * 43758.5453) % 1) + 1) % 1;
+      const grit = (hash - 0.5) * 0.08;
+      const hFinal = Math.max(0.03, Math.min(0.98, elev + grit));
+
+      // Damp vertical water-seepage sheen streaks
+      const seepWave =
+        Math.sin(u * TAU * 4 + Math.sin(v * TAU * 2) * 0.6) * 0.5 +
+        Math.sin(u * TAU * 9 + 2.1) * 0.32 +
+        Math.cos(u * TAU * 15 - v * TAU) * 0.18;
+      const wetness = Math.max(0, Math.min(1, (seepWave - 0.2) * 1.48 + (1 - hFinal) * 0.28));
+
+      // Neutral-light cool slate-limestone albedo (vertex colors tint it cleanly per chamber!)
+      const tone = 0.64 + hFinal * 0.38 - wetness * 0.14 + grit * 0.45;
+      const mica = hash > 0.985 ? 30 : 0; // Tiny wet quartz/mica glint specks
+      const idx = (y * size + x) * 4;
+      ad[idx] = Math.max(0, Math.min(255, Math.round(tone * 196 + mica * 0.8)));
+      ad[idx + 1] = Math.max(0, Math.min(255, Math.round(tone * 206 + mica * 0.95)));
+      ad[idx + 2] = Math.max(0, Math.min(255, Math.round(tone * 232 + mica)));
+      ad[idx + 3] = 255;
+
+      const hv = Math.round(hFinal * 255);
+      hd[idx] = hv;
+      hd[idx + 1] = hv;
+      hd[idx + 2] = hv;
+      hd[idx + 3] = 255;
+
+      // Roughness: wet streaks 0.22..0.44, dry rough slate 0.78..0.95
+      const rough = Math.max(0.22, Math.min(0.95, 0.88 - wetness * 0.6 + (hash - 0.5) * 0.1));
+      const rv = Math.round(rough * 255);
+      rd[idx] = rv;
+      rd[idx + 1] = rv;
+      rd[idx + 2] = rv;
+      rd[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  hCtx.putImageData(hImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  // Carve seamless wrapped angular rock fracture seams + delicate branching glowing mineral veins
+  vCtx.fillStyle = '#000000';
+  vCtx.fillRect(0, 0, size, size);
+  const scale = size / 512;
+
+  const strokePolyline = (
+    ctx: CanvasRenderingContext2D,
+    pts: readonly [number, number][],
+    ox: number,
+    oy: number,
+  ): void => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0] + ox, pts[0][1] + oy);
+    for (let s = 1; s < pts.length; s++) {
+      ctx.lineTo(pts[s][0] + ox, pts[s][1] + oy);
+    }
+    ctx.stroke();
+  };
+
+  for (let i = 0; i < 28; i++) {
+    const startX = ((i * 97 + (i % 7) * 31) % 512) * scale;
+    const startY = ((i * 61 + (i % 5) * 47) % 512) * scale;
+    const isGlowingVein = i % 3 === 0;
+    const pts: Array<[number, number]> = [[startX, startY]];
+    let cx = startX;
+    let cy = startY;
+    for (let s = 1; s <= 5; s++) {
+      cx += (26 + ((i * 19 + s * 37) % 34) - 10) * scale;
+      cy += (18 + ((i * 23 + s * 41) % 32) - 8) * scale;
+      pts.push([cx, cy]);
+    }
+
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        // Deep height & albedo cleavage crack
+        hCtx.strokeStyle = 'rgba(20,20,20,0.62)';
+        hCtx.lineWidth = (2.3 + (i % 3) * 0.9) * scale;
+        strokePolyline(hCtx, pts, ox, oy);
+
+        aCtx.strokeStyle = 'rgba(24,28,48,0.48)';
+        aCtx.lineWidth = (2.1 + (i % 2) * 0.8) * scale;
+        strokePolyline(aCtx, pts, ox, oy);
+
+        // Crisp bevel highlight right along one edge of the rock cleavage
+        hCtx.strokeStyle = 'rgba(240,240,240,0.24)';
+        hCtx.lineWidth = 1.15 * scale;
+        strokePolyline(hCtx, pts, ox + 1.4 * scale, oy + 1.4 * scale);
+
+        if (isGlowingVein) {
+          // Soft outer mineral glow + razor-sharp crystal core inside the crack
+          vCtx.lineCap = 'round';
+          vCtx.lineJoin = 'round';
+          vCtx.strokeStyle = 'rgba(130,195,255,0.38)';
+          vCtx.lineWidth = 5.4 * scale;
+          strokePolyline(vCtx, pts, ox, oy);
+
+          vCtx.strokeStyle = 'rgba(255,255,255,0.95)';
+          vCtx.lineWidth = 1.75 * scale;
+          strokePolyline(vCtx, pts, ox, oy);
+
+          // Wet glossy crystal sheen right on the mineral vein
+          rCtx.strokeStyle = 'rgb(36,36,36)';
+          rCtx.lineWidth = 3.2 * scale;
+          strokePolyline(rCtx, pts, ox, oy);
+        }
+      }
+    }
+  }
+
+  const map = new THREE.CanvasTexture(albedoCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightCanvasToNormalMap(heightCanvas, 3.1, 1, 1);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const veinEmissiveMap = new THREE.CanvasTexture(veinCanvas);
+  veinEmissiveMap.colorSpace = THREE.SRGBColorSpace;
+  veinEmissiveMap.wrapS = veinEmissiveMap.wrapT = THREE.RepeatWrapping;
+
+  return { map, normalMap, roughnessMap, veinEmissiveMap };
 }
 
 function createProceduralBumpMap(
@@ -2376,6 +2569,9 @@ export function createWorldMaterials(
   mushroomStemTex.map.anisotropy = maxAniso;
   const mossyBoulderTex = createMossyBoulderTexture();
   mossyBoulderTex.anisotropy = maxAniso;
+  const caveRockTex = createCaveRockStrataTextures(lightweightPbr ? 256 : 512);
+  caveRockTex.map.anisotropy = maxAniso;
+  caveRockTex.normalMap.anisotropy = maxAniso;
   const softSmokeMap = createSoftSmokeTexture();
   const glowHaloMap = createGlowHaloTexture();
 
@@ -2386,6 +2582,10 @@ export function createWorldMaterials(
     organicNormal,
     stoneNormal,
     cliffRockNormal,
+    caveRockTex.map,
+    caveRockTex.normalMap,
+    caveRockTex.roughnessMap,
+    caveRockTex.veinEmissiveMap,
     barkNormal,
     shadowTex,
     waterTex,
@@ -2452,9 +2652,9 @@ export function createWorldMaterials(
     metalness: 0.02,
     vertexColors: true,
   });
-  // Blend crisp powdery Frostglen winter snow AND golden wind-rippled Sunspire desert sand
-  // directly per-pixel on the single terrain mesh (0% grass clipping, 0 alpha overdraw, iPad-fast!)
-  meadowTerrain.customProgramCacheKey = () => 'meadow-terrain-frostglen-desert-v4';
+  // Blend crisp powdery Frostglen winter snow, golden Sunspire desert sand, AND the dark
+  // trodden dirt-and-ash Bandit Hideout clearing directly per-pixel on the single terrain mesh!
+  meadowTerrain.customProgramCacheKey = () => 'meadow-terrain-frostglen-desert-hideout-v5';
   meadowTerrain.onBeforeCompile = (shader) => {
     const fgX = FROSTGLEN_COORDS.x.toFixed(1);
     const fgZ = FROSTGLEN_COORDS.z.toFixed(1);
@@ -2469,6 +2669,12 @@ export function createWorldMaterials(
     const dsRejectSq = Math.pow(SUNSPIRE_RADIUS + 8, 2).toFixed(1);
     const oaX = SUNSPIRE_OASIS_COORDS.x.toFixed(1);
     const oaZ = SUNSPIRE_OASIS_COORDS.z.toFixed(1);
+
+    const bhX = BANDIT_JAIL_COORDS.x.toFixed(1);
+    const bhZ = BANDIT_JAIL_COORDS.z.toFixed(1);
+    const bhIn = (BANDIT_HIDEOUT_RADIUS - 3.6).toFixed(1);
+    const bhOut = (BANDIT_HIDEOUT_RADIUS + 2.4).toFixed(1);
+    const bhRejectSq = Math.pow(BANDIT_HIDEOUT_RADIUS + 8, 2).toFixed(1);
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -2504,6 +2710,20 @@ float sunspireSandMask(vec2 wxz) {
   float ang = atan(d.y, d.x);
   float scallop = sin(ang * 4.0 - 0.6) * 2.3 + cos(ang * 3.0 + 0.9) * 1.6;
   return 1.0 - smoothstep(${dsIn}, ${dsOut}, dist + scallop);
+}
+float banditHideoutDirtMask(vec2 wxz) {
+  vec2 d = wxz - vec2(${bhX}, ${bhZ});
+  float distSq = dot(d, d);
+  if (distSq > ${bhRejectSq}) return 0.0;
+  float dist = sqrt(distSq);
+  float ang = atan(d.y, d.x);
+  float scallop = sin(ang * 5.0 - 0.5) * 1.35 + cos(ang * 3.0 + 0.8) * 1.05;
+  float w = 1.0 - smoothstep(${bhIn}, ${bhOut}, dist + scallop);
+  if (d.y > 5.0 && d.y < 19.5) {
+    float trailW = (1.0 - smoothstep(2.1, 4.4, abs(d.x))) * (1.0 - smoothstep(13.0, 19.5, d.y));
+    w = max(w, trailW);
+  }
+  return w;
 }`,
       )
       .replace(
@@ -2528,6 +2748,19 @@ if (dsSandW > 0.001) {
   float oasisWet = 1.0 - smoothstep(5.5, 11.2, oasisD);
   vec3 oasisTone = mix(sandWarm, vec3(0.56, 0.66, 0.39), oasisWet * 0.52);
   diffuseColor.rgb = mix(diffuseColor.rgb, oasisTone, smoothstep(0.02, 0.74, dsSandW));
+}
+float bhDirtW = banditHideoutDirtMask(vTerrainWorldXZ);
+if (bhDirtW > 0.001) {
+  vec2 bhd = vTerrainWorldXZ - vec2(${bhX}, ${bhZ});
+  float bhR = length(bhd);
+  float grain = 0.5
+    + 0.25 * sin(vTerrainWorldXZ.x * 1.15 + vTerrainWorldXZ.y * 0.85)
+    + 0.25 * cos(vTerrainWorldXZ.x * 0.62 - vTerrainWorldXZ.y * 1.32);
+  vec3 troddenDirt = mix(vec3(0.14, 0.11, 0.09), vec3(0.22, 0.17, 0.13), clamp(grain, 0.0, 1.0));
+  // Darker charred soot & ash ring right around the dungeon cage and smoldering braziers
+  float sootRing = (1.0 - smoothstep(3.2, 7.6, bhR)) * 0.65;
+  vec3 hideoutCol = mix(troddenDirt, vec3(0.08, 0.07, 0.10), sootRing);
+  diffuseColor.rgb = mix(diffuseColor.rgb, hideoutCol, smoothstep(0.04, 0.72, bhDirtW));
 }`,
       )
       .replace(
@@ -2539,6 +2772,9 @@ if (fgSnowW > 0.001) {
 }
 if (dsSandW > 0.001) {
   normal = normalize(mix(normal, fgBaseNormal, smoothstep(0.05, 0.75, dsSandW) * 0.88));
+}
+if (bhDirtW > 0.001) {
+  normal = normalize(mix(normal, fgBaseNormal, smoothstep(0.05, 0.75, bhDirtW) * 0.65));
 }`,
       )
       .replace(
@@ -2549,6 +2785,9 @@ if (fgSnowW > 0.001) {
 }
 if (dsSandW > 0.001) {
   roughnessFactor = mix(roughnessFactor, 0.84, dsSandW);
+}
+if (bhDirtW > 0.001) {
+  roughnessFactor = mix(roughnessFactor, 0.94, bhDirtW);
 }`,
       );
   };
@@ -2859,6 +3098,10 @@ if (dsSandW > 0.001) {
     fabricNormal,
     stoneNormal,
     cliffRockNormal,
+    caveRockMap: caveRockTex.map,
+    caveRockNormal: caveRockTex.normalMap,
+    caveRockRoughnessMap: caveRockTex.roughnessMap,
+    caveVeinEmissiveMap: caveRockTex.veinEmissiveMap,
     barkNormal,
     organicNormal,
     qqVelvetFurMap: velvetFur.map,

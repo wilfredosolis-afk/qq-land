@@ -7,6 +7,8 @@ import {
 } from '../game/qqRealism';
 import { applyQQRealismShader } from './qqShaders';
 import type { WorldMaterials } from './textures';
+import { getSharedQQAccessoryResources } from '../game/builders/qqAccessoryBuilder';
+import { batchStaticMeshesByMaterial } from './scenePerfUtils';
 
 export interface QQEyeRig {
   leftOpenGroup: THREE.Group;
@@ -47,6 +49,8 @@ export interface QQVisualRig {
   animatedCoatMat?: THREE.MeshStandardMaterial;
   animatedBellyMat?: THREE.MeshStandardMaterial;
   animatedAccentMat?: THREE.MeshStandardMaterial;
+  accessoryGroup?: THREE.Group;
+  equippedAccessoryId?: string | null;
 }
 
 export interface ThiefQQRig {
@@ -758,7 +762,6 @@ function createCreatureMaterial(
     map: opts.map ?? null,
     roughnessMap: opts.roughnessMap ?? null,
     normalMap: opts.normalMap ?? null,
-    normalScale: normalScaleVec,
     emissive: opts.emissive ?? 0x000000,
     emissiveMap: opts.emissiveMap ?? null,
     emissiveIntensity: opts.emissiveIntensity ?? 0,
@@ -769,19 +772,28 @@ function createCreatureMaterial(
     depthWrite: opts.depthWrite ?? true,
     side: opts.side ?? THREE.FrontSide,
   };
+  if (normalScaleVec !== undefined) {
+    baseParams.normalScale = normalScaleVec;
+  }
 
-  const mat = mats.lightweightPbr
-    ? new THREE.MeshStandardMaterial(baseParams)
-    : new THREE.MeshPhysicalMaterial({
-        ...baseParams,
-        sheen: opts.sheen ?? 0,
-        sheenRoughness: opts.sheenRoughness ?? 0.56,
-        sheenColor: opts.sheenColor !== undefined ? new THREE.Color(opts.sheenColor) : undefined,
-        clearcoat: opts.clearcoat ?? 0,
-        clearcoatRoughness: opts.clearcoatRoughness ?? 0.22,
-        iridescence: opts.iridescence ?? 0,
-        iridescenceIOR: opts.iridescenceIOR ?? 1.38,
-      });
+  let mat: THREE.MeshStandardMaterial;
+  if (mats.lightweightPbr) {
+    mat = new THREE.MeshStandardMaterial(baseParams);
+  } else {
+    const physParams: THREE.MeshPhysicalMaterialParameters = {
+      ...baseParams,
+      sheen: opts.sheen ?? 0,
+      sheenRoughness: opts.sheenRoughness ?? 0.56,
+      clearcoat: opts.clearcoat ?? 0,
+      clearcoatRoughness: opts.clearcoatRoughness ?? 0.22,
+      iridescence: opts.iridescence ?? 0,
+      iridescenceIOR: opts.iridescenceIOR ?? 1.38,
+    };
+    if (opts.sheenColor !== undefined) {
+      physParams.sheenColor = new THREE.Color(opts.sheenColor);
+    }
+    mat = new THREE.MeshPhysicalMaterial(physParams);
+  }
 
   return applyQQRealismShader(mat, realism);
 }
@@ -904,7 +916,10 @@ const ALL_SHARED_QQ_MODEL_RESOURCES: readonly unknown[] = [
   SHARED_FLOWER_WHITE_MAT,
   SHARED_FLOWER_BLUE_MAT,
   SHARED_DEWDROP_MAT,
+  ...getSharedQQAccessoryResources(),
 ];
+
+const SHARED_QQ_RESOURCE_SET: ReadonlySet<unknown> = new Set(ALL_SHARED_QQ_MODEL_RESOURCES);
 
 /**
  * Returns every module-level shared BufferGeometry and Material owned by `qqModels.ts`
@@ -6244,6 +6259,67 @@ export function buildQQCreatureRig(qq: QQCreature, mats: WorldMaterials): QQVisu
   shadowDisc.position.y = 0.032;
   root.add(shadowDisc);
 
+  // On iPad/mobile (`lightweightPbr`), QQs rely on crisp `shadowDisc` blob contact shadows
+  // rather than dozens of per-limb directional shadow-map draw calls.
+  if (mats.lightweightPbr) {
+    bodyGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        obj.castShadow = false;
+      }
+    });
+  }
+
+  // Merge static, opaque leaf meshes sharing identical materials inside `headGroup` and `bodyGroup`
+  // while leaving every articulated limb, ear, eye, wing, tail, tentacle, flame, and halo untouched.
+  const headExcludes = new Set<THREE.Object3D>([
+    ...ears,
+    ...flamePlumes,
+    ...flameEmbers,
+    ...ambientOrbs,
+  ]);
+  if (eyes) {
+    headExcludes.add(eyes.leftOpenGroup);
+    headExcludes.add(eyes.rightOpenGroup);
+    headExcludes.add(eyes.leftPupilGroup);
+    headExcludes.add(eyes.rightPupilGroup);
+    headExcludes.add(eyes.leftHappyArc);
+    headExcludes.add(eyes.rightHappyArc);
+    headExcludes.add(eyes.leftLid);
+    headExcludes.add(eyes.rightLid);
+  }
+  if (throatSac) headExcludes.add(throatSac);
+  if (haloMesh) headExcludes.add(haloMesh);
+  batchStaticMeshesByMaterial(headGroup, {
+    excludeRoots: headExcludes,
+    protectedResources: SHARED_QQ_RESOURCE_SET,
+    includeHiddenRoot: true,
+    namePrefix: `QQHead_${arch}`,
+  });
+
+  const bodyExcludes = new Set<THREE.Object3D>([
+    headGroup,
+    ...wings,
+    ...wingWrists,
+    ...legs,
+    ...tentacles,
+    ...ears,
+    ...flamePlumes,
+    ...flameEmbers,
+    ...ambientOrbs,
+  ]);
+  if (tail) bodyExcludes.add(tail);
+  if (tailTip) bodyExcludes.add(tailTip);
+  if (haloMesh) bodyExcludes.add(haloMesh);
+  if (capeMesh) bodyExcludes.add(capeMesh);
+  if (innerGlowCore) bodyExcludes.add(innerGlowCore);
+  if (throatSac) bodyExcludes.add(throatSac);
+  batchStaticMeshesByMaterial(bodyGroup, {
+    excludeRoots: bodyExcludes,
+    protectedResources: SHARED_QQ_RESOURCE_SET,
+    includeHiddenRoot: true,
+    namePrefix: `QQBody_${arch}`,
+  });
+
   return {
     root,
     bodyGroup,
@@ -6467,6 +6543,30 @@ export function buildThiefQQRig(mats: WorldMaterials): ThiefQQRig {
   shadowDisc.rotation.x = -Math.PI / 2;
   shadowDisc.position.y = 0.02;
   root.add(shadowDisc);
+
+  if (mats.lightweightPbr) {
+    bodyGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) obj.castShadow = false;
+    });
+  }
+  batchStaticMeshesByMaterial(headGroup, {
+    protectedResources: SHARED_QQ_RESOURCE_SET,
+    includeHiddenRoot: true,
+    namePrefix: 'BanditHead',
+  });
+  batchStaticMeshesByMaterial(bodyGroup, {
+    excludeRoots: new Set<THREE.Object3D>([
+      headGroup,
+      tail,
+      ...legs,
+      lootSack,
+      stolenOrb,
+      stunStarsGroup,
+    ]),
+    protectedResources: SHARED_QQ_RESOURCE_SET,
+    includeHiddenRoot: true,
+    namePrefix: 'BanditBody',
+  });
 
   return {
     root,

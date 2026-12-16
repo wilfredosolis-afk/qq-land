@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { HazardDef, QQCreature } from '../types';
 import type { WorldMaterials } from '../../engine/textures';
+import { batchStaticMeshesByMaterial } from '../../engine/scenePerfUtils';
 import {
   applyVerticalColorGradient,
   createMushroomGillUndersideGeometry,
@@ -51,14 +52,24 @@ export function buildHidingProp(qq: QQCreature, mats: WorldMaterials): PropVisua
     fungi.position.set(0.65, 0.85, 0.45);
     interactivePart.add(log, mossTop, fungi);
   } else if (kind === 'moss_slab') {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.34, 1.35), mats.stoneMasonry);
+    const isPangolinSlab = qq.dna.archetype === 'qq_amethyst_pangolin';
+    const slabW = isPangolinSlab ? 2.25 : 1.75;
+    const slabD = isPangolinSlab ? 1.55 : 1.35;
+    const baseOffsetX = isPangolinSlab ? 0.96 : 0.62;
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(slabW, 0.34, slabD),
+      isPangolinSlab ? mats.spookyStone : mats.stoneMasonry,
+    );
     slab.position.y = 0.58;
     slab.castShadow = true;
     slab.receiveShadow = true;
-    const leftBase = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 1.1), mats.stoneTrim);
-    leftBase.position.set(-0.62, 0.21, 0);
+    const leftBase = new THREE.Mesh(
+      new THREE.BoxGeometry(isPangolinSlab ? 0.26 : 0.32, 0.42, isPangolinSlab ? 1.05 : 1.1),
+      mats.stoneTrim,
+    );
+    leftBase.position.set(-baseOffsetX, 0.21, 0);
     const rightBase = leftBase.clone();
-    rightBase.position.x = 0.62;
+    rightBase.position.x = baseOffsetX;
     const rune = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.32, 6), mats.glowPaper);
     rune.rotation.x = -Math.PI / 2;
     rune.position.y = 0.76;
@@ -369,6 +380,51 @@ export function buildWaystoneRig(mats: WorldMaterials): { root: THREE.Group; gly
   return { root, glyph };
 }
 
+const SHARED_RES_DIRT_MAT = new THREE.MeshStandardMaterial({
+  color: 0x4c3522,
+  roughness: 0.96,
+  metalness: 0.02,
+});
+const SHARED_RES_CLOD_MAT = new THREE.MeshStandardMaterial({
+  color: 0x3b2718,
+  roughness: 0.98,
+  metalness: 0.01,
+});
+const SHARED_RES_LOG_GEO = new THREE.CylinderGeometry(0.16, 0.18, 1.25, 9);
+const SHARED_RES_BAND_GEO = new THREE.TorusGeometry(0.36, 0.032, 6, 14);
+const SHARED_RES_STONE_A_GEO = new THREE.DodecahedronGeometry(0.56, 0);
+const SHARED_RES_STONE_B_GEO = new THREE.DodecahedronGeometry(0.38, 0);
+const SHARED_RES_STONE_C_GEO = new THREE.DodecahedronGeometry(0.32, 0);
+const SHARED_RES_GLINT_GEO = new THREE.OctahedronGeometry(0.16, 0);
+const SHARED_RES_MOUND_GEO = new THREE.SphereGeometry(0.76, 12, 8);
+const SHARED_RES_CLOD_SM_GEO = new THREE.DodecahedronGeometry(0.14, 0);
+const SHARED_RES_CLOD_LG_GEO = new THREE.DodecahedronGeometry(0.19, 0);
+const SHARED_RES_WOOD_TIP_GEO = new THREE.CylinderGeometry(0.055, 0.075, 0.38, 7);
+const SHARED_RES_STONE_TIP_GEO = new THREE.OctahedronGeometry(0.14, 0);
+const SHARED_RES_GLOW_RING_GEO = new THREE.RingGeometry(0.72, 0.88, 22);
+
+const ALL_SHARED_WORLD_PROP_RESOURCES: readonly unknown[] = [
+  SHARED_RES_DIRT_MAT,
+  SHARED_RES_CLOD_MAT,
+  SHARED_RES_LOG_GEO,
+  SHARED_RES_BAND_GEO,
+  SHARED_RES_STONE_A_GEO,
+  SHARED_RES_STONE_B_GEO,
+  SHARED_RES_STONE_C_GEO,
+  SHARED_RES_GLINT_GEO,
+  SHARED_RES_MOUND_GEO,
+  SHARED_RES_CLOD_SM_GEO,
+  SHARED_RES_CLOD_LG_GEO,
+  SHARED_RES_WOOD_TIP_GEO,
+  SHARED_RES_STONE_TIP_GEO,
+  SHARED_RES_GLOW_RING_GEO,
+];
+const SHARED_WORLD_PROP_SET: ReadonlySet<unknown> = new Set(ALL_SHARED_WORLD_PROP_RESOURCES);
+
+export function getSharedWorldPropResources(): readonly unknown[] {
+  return ALL_SHARED_WORLD_PROP_RESOURCES;
+}
+
 /**
  * Builds a collectible Wood bundle (for Campfire fuel) or Stone cluster (for expanding Sanctuary capacity),
  * including a sculpted fresh dirt mound shown when the Bandit buries the resource.
@@ -395,30 +451,31 @@ export function buildResourceNodeRig(
       [0, 0.38, -0.02, 0.03],
     ];
     logOffsets.forEach(([x, y, z, rz]) => {
-      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 1.25, 9), mats.woodBark);
+      const log = new THREE.Mesh(SHARED_RES_LOG_GEO, mats.woodBark);
       log.rotation.x = Math.PI / 2;
       log.rotation.z = rz;
       log.position.set(x, y, z);
-      log.castShadow = true;
+      log.castShadow = !mats.lightweightPbr;
       intactGroup.add(log);
     });
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.032, 6, 14), mats.brassMetal);
+    const band = new THREE.Mesh(SHARED_RES_BAND_GEO, mats.brassMetal);
     band.position.set(0, 0.24, 0);
     intactGroup.add(band);
   } else {
-    const stoneA = new THREE.Mesh(new THREE.DodecahedronGeometry(0.56, 0), mats.mossyBoulder);
+    const stoneA = new THREE.Mesh(SHARED_RES_STONE_A_GEO, mats.mossyBoulder);
     stoneA.scale.set(1.15, 0.85, 1.0);
     stoneA.position.set(0, 0.38, 0);
-    stoneA.castShadow = true;
+    stoneA.castShadow = !mats.lightweightPbr;
     stoneA.receiveShadow = true;
-    const stoneB = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 0), mats.stoneTrim);
+    const stoneB = new THREE.Mesh(SHARED_RES_STONE_B_GEO, mats.stoneTrim);
     stoneB.position.set(0.46, 0.25, 0.24);
     stoneB.rotation.set(0.4, 0.9, 0.2);
-    stoneB.castShadow = true;
-    const stoneC = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), mats.mossyBoulder);
+    const stoneC = new THREE.Mesh(SHARED_RES_STONE_C_GEO, mats.mossyBoulder);
     stoneC.position.set(-0.42, 0.22, -0.18);
     stoneC.rotation.set(0.2, -0.6, 0.5);
-    const glint = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), mats.crystalShard);
+    stoneC.castShadow = !mats.lightweightPbr;
+    stoneC.receiveShadow = true;
+    const glint = new THREE.Mesh(SHARED_RES_GLINT_GEO, mats.crystalShard);
     glint.position.set(0.1, 0.78, 0.05);
     intactGroup.add(stoneA, stoneB, stoneC, glint);
   }
@@ -426,46 +483,47 @@ export function buildResourceNodeRig(
   const buriedMound = new THREE.Group();
   buriedMound.name = `ResourceBuried_${kind}`;
   buriedMound.visible = false;
-  const dirtMat = new THREE.MeshStandardMaterial({
-    color: 0x4c3522,
-    roughness: 0.96,
-    metalness: 0.02,
-  });
-  const clodMat = new THREE.MeshStandardMaterial({
-    color: 0x3b2718,
-    roughness: 0.98,
-    metalness: 0.01,
-  });
-  const moundDome = new THREE.Mesh(new THREE.SphereGeometry(0.76, 12, 8), dirtMat);
+  const moundDome = new THREE.Mesh(SHARED_RES_MOUND_GEO, SHARED_RES_DIRT_MAT);
   moundDome.scale.set(1.18, 0.46, 1.1);
   moundDome.position.y = 0.08;
-  moundDome.castShadow = true;
+  moundDome.castShadow = !mats.lightweightPbr;
   moundDome.receiveShadow = true;
   buriedMound.add(moundDome);
 
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.3;
-    const clod = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14 + (i % 2) * 0.05, 0), clodMat);
+    const clod = new THREE.Mesh(i % 2 === 0 ? SHARED_RES_CLOD_SM_GEO : SHARED_RES_CLOD_LG_GEO, SHARED_RES_CLOD_MAT);
     clod.position.set(Math.cos(a) * 0.74, 0.07, Math.sin(a) * 0.7);
     clod.rotation.set(i * 0.6, i * 0.9, 0.3);
     buriedMound.add(clod);
   }
 
   if (kind === 'wood') {
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.38, 7), mats.woodBark);
+    const tip = new THREE.Mesh(SHARED_RES_WOOD_TIP_GEO, mats.woodBark);
     tip.position.set(0.16, 0.34, 0.08);
     tip.rotation.set(0.45, 0.2, -0.35);
     buriedMound.add(tip);
   } else {
-    const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), mats.crystalShard);
+    const tip = new THREE.Mesh(SHARED_RES_STONE_TIP_GEO, mats.crystalShard);
     tip.position.set(-0.12, 0.36, 0.06);
     tip.rotation.set(0.25, 0.5, 0.3);
     buriedMound.add(tip);
   }
   root.add(buriedMound);
 
+  batchStaticMeshesByMaterial(intactGroup, {
+    protectedResources: SHARED_WORLD_PROP_SET,
+    includeHiddenRoot: true,
+    namePrefix: `ResIntact_${kind}`,
+  });
+  batchStaticMeshesByMaterial(buriedMound, {
+    protectedResources: SHARED_WORLD_PROP_SET,
+    includeHiddenRoot: true,
+    namePrefix: `ResBuried_${kind}`,
+  });
+
   const glowRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.72, 0.88, 22),
+    SHARED_RES_GLOW_RING_GEO,
     new THREE.MeshBasicMaterial({
       color: kind === 'wood' ? 0xf59e0b : 0x93c5fd,
       transparent: true,

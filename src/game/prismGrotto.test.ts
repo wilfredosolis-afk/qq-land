@@ -1,15 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CAVERN_CHAMBER_ARCHWAYS,
+  CAVERN_DRIP_EMITTERS,
+  CAVERN_LANTERN_POSTS,
   CAVERN_PLAYABLE_RADIUS,
   CAVERN_POOL_CENTER,
   CAVERN_POOL_RADIUS,
   CAVERN_RETURN_PORTAL_COORDS,
+  CAVERN_SKYLIGHT_COORDS,
   CAVERN_SPAWN_POINT,
+  CAVERN_STATIC_COLLIDERS,
+  CAVERN_VAULT_STAIRS,
   CAVERN_WATER_Y,
   WATERFALL_PORTAL_LOCAL_Z,
   cavernFloorHeightAt,
   computeCavernBouncyMushrooms,
+  getCavernCeilingHeightAt,
+  getCavernChamberAt,
   getCavernSecretQQSpecs,
   getCavernWaterAt,
   getWaterfallPortalWorldCoords,
@@ -45,7 +53,13 @@ import {
   evaluateEarnedBadges,
   recordQQDiscoveryInAlmanac,
 } from './trophyAlmanac';
-import { RAINBOW_WATERFALL_COVE_COORDS, WATER_LEVEL } from './terrain';
+import {
+  RAINBOW_WATERFALL_CLIFF_COORDS,
+  RAINBOW_WATERFALL_COVE_COORDS,
+  WATER_LEVEL,
+  WORLD_RADIUS,
+  groundHeightAt,
+} from './terrain';
 
 test('Rainbow Waterfall secret portal sits directly behind the waterfall curtain with a clear return exit', () => {
   const wf = getWaterfallPortalWorldCoords();
@@ -58,6 +72,46 @@ test('Rainbow Waterfall secret portal sits directly behind the waterfall curtain
   // Exit landing lies out in front of the curtain, well outside the trigger zone so players never bounce back in!
   const portalToExit = Math.hypot(wf.exitX - wf.x, wf.exitZ - wf.z);
   assert.ok(portalToExit >= 5.5, `Expected exit >= 5.5m from portal, got ${portalToExit.toFixed(2)}`);
+
+  // Recessed waterfall grotto alcove stays strictly below WATER_LEVEL across the portal chute
+  // (both exact heightfield AND bilinearly sampled on 108-seg desktop & 80-seg iPad terrain meshes!)
+  const seed = 420;
+  const sinY = Math.sin(wf.yaw);
+  const cosY = Math.cos(wf.yaw);
+  for (const lx of [-3.5, 0, 3.5]) {
+    for (const lz of [-10.5, -8.2, -5.8]) {
+      const wx = RAINBOW_WATERFALL_COVE_COORDS.x + lx * cosY + lz * sinY;
+      const wz = RAINBOW_WATERFALL_COVE_COORDS.z - lx * sinY + lz * cosY;
+      const gh = groundHeightAt(wx, wz, seed);
+      assert.ok(
+        gh < WATER_LEVEL - 0.35,
+        `Waterfall portal alcove (${lx}, ${lz}) must stay carved below WATER_LEVEL, got ${gh.toFixed(2)}`,
+      );
+    }
+  }
+  const distCliff = Math.hypot(
+    RAINBOW_WATERFALL_COVE_COORDS.x - RAINBOW_WATERFALL_CLIFF_COORDS.x,
+    RAINBOW_WATERFALL_COVE_COORDS.z - RAINBOW_WATERFALL_CLIFF_COORDS.z,
+  );
+  assert.ok(distCliff > 14);
+  for (const segs of [108, 80]) {
+    const step = (WORLD_RADIUS * 2) / segs;
+    const gx = Math.floor((wf.x + WORLD_RADIUS) / step);
+    const gz = Math.floor((wf.z + WORLD_RADIUS) / step);
+    const tx = (wf.x + WORLD_RADIUS) / step - gx;
+    const tz = (wf.z + WORLD_RADIUS) / step - gz;
+    const hAt = (ix: number, iz: number) =>
+      groundHeightAt(-WORLD_RADIUS + ix * step, -WORLD_RADIUS + iz * step, seed);
+    const interp =
+      hAt(gx, gz) * (1 - tx) * (1 - tz) +
+      hAt(gx + 1, gz) * tx * (1 - tz) +
+      hAt(gx, gz + 1) * (1 - tx) * tz +
+      hAt(gx + 1, gz + 1) * tx * tz;
+    assert.ok(
+      interp < WATER_LEVEL - 0.15,
+      `Interpolated ${segs}-seg terrain at waterfall portal must not clip above water, got ${interp.toFixed(2)}`,
+    );
+  }
 });
 
 test('Prism Grotto floor heightfield keeps crystal pool submerged and spawn terrace + north dais dry', () => {
@@ -339,4 +393,74 @@ test('18/17 Safe + 2 Held regression: secret Prism Grotto VIPs never block the f
   assert.equal(secured.victory, true);
   assert.equal(secured.state.securedIds.length, 20);
   assert.equal(getSanctuarySlotSummary(secured.state, allQQs).allSurfaceSecured, true);
+});
+
+test('V.2.6B multi-chamber Prism Grotto archways, ceiling vault, stairs, lanterns, and drip emitters stay clear and aligned', () => {
+  // 1. Chamber classification covers all 3 distinct interconnected rooms
+  assert.equal(getCavernChamberAt(CAVERN_SPAWN_POINT.x, CAVERN_SPAWN_POINT.z), 'entry_grotto');
+  assert.equal(getCavernChamberAt(CAVERN_RETURN_PORTAL_COORDS.x, CAVERN_RETURN_PORTAL_COORDS.z), 'entry_grotto');
+  assert.equal(getCavernChamberAt(CAVERN_POOL_CENTER.x, CAVERN_POOL_CENTER.z), 'echo_pool');
+  assert.equal(getCavernChamberAt(-16, -9), 'echo_pool');
+  assert.equal(getCavernChamberAt(0, -24.2), 'amethyst_vault');
+
+  // 2. Skylight sits squarely in the Entry Grotto above the spawn-to-portal corridor with generous headroom
+  assert.equal(getCavernChamberAt(CAVERN_SKYLIGHT_COORDS.x, CAVERN_SKYLIGHT_COORDS.z), 'entry_grotto');
+  assert.ok(getCavernCeilingHeightAt(CAVERN_SKYLIGHT_COORDS.x, CAVERN_SKYLIGHT_COORDS.z) > 14);
+
+  // 3. Sculpted vault ceiling clears all 3 bouncy cave-shrooms and every natural stone archway crown
+  const shrooms = computeCavernBouncyMushrooms();
+  for (const s of shrooms) {
+    const ceilY = getCavernCeilingHeightAt(s.x, s.z);
+    assert.ok(ceilY > s.domeCrownY + 8, `Ceiling at ${s.id} must give generous bounce headroom (${ceilY} vs ${s.domeCrownY})`);
+  }
+  assert.ok(CAVERN_CHAMBER_ARCHWAYS.length >= 4);
+  for (const arch of CAVERN_CHAMBER_ARCHWAYS) {
+    const midX = (arch.pierA.x + arch.pierB.x) * 0.5;
+    const midZ = (arch.pierA.z + arch.pierB.z) * 0.5;
+    const ceilY = getCavernCeilingHeightAt(midX, midZ);
+    assert.ok(ceilY > arch.crownY + 4, `Arch ${arch.id} crown (${arch.crownY}) must fit beneath vault ceiling (${ceilY})`);
+    assert.ok(arch.crownY - arch.thickness >= 8.2, `Arch ${arch.id} must give generous third-person camera clearance`);
+  }
+
+  // 4. Vault stairway floor ramp rises monotonically from startZ (-10.8) to endZ (-18.0) matching CAVERN_VAULT_STAIRS
+  let prevH = -Infinity;
+  for (let i = 0; i <= CAVERN_VAULT_STAIRS.stepCount; i++) {
+    const t = i / CAVERN_VAULT_STAIRS.stepCount;
+    const z = CAVERN_VAULT_STAIRS.startZ - t * (CAVERN_VAULT_STAIRS.startZ - CAVERN_VAULT_STAIRS.endZ);
+    const h = cavernFloorHeightAt(0, z);
+    const expected = CAVERN_VAULT_STAIRS.startY + t * (CAVERN_VAULT_STAIRS.endY - CAVERN_VAULT_STAIRS.startY);
+    assert.ok(Math.abs(h - expected) < 0.02, `Stair ramp at z=${z.toFixed(2)} should match ${expected.toFixed(2)}, got ${h.toFixed(2)}`);
+    assert.ok(h >= prevH, `Stair ramp must increase monotonically at z=${z.toFixed(2)}`);
+    prevH = h;
+  }
+
+  // 5. All static colliders (arch piers, partition spurs, geode screens) & explorer lanterns stay clear of key landmarks
+  const secretSpecs = getCavernSecretQQSpecs();
+  for (const col of CAVERN_STATIC_COLLIDERS) {
+    assert.ok(isInsideCavernBounds(col.x, col.z), `Collider (${col.x}, ${col.z}) must sit inside cavern bounds`);
+    assert.ok(Math.hypot(col.x - CAVERN_SPAWN_POINT.x, col.z - CAVERN_SPAWN_POINT.z) - col.r > 4.5);
+    assert.ok(Math.hypot(col.x - CAVERN_RETURN_PORTAL_COORDS.x, col.z - CAVERN_RETURN_PORTAL_COORDS.z) - col.r > 6.0);
+    assert.ok(Math.hypot(col.x - CAVERN_POOL_CENTER.x, col.z - CAVERN_POOL_CENTER.z) - col.r > CAVERN_POOL_RADIUS + 2.0);
+    // Central Entry walkway and Vault stairway corridor stay completely open
+    assert.ok(!(Math.abs(col.x) - col.r < 6.5 && col.z > -20 && col.z < 24), `Collider (${col.x}, ${col.z}) encroaches on main corridor`);
+    for (const q of secretSpecs) {
+      assert.ok(Math.hypot(col.x - q.x, col.z - q.z) - col.r > 2.2, `Collider (${col.x}, ${col.z}) blocks secret QQ ${q.id}`);
+    }
+    for (const m of shrooms) {
+      assert.ok(Math.hypot(col.x - m.x, col.z - m.z) - col.r > m.capRadius + 1.5, `Collider (${col.x}, ${col.z}) clips shroom ${m.id}`);
+    }
+  }
+  for (const lp of CAVERN_LANTERN_POSTS) {
+    assert.ok(isInsideCavernBounds(lp.x, lp.z));
+    assert.ok(Math.hypot(lp.x - CAVERN_POOL_CENTER.x, lp.z - CAVERN_POOL_CENTER.z) > CAVERN_POOL_RADIUS + 1.8);
+    assert.ok(cavernFloorHeightAt(lp.x, lp.z) > CAVERN_WATER_Y + 0.15, `Lantern ${lp.id} must sit on dry ground`);
+  }
+
+  // 6. All stalactite water-drip emitters sit strictly over the Central Echo Pool well below the ceiling
+  assert.ok(CAVERN_DRIP_EMITTERS.length >= 10);
+  for (const em of CAVERN_DRIP_EMITTERS) {
+    const dPool = Math.hypot(em.x - CAVERN_POOL_CENTER.x, em.z - CAVERN_POOL_CENTER.z);
+    assert.ok(dPool < CAVERN_POOL_RADIUS - 1.0, `Drip (${em.x}, ${em.z}) must fall inside Crystal Pool`);
+    assert.ok(em.ceilingY > CAVERN_WATER_Y + 12, `Drip ceiling (${em.ceilingY}) should be high overhead`);
+  }
 });

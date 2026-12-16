@@ -89,4 +89,10 @@ test('computeQQVisualScale reduces Octopus and Divine QQs by 20% while preservin
   const expectedDivine = 1.28 * 1.18 * 0.8;
   assert.ok(Math.abs(divinePhoenix - expectedDivine) < 1e-6);
   assert.ok(Math.abs(divineWyrm - expectedDivine) < 1e-6);
+
+  // 3 secret Prism Grotto cave QQs are scaled down by 10%
+  for (const arch of ['qq_crystal_bat', 'qq_glow_gecko'] as const) {
+    assert.ok(Math.abs(computeQQVisualScale(arch, 'rare', 1.0) - standardRare * 0.9) < 1e-6);
+  }
+  assert.ok(Math.abs(computeQQVisualScale('qq_amethyst_pangolin', 'legendary', 1.14) - 1.14 * 1.18 * 0.9) < 1e-6);
 });

@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { ArrowLeft, Globe, Music } from 'lucide-react';
+import { ArrowLeft, Box, Download, Globe, Music } from 'lucide-react';
+import {
+  GLB_EXPORT_TARGETS,
+  formatGlbByteSize,
+  type GlbExportResult,
+  type GlbExportTargetId,
+} from '../engine/gltfExporterTool';
 import {
   BANDIT_CHASE_ATTRIBUTION,
   MENU_MUSIC_ATTRIBUTION,
@@ -11,6 +17,7 @@ import {
 import {
   LANGUAGE_OPTIONS,
   getLocalizedAtmosphere,
+  getLocalizedGlbTargetLabel,
   getLocalizedRarityLabel,
   getLocalizedResonanceLabel,
   getUi,
@@ -37,6 +44,8 @@ interface StatusModalProps {
   onChangeLanguage: (lang: Language) => void;
   onToggleMusic: () => void;
   onToggleWeatherAccents: () => void;
+  showDevExport?: boolean;
+  onExportGlb?: (targetId: GlbExportTargetId) => Promise<GlbExportResult>;
 }
 
 function formatTime(sec: number): string {
@@ -64,9 +73,14 @@ export function StatusModal({
   onChangeLanguage,
   onToggleMusic,
   onToggleWeatherAccents,
+  showDevExport = false,
+  onExportGlb,
 }: StatusModalProps) {
   const ui = getUi(language);
   const [showCredits, setShowCredits] = useState(false);
+  const [showGlbExport, setShowGlbExport] = useState(false);
+  const [exportingId, setExportingId] = useState<GlbExportTargetId | null>(null);
+  const [exportStatus, setExportStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const audioCredits = [
     { label: ui.menuMusicCreditLabel, attr: MENU_MUSIC_ATTRIBUTION },
@@ -78,6 +92,109 @@ export function StatusModal({
   ];
 
   if (mode === 'paused') {
+    if (showGlbExport && showDevExport && onExportGlb) {
+      return (
+        <div
+          className="fixed inset-0 z-30 flex items-center justify-center safe-area-modal bg-[#0a1013]/72"
+          role="dialog"
+          aria-modal="true"
+          aria-label={ui.glbExportTitle}
+        >
+          <div
+            data-testid="glb-export-panel"
+            className="w-full max-w-[440px] max-h-[90dvh] overflow-y-auto touch-scroll rounded-2xl bg-[#152227] border border-[#38bdf8]/45 shadow-[0_24px_60px_rgba(4,8,10,0.85)] p-5 sm:p-6 flex flex-col gap-3.5"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#162a34] border border-[#38bdf8]/35 flex items-center justify-center shrink-0 mt-0.5">
+                <Box className="w-4 h-4 text-[#67e8f9]" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="font-display text-xl font-bold text-[#fbf4e1]">
+                  {ui.glbExportTitle}
+                </h2>
+                <p className="text-xs text-[#c7bfa9] mt-0.5">{ui.glbExportSubtitle}</p>
+              </div>
+            </div>
+
+            {exportStatus && (
+              <div
+                data-testid="glb-export-status"
+                className={`rounded-xl px-3 py-2 text-xs font-semibold border ${
+                  exportStatus.ok
+                    ? 'bg-[#153328] border-[#34d399]/50 text-[#a7f3d0]'
+                    : 'bg-[#36181c] border-[#f87171]/50 text-[#fecaca]'
+                }`}
+              >
+                {exportStatus.text}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              {GLB_EXPORT_TARGETS.map((target) => {
+                const isBusy = exportingId === target.id;
+                const label = getLocalizedGlbTargetLabel(target.id, target.defaultLabel, language);
+                return (
+                  <div
+                    key={target.id}
+                    className="rounded-xl bg-[#1a292e] border border-[#e6c57a]/18 px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#fbf4e1] truncate">{label}</div>
+                      <div className="text-[10px] text-[#9bb0bc] font-mono-num truncate">
+                        {target.filename}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`glb-export-btn-${target.id}`}
+                      disabled={exportingId !== null}
+                      onClick={async () => {
+                        setExportingId(target.id);
+                        setExportStatus(null);
+                        try {
+                          const res = await onExportGlb(target.id);
+                          setExportStatus(
+                            res.ok
+                              ? {
+                                  ok: true,
+                                  text: ui.glbExportSuccess(
+                                    res.filename,
+                                    formatGlbByteSize(res.bytes),
+                                  ),
+                                }
+                              : {
+                                  ok: false,
+                                  text: ui.glbExportError(res.error ?? 'Unknown error'),
+                                },
+                          );
+                        } finally {
+                          setExportingId(null);
+                        }
+                      }}
+                      className="shrink-0 min-h-[34px] px-2.5 py-1 rounded-lg bg-[#1d3a46] hover:bg-[#264b5b] disabled:opacity-55 border border-[#38bdf8]/40 text-[#bae6fd] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Download className="w-3 h-3" aria-hidden="true" />
+                      {isBusy ? ui.glbExportExporting : ui.glbExportDownload}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              data-testid="glb-export-back-btn"
+              onClick={() => setShowGlbExport(false)}
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#1f3137] hover:bg-[#294048] text-[#fbf4e1] font-semibold text-sm border border-[#e6c57a]/30 cursor-pointer transition-colors active:scale-[0.98] inline-flex items-center justify-center gap-2"
+            >
+              <ArrowLeft className="w-4 h-4 text-[#e6c57a]" aria-hidden="true" />
+              {ui.creditsBack}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     if (showCredits) {
       return (
         <div
@@ -293,6 +410,20 @@ export function StatusModal({
                 {ui.creditsButton}
               </button>
             </div>
+            {showDevExport && onExportGlb && (
+              <button
+                type="button"
+                data-testid="pause-glb-export-btn"
+                onClick={() => {
+                  setExportStatus(null);
+                  setShowGlbExport(true);
+                }}
+                className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-[#13252d] hover:bg-[#1a333e] text-[#7dd3fc] font-medium text-xs border border-[#38bdf8]/30 cursor-pointer transition-colors active:scale-[0.98] inline-flex items-center justify-center gap-1.5"
+              >
+                <Box className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                {ui.glbExportButton}
+              </button>
+            )}
           </div>
         </div>
       </div>

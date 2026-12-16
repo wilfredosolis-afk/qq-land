@@ -12,6 +12,7 @@ export type ShopItemCategory =
   | 'guardian_cloak'
   | 'guardian_hat'
   | 'guardian_aura'
+  | 'qq_accessory'
   | 'sanctuary_theme'
   | 'treat_boost'
   | 'firework_pack';
@@ -34,6 +35,7 @@ export interface ShopItemDef {
   readonly price: number;
   readonly repeatable: boolean;
   readonly cosmeticId?: string;
+  readonly accessoryId?: string;
   readonly sanctuaryThemeId?: string;
   readonly treatEffect?: ShopTreatEffect;
   readonly robloxSlot: RobloxMonetizationSlot;
@@ -245,6 +247,92 @@ export const SHOP_CATALOG: readonly ShopItemDef[] = [
     repeatable: true,
     treatEffect: { kind: 'gale_leap', durationSec: 25, potency: 1.25 },
     robloxSlot: 'soft_currency',
+  },
+
+  // --- V.2.7: Sanctuary Boutique (QQ Companion Accessories & Deluxe Camp Themes) ---
+  {
+    id: 'boutique_acc_tiny_crown',
+    vendor: 'sanctuary_trader',
+    category: 'qq_accessory',
+    name: 'Tiny Sun Crown',
+    description: 'A miniature gleaming golden crown with a sky-blue jewel for any befriended QQ.',
+    currency: 'star_pearls',
+    price: 30,
+    repeatable: false,
+    accessoryId: 'acc_tiny_crown',
+    robloxSlot: 'game_pass',
+  },
+  {
+    id: 'boutique_acc_wizard_hat',
+    vendor: 'sanctuary_trader',
+    category: 'qq_accessory',
+    name: 'Starlight Wizard Hat',
+    description: 'Pointy indigo-violet stargazer hat tied with a golden sparkle band.',
+    currency: 'star_pearls',
+    price: 25,
+    repeatable: false,
+    accessoryId: 'acc_wizard_hat',
+    robloxSlot: 'game_pass',
+  },
+  {
+    id: 'boutique_acc_leaf_beret',
+    vendor: 'sanctuary_trader',
+    category: 'qq_accessory',
+    name: 'Sprout Leaf Beret',
+    description: 'Jaunty forest-green beret topped with a tiny curled sprout and dewdrop.',
+    currency: 'sun_tokens',
+    price: 30,
+    repeatable: false,
+    accessoryId: 'acc_leaf_beret',
+    robloxSlot: 'soft_currency',
+  },
+  {
+    id: 'boutique_acc_winter_scarf',
+    vendor: 'sanctuary_trader',
+    category: 'qq_accessory',
+    name: 'Cozy Berry Scarf',
+    description: 'Snuggly woven crimson-and-cream scarf with fluttering knit tails.',
+    currency: 'sun_tokens',
+    price: 35,
+    repeatable: false,
+    accessoryId: 'acc_winter_scarf',
+    robloxSlot: 'soft_currency',
+  },
+  {
+    id: 'boutique_acc_prism_charm',
+    vendor: 'sanctuary_trader',
+    category: 'qq_accessory',
+    name: 'Prism Star Charm',
+    description: 'A glowing cyan-and-amethyst collar pendant crafted from Prism Grotto crystals.',
+    currency: 'star_pearls',
+    price: 40,
+    repeatable: false,
+    accessoryId: 'acc_prism_charm',
+    robloxSlot: 'game_pass',
+  },
+  {
+    id: 'sanctuary_theme_observatory',
+    vendor: 'sanctuary_trader',
+    category: 'sanctuary_theme',
+    name: 'Art Deco Observatory Theme',
+    description: 'Crowns your Sanctuary in a midnight astrolabe ring, brass star bollards, and a spinning armillary.',
+    currency: 'star_pearls',
+    price: 65,
+    repeatable: false,
+    sanctuaryThemeId: 'art_deco_observatory',
+    robloxSlot: 'game_pass',
+  },
+  {
+    id: 'sanctuary_theme_prism_geode',
+    vendor: 'sanctuary_trader',
+    category: 'sanctuary_theme',
+    name: 'Prism Geode Sanctuary Theme',
+    description: 'Adorns your Sanctuary with glowing amethyst-cyan pillars and floating crystal shards.',
+    currency: 'star_pearls',
+    price: 75,
+    repeatable: false,
+    sanctuaryThemeId: 'prism_geode',
+    robloxSlot: 'game_pass',
   },
 ] as const;
 

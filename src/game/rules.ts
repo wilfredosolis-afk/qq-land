@@ -38,6 +38,15 @@ import {
   type GuardianPlayerSlot,
   type GuardianStyleSelection,
 } from './cosmetics';
+import { equipQQAccessoryInMap } from './qqAccessories';
+import {
+  claimDailyBounty,
+  createDailyBountyBoard,
+  getLocalDayKey,
+  recordBountyEvent,
+  type DailyBountyBoardState,
+  type DailyBountyKind,
+} from './dailyBounties';
 
 /**
  * Balanced Sanctuary & Campfire pacing constants:
@@ -102,9 +111,14 @@ export interface GameRulesState {
   iceFountainInstalled: boolean;
   guardianStyle: GuardianStyleSelection;
   p2GuardianStyle: GuardianStyleSelection;
+  equippedQQAccessories: Record<string, string>;
+  dailyBounties: DailyBountyBoardState;
 }
 
-export function createInitialRulesState(qqs: readonly QQCreature[]): GameRulesState {
+export function createInitialRulesState(
+  qqs: readonly QQCreature[],
+  dayKey: string = getLocalDayKey(),
+): GameRulesState {
   // Start with the first 4 riddles unlocked (including the Hero Otter lead!)
   const starterRiddles = qqs.slice(0, 4).map((q) => q.id);
   const startTier = getSanctuaryTier(1);
@@ -157,6 +171,8 @@ export function createInitialRulesState(qqs: readonly QQCreature[]): GameRulesSt
     iceFountainInstalled: false,
     guardianStyle: getDefaultGuardianStyle('p1'),
     p2GuardianStyle: getDefaultGuardianStyle('p2'),
+    equippedQQAccessories: {},
+    dailyBounties: createDailyBountyBoard(dayKey),
   };
 }
 
@@ -1327,6 +1343,94 @@ export function equipSanctuaryThemeInState(
   return {
     ...state,
     shopInventory: nextShop,
+  };
+}
+
+/**
+ * Equips or clears an unlocked 3D companion accessory on a specific QQ by ID.
+ */
+export function equipQQAccessoryInState(
+  state: GameRulesState,
+  qqId: string,
+  accessoryId: string | null,
+): { state: GameRulesState; changed: boolean } {
+  if (!state.collectedIds.includes(qqId)) {
+    return { state, changed: false };
+  }
+  const { map, changed } = equipQQAccessoryInMap(
+    state.equippedQQAccessories ?? {},
+    qqId,
+    accessoryId,
+    state.shopInventory.ownedItemIds,
+  );
+  if (!changed) return { state, changed: false };
+  return {
+    state: {
+      ...state,
+      equippedQQAccessories: map,
+    },
+    changed: true,
+  };
+}
+
+/**
+ * Advances any matching unclaimed Daily Bounty goals for a gameplay event.
+ */
+export function recordDailyBountyEventInState(
+  state: GameRulesState,
+  kind: DailyBountyKind,
+  amount = 1,
+): { state: GameRulesState; changed: boolean; newlyCompletedIds: string[] } {
+  const outcome = recordBountyEvent(state.dailyBounties, kind, amount);
+  if (!outcome.changed) {
+    return { state, changed: false, newlyCompletedIds: [] };
+  }
+  return {
+    state: {
+      ...state,
+      dailyBounties: outcome.state,
+    },
+    changed: true,
+    newlyCompletedIds: outcome.newlyCompletedIds,
+  };
+}
+
+/**
+ * Claims a completed Daily Bounty, awarding Star Pearls, Sun Tokens, and (on all 3) the streak bonus.
+ */
+export function claimDailyBountyInState(
+  state: GameRulesState,
+  bountyId: string,
+): {
+  state: GameRulesState;
+  claimed: boolean;
+  pearlsAwarded: number;
+  tokensAwarded: number;
+  allThreeBonusTriggered: boolean;
+} {
+  const outcome = claimDailyBounty(state.dailyBounties, bountyId);
+  if (!outcome.claimed) {
+    return {
+      state,
+      claimed: false,
+      pearlsAwarded: 0,
+      tokensAwarded: 0,
+      allThreeBonusTriggered: false,
+    };
+  }
+  let nextShop = awardCurrency(state.shopInventory, 'star_pearls', outcome.pearlsAwarded);
+  nextShop = awardCurrency(nextShop, 'sun_tokens', outcome.tokensAwarded);
+  return {
+    state: {
+      ...state,
+      dailyBounties: outcome.state,
+      shopInventory: nextShop,
+      score: state.score + 75 + (outcome.allThreeBonusTriggered ? 150 : 0),
+    },
+    claimed: true,
+    pearlsAwarded: outcome.pearlsAwarded,
+    tokensAwarded: outcome.tokensAwarded,
+    allThreeBonusTriggered: outcome.allThreeBonusTriggered,
   };
 }
 

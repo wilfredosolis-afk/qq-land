@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  batchStaticMeshesByMaterial,
   collectProtectedResources,
   disposeObjectSubtree,
   freezeStaticSubtree,
@@ -131,4 +132,88 @@ test('precompileSceneShaders temporarily reveals hidden shader groups during com
   assert.equal(childVisibleDuringCompile, true);
   assert.equal(hiddenParty.visible, false);
   assert.equal(hiddenAurora.visible, false);
+});
+
+test('batchStaticMeshesByMaterial merges opaque matching meshes, skips excluded/special nodes, and protects shared geometries', () => {
+  const root = new THREE.Group();
+  root.name = 'TestLandmark';
+  root.position.set(10, 2, -4);
+
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x888888 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x99eeff, transparent: true, opacity: 0.4 });
+  const shaderMat = new THREE.ShaderMaterial();
+
+  const sharedGeo = new THREE.BoxGeometry(1, 1, 1);
+  let sharedDisposed = 0;
+  sharedGeo.dispose = () => { sharedDisposed++; };
+
+  const privateGeo = new THREE.BoxGeometry(1, 2, 1);
+  let privateDisposed = 0;
+  privateGeo.dispose = () => { privateDisposed++; };
+
+  // 3 opaque static stone meshes (1 nested + mirrored with negative scale) -> 1 batched mesh
+  const m1 = new THREE.Mesh(sharedGeo, stoneMat);
+  m1.castShadow = true;
+  m1.position.set(1, 0, 0);
+  const holder = new THREE.Group();
+  holder.position.set(0, 3, 0);
+  const m2 = new THREE.Mesh(privateGeo, stoneMat);
+  m2.castShadow = true;
+  m2.scale.set(-1, 1, 1);
+  holder.add(m2);
+  const m3 = new THREE.Mesh(sharedGeo, stoneMat);
+  m3.castShadow = true;
+  m3.position.set(-2, 0, 1);
+
+  // Different shadow flag -> separate singleton (not merged into m1/m2/m3)
+  const mNoShadow = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), stoneMat);
+  mNoShadow.castShadow = false;
+
+  // Excluded animated child, noBatch child, hidden child, transparent, shader, InstancedMesh
+  const animated = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), stoneMat);
+  animated.castShadow = true;
+  const noBatch = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), stoneMat);
+  noBatch.castShadow = true;
+  noBatch.userData.noBatch = true;
+  const hidden = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), stoneMat);
+  hidden.castShadow = true;
+  hidden.visible = false;
+  const glass1 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), glassMat);
+  const glass2 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), glassMat);
+  const sh1 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shaderMat);
+  const sh2 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shaderMat);
+  const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), stoneMat, 4);
+  inst.castShadow = true;
+
+  root.add(m1, holder, m3, mNoShadow, animated, noBatch, hidden, glass1, glass2, sh1, sh2, inst);
+
+  const stats = batchStaticMeshesByMaterial(root, {
+    excludeRoots: new Set<THREE.Object3D>([animated]),
+    protectedResources: new Set<unknown>([sharedGeo, stoneMat]),
+    namePrefix: 'Unit',
+  });
+
+  assert.equal(stats.bucketsMerged, 1);
+  assert.equal(stats.meshesRemoved, 3);
+  assert.equal(stats.meshesCreated, 1);
+  assert.equal(sharedDisposed, 0, 'Protected shared geometry must never be disposed');
+  assert.equal(privateDisposed, 1, 'Replaced private geometry must be disposed once');
+
+  // Empty unnamed holder group pruned, excluded/special nodes untouched
+  assert.equal(holder.parent, null);
+  assert.equal(animated.parent, root);
+  assert.equal(noBatch.parent, root);
+  assert.equal(hidden.parent, root);
+  assert.equal(mNoShadow.parent, root);
+  assert.equal(glass1.parent, root);
+  assert.equal(glass2.parent, root);
+  assert.equal(sh1.parent, root);
+  assert.equal(sh2.parent, root);
+  assert.equal(inst.parent, root);
+
+  const batched = root.getObjectByName('Batched_Unit_0') as THREE.Mesh | undefined;
+  assert.ok(batched && batched.isMesh);
+  // 3 boxes * 12 triangles * 3 indices = 108 indices preserved
+  assert.equal(batched.geometry.index?.count, 108);
+  assert.equal(batched.castShadow, true);
 });

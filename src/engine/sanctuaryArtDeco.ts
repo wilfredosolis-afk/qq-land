@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { WorldMaterials } from './textures';
 import type { ArtDecoRewardId } from '../game/cottageQuests';
+import { batchStaticMeshesByMaterial } from './scenePerfUtils';
 
 export interface SanctuaryArtDecoRig {
   root: THREE.Group;
@@ -551,6 +552,228 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
   frostThemeGroup.visible = false;
   root.add(frostThemeGroup);
 
+  // =========================================================================
+  // 8. ART DECO OBSERVATORY CAMP THEME (Deluxe Sanctuary Boutique Theme)
+  // Midnight-indigo astrolabe ring, brass star bollards & rotating armillary
+  // =========================================================================
+  const obsIndigoMat = new THREE.MeshStandardMaterial({
+    color: '#1e1b4b',
+    roughness: 0.34,
+    metalness: 0.42,
+    emissive: '#312e81',
+    emissiveIntensity: 0.24,
+  });
+  const obsStarGlassMat = new THREE.MeshStandardMaterial({
+    color: '#fef08a',
+    emissive: '#facc15',
+    emissiveIntensity: 1.15,
+    roughness: 0.16,
+    metalness: 0.12,
+  });
+
+  const observatoryThemeGroup = new THREE.Group();
+  observatoryThemeGroup.name = 'Sanctuary_ArtDecoObservatoryTheme';
+
+  const obsOuterRing = new THREE.Mesh(
+    new THREE.RingGeometry(8.18, 8.92, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0x312e81,
+      transparent: true,
+      opacity: 0.66,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  obsOuterRing.rotation.x = -Math.PI / 2;
+  obsOuterRing.position.y = 0.032;
+  observatoryThemeGroup.add(obsOuterRing);
+
+  const obsBrassRing = new THREE.Mesh(
+    new THREE.RingGeometry(8.5, 8.62, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  obsBrassRing.rotation.x = -Math.PI / 2;
+  obsBrassRing.position.y = 0.036;
+  observatoryThemeGroup.add(obsBrassRing);
+
+  const obsBollardBodyGeo = new THREE.CylinderGeometry(0.22, 0.32, 1.08, 8);
+  const obsBollardCapGeo = new THREE.CylinderGeometry(0.3, 0.24, 0.14, 8);
+  const obsBollardHaloGeo = new THREE.TorusGeometry(0.28, 0.032, 6, 16);
+  const obsStarGeo = new THREE.OctahedronGeometry(0.18, 0);
+
+  for (let b = 0; b < 8; b++) {
+    const ba = (b / 8) * Math.PI * 2;
+    const bx = Math.cos(ba) * 9.35;
+    const bz = Math.sin(ba) * 9.35;
+    if (bz > 7.8 && Math.abs(bx) < 3.2) continue;
+    const bollard = new THREE.Group();
+    bollard.name = `Observatory_StarBollard_${b}`;
+    bollard.position.set(bx, 0, bz);
+
+    const body = new THREE.Mesh(obsBollardBodyGeo, obsIndigoMat);
+    body.position.y = 0.54;
+    const cap = new THREE.Mesh(obsBollardCapGeo, decoGoldMat);
+    cap.position.y = 1.12;
+    const halo = new THREE.Mesh(obsBollardHaloGeo, decoGoldMat);
+    halo.position.y = 1.48;
+    halo.rotation.y = ba;
+    const star = new THREE.Mesh(obsStarGeo, obsStarGlassMat);
+    star.position.y = 1.48;
+    star.scale.set(0.85, 1.25, 0.85);
+    bollard.add(body, cap, halo, star);
+    observatoryThemeGroup.add(bollard);
+  }
+
+  // Twin-ring rotating golden armillary astrolabe above the North Grand Arch
+  const obsArmillaryPivot = new THREE.Group();
+  obsArmillaryPivot.name = 'Observatory_ArmillaryAstrolabe';
+  obsArmillaryPivot.position.set(0, 7.6, -6.9);
+
+  const obsArmillaryOuter = new THREE.Mesh(
+    new THREE.TorusGeometry(1.18, 0.055, 8, 32),
+    decoGoldMat,
+  );
+  const obsArmillaryInner = new THREE.Mesh(
+    new THREE.TorusGeometry(0.86, 0.044, 8, 28),
+    decoGoldMat,
+  );
+  obsArmillaryInner.rotation.x = Math.PI / 3;
+  const obsArmillaryEquinox = new THREE.Mesh(
+    new THREE.TorusGeometry(1.02, 0.028, 6, 28),
+    obsStarGlassMat,
+  );
+  obsArmillaryEquinox.rotation.x = Math.PI / 2;
+  const obsArmillaryCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), obsStarGlassMat);
+  obsArmillaryPivot.add(
+    obsArmillaryOuter,
+    obsArmillaryInner,
+    obsArmillaryEquinox,
+    obsArmillaryCore,
+  );
+  observatoryThemeGroup.add(obsArmillaryPivot);
+
+  observatoryThemeGroup.visible = false;
+  root.add(observatoryThemeGroup);
+
+  // =========================================================================
+  // 9. PRISM GEODE SANCTUARY THEME (Deluxe Sanctuary Boutique Theme)
+  // Luminous amethyst-cyan ring, slate crystal pillars & bobbing prism shards
+  // =========================================================================
+  const geodeSlateMat = new THREE.MeshStandardMaterial({
+    color: '#252136',
+    roughness: 0.62,
+    metalness: 0.18,
+  });
+  const geodeAmethystMat = new THREE.MeshStandardMaterial({
+    color: '#c084fc',
+    emissive: '#9333ea',
+    emissiveIntensity: 0.92,
+    roughness: 0.18,
+    metalness: 0.14,
+  });
+  const geodeCyanMat = new THREE.MeshStandardMaterial({
+    color: '#67e8f9',
+    emissive: '#06b6d4',
+    emissiveIntensity: 0.95,
+    roughness: 0.16,
+    metalness: 0.14,
+  });
+
+  const prismGeodeThemeGroup = new THREE.Group();
+  prismGeodeThemeGroup.name = 'Sanctuary_PrismGeodeTheme';
+
+  const geodeOuterRing = new THREE.Mesh(
+    new THREE.RingGeometry(8.2, 8.9, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xa855f7,
+      transparent: true,
+      opacity: 0.5,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  geodeOuterRing.rotation.x = -Math.PI / 2;
+  geodeOuterRing.position.y = 0.032;
+  prismGeodeThemeGroup.add(geodeOuterRing);
+
+  const geodeInnerRing = new THREE.Mesh(
+    new THREE.RingGeometry(8.02, 8.18, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  geodeInnerRing.rotation.x = -Math.PI / 2;
+  geodeInnerRing.position.y = 0.035;
+  prismGeodeThemeGroup.add(geodeInnerRing);
+
+  const geodeBaseGeo = new THREE.CylinderGeometry(0.28, 0.42, 0.88, 6);
+  const geodeSpireGeo = new THREE.ConeGeometry(0.18, 0.92, 6);
+
+  for (let b = 0; b < 8; b++) {
+    const ba = (b / 8) * Math.PI * 2;
+    const bx = Math.cos(ba) * 9.35;
+    const bz = Math.sin(ba) * 9.35;
+    if (bz > 7.8 && Math.abs(bx) < 3.2) continue;
+    const pillar = new THREE.Group();
+    pillar.name = `PrismGeode_Pillar_${b}`;
+    pillar.position.set(bx, 0, bz);
+
+    const base = new THREE.Mesh(geodeBaseGeo, geodeSlateMat);
+    base.position.y = 0.44;
+    const mainSpire = new THREE.Mesh(geodeSpireGeo, b % 2 === 0 ? geodeAmethystMat : geodeCyanMat);
+    mainSpire.position.y = 1.24;
+    const sideSpire = new THREE.Mesh(geodeSpireGeo, b % 2 === 0 ? geodeCyanMat : geodeAmethystMat);
+    sideSpire.scale.set(0.68, 0.66, 0.68);
+    sideSpire.position.set(0.22, 0.96, 0.08);
+    sideSpire.rotation.z = -0.34;
+    const sideSpire2 = new THREE.Mesh(geodeSpireGeo, geodeAmethystMat);
+    sideSpire2.scale.set(0.56, 0.56, 0.56);
+    sideSpire2.position.set(-0.2, 0.92, -0.06);
+    sideSpire2.rotation.z = 0.36;
+    pillar.add(base, mainSpire, sideSpire, sideSpire2);
+    prismGeodeThemeGroup.add(pillar);
+  }
+
+  // North Arch radiating crystal crest
+  for (let c = -2; c <= 2; c++) {
+    const crestShard = new THREE.Mesh(
+      geodeSpireGeo,
+      Math.abs(c) === 1 ? geodeCyanMat : geodeAmethystMat,
+    );
+    const scaleY = 1.35 - Math.abs(c) * 0.24;
+    crestShard.scale.set(0.95, scaleY, 0.95);
+    crestShard.position.set(c * 0.62, 6.72 - Math.abs(c) * 0.14, -6.92);
+    crestShard.rotation.z = -c * 0.22;
+    prismGeodeThemeGroup.add(crestShard);
+  }
+
+  // 4 gently bobbing prism shards hovering around the upper Sanctuary perimeter
+  const geodeFloatingShards: THREE.Mesh[] = [];
+  const geodeFloatGeo = new THREE.OctahedronGeometry(0.32, 0);
+  const shardAngles = [Math.PI * 0.2, Math.PI * 0.8, Math.PI * 1.25, Math.PI * 1.75];
+  for (let i = 0; i < shardAngles.length; i++) {
+    const a = shardAngles[i];
+    const shard = new THREE.Mesh(geodeFloatGeo, i % 2 === 0 ? geodeCyanMat : geodeAmethystMat);
+    shard.name = `PrismGeode_FloatingShard_${i}`;
+    shard.scale.set(0.72, 1.55, 0.72);
+    shard.position.set(Math.cos(a) * 7.45, 3.6, Math.sin(a) * 7.45);
+    prismGeodeThemeGroup.add(shard);
+    geodeFloatingShards.push(shard);
+  }
+
+  prismGeodeThemeGroup.visible = false;
+  root.add(prismGeodeThemeGroup);
+
   const groups: Record<ArtDecoRewardId, THREE.Group> = {
     deco_sunburst_arch: sunburstGroup,
     deco_obelisk_lanterns: obeliskGroup,
@@ -619,6 +842,8 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
   const setSanctuaryTheme = (themeId: string | null) => {
     oasisThemeGroup.visible = themeId === 'sunspire_oasis';
     frostThemeGroup.visible = themeId === 'frostglen_ice';
+    observatoryThemeGroup.visible = themeId === 'art_deco_observatory';
+    prismGeodeThemeGroup.visible = themeId === 'prism_geode';
   };
 
   const animate = (dt: number, timeSec: number) => {
@@ -679,7 +904,56 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
         orb.position.y = 1.78 + Math.sin(timeSec * 2.1 + i * 1.5) * 0.05;
       }
     }
+
+    if (observatoryThemeGroup.visible) {
+      obsArmillaryOuter.rotation.y = timeSec * 0.42;
+      obsArmillaryOuter.rotation.z = Math.sin(timeSec * 0.55) * 0.16;
+      obsArmillaryInner.rotation.y = -timeSec * 0.78;
+      obsArmillaryInner.rotation.x = Math.PI / 3 + Math.cos(timeSec * 0.45) * 0.18;
+      obsArmillaryEquinox.rotation.z = timeSec * 0.28;
+      obsArmillaryCore.rotation.y = timeSec * 1.4;
+      obsArmillaryCore.position.y = Math.sin(timeSec * 2.0) * 0.06;
+    }
+
+    if (prismGeodeThemeGroup.visible) {
+      for (let i = 0; i < geodeFloatingShards.length; i++) {
+        const shard = geodeFloatingShards[i];
+        shard.rotation.y = timeSec * 0.9 * (i % 2 === 0 ? 1 : -1) + i;
+        shard.position.y = 3.6 + Math.sin(timeSec * 1.85 + i * 1.4) * 0.24;
+      }
+    }
   };
+
+  // Merge repeated static parts inside each architectural reward & theme group while keeping
+  // every individually animated sub-part (armillary rings, floating shards/gems, lanterns, spire) free.
+  const animatedArtDeco = new Set<THREE.Object3D>([
+    ...floatingSpireGems,
+    ...urnOrbs,
+    ...oasisFloatingLanterns,
+    iceFountainSpire,
+    iceFountainRing,
+    iceFountainHalo,
+    obsArmillaryPivot,
+    ...geodeFloatingShards,
+  ]);
+  const allThemeGroups = [
+    sunburstGroup,
+    obeliskGroup,
+    zigguratGroup,
+    oasisLanternGroup,
+    iceFountainGroup,
+    oasisThemeGroup,
+    frostThemeGroup,
+    observatoryThemeGroup,
+    prismGeodeThemeGroup,
+  ];
+  for (let i = 0; i < allThemeGroups.length; i++) {
+    batchStaticMeshesByMaterial(allThemeGroups[i], {
+      excludeRoots: animatedArtDeco,
+      includeHiddenRoot: true,
+      namePrefix: allThemeGroups[i].name || `SanctuaryDeco_${i}`,
+    });
+  }
 
   const dynamicGroups: THREE.Object3D[] = [
     sunburstGroup,
@@ -687,6 +961,8 @@ export function buildSanctuaryArtDecoRig(mats: WorldMaterials): SanctuaryArtDeco
     zigguratGroup,
     oasisLanternGroup,
     iceFountainGroup,
+    obsArmillaryPivot,
+    ...geodeFloatingShards,
   ];
 
   return {

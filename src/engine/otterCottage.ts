@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WorldMaterials } from './textures';
+import { computeSmokePuffState } from '../game/visualPolish';
 
 export interface OtterDinerRig {
   root: THREE.Group;
@@ -22,7 +23,7 @@ export interface OtterCottageRig {
   candleFlame: THREE.Mesh;
   hearthFlame: THREE.Group;
   interiorLight: THREE.PointLight;
-  chimneySmoke: THREE.Mesh[];
+  chimneySmoke: THREE.Sprite[];
   feastServed: boolean;
   feastSteamSprites: THREE.Sprite[];
   setSalmonFeastServed: (served: boolean) => void;
@@ -565,19 +566,9 @@ export function buildOtterFamilyCottageRig(mats: WorldMaterials): OtterCottageRi
   chimneyCap.position.set(0.76, 5.92, -1.35);
   root.add(chimney, chimneyCap);
 
-  const smokeMat = new THREE.MeshBasicMaterial({
-    color: '#f8fafc',
-    transparent: true,
-    opacity: 0.38,
-    depthWrite: false,
-  });
-  const chimneySmoke: THREE.Mesh[] = [];
-  for (let i = 0; i < 4; i++) {
-    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), smokeMat.clone());
-    puff.position.set(0.76, 6.2 + i * 0.65, -1.35);
-    root.add(puff);
-    chimneySmoke.push(puff);
-  }
+  // Soft radial-faded translucent chimney smoke wisps matching the Sanctuary Campfire
+  const chimneySmoke = createCottageChimneySmoke(mats, mats.lightweightPbr ? 4 : 5, 0.76, 6.08, -1.35);
+  chimneySmoke.forEach((puff) => root.add(puff));
 
   // 5. Cozy Furnished Interior: Stone Hearth, Mantel, Framed River Art, Cupboard & Pendant Lamp!
   const hearthBase = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 0.62), mats.stoneTrim);
@@ -686,6 +677,7 @@ export function buildOtterFamilyCottageRig(mats: WorldMaterials): OtterCottageRi
 
   // Central Everyday River-Trout Platter (swapped for the grand Steaming Silver Salmon Feast when delivered!)
   const defaultPlatterGroup = new THREE.Group();
+  defaultPlatterGroup.userData.noBatch = true;
   const platter = new THREE.Mesh(
     new THREE.CylinderGeometry(0.28, 0.24, 0.032, 16),
     new THREE.MeshStandardMaterial({ color: '#e5dcc8', roughness: 0.45 }),
@@ -719,6 +711,7 @@ export function buildOtterFamilyCottageRig(mats: WorldMaterials): OtterCottageRi
 
   // GRAND GARNISHED SILVER KING SALMON FEAST PLATTER + RISING STEAM (revealed when player offers Salmon!)
   const salmonFeastGroup = new THREE.Group();
+  salmonFeastGroup.userData.noBatch = true;
   salmonFeastGroup.position.set(tableX, tableTopY + 0.068, tableZ);
   salmonFeastGroup.visible = false;
 
@@ -975,6 +968,63 @@ export function buildOtterFamilyCottageRig(mats: WorldMaterials): OtterCottageRi
 }
 
 /**
+ * Creates soft radial-faded translucent chimney smoke sprites reusing `mats.softSmokeMap`
+ * so cottage chimneys match the Sanctuary Campfire's cozy wispy smoke instead of white spheres.
+ */
+export function createCottageChimneySmoke(
+  mats: WorldMaterials,
+  count: number,
+  flueX: number,
+  flueY: number,
+  flueZ: number,
+): THREE.Sprite[] {
+  const puffs: THREE.Sprite[] = [];
+  for (let i = 0; i < count; i++) {
+    const puffMat = new THREE.SpriteMaterial({
+      map: mats.softSmokeMap,
+      color: 0xf4ede2,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    const puff = new THREE.Sprite(puffMat);
+    puff.position.set(flueX, flueY + i * 0.55, flueZ);
+    puff.scale.setScalar(0.85);
+    puffs.push(puff);
+  }
+  animateCottageChimneySmoke(puffs, 0, 0, flueX, flueY, flueZ);
+  return puffs;
+}
+
+/**
+ * Animates cottage chimney smoke sprites with the exact same `computeSmokePuffState`
+ * fade-in/expand/drift/fade-out curve used by the Sanctuary Campfire chimney.
+ */
+export function animateCottageChimneySmoke(
+  smoke: THREE.Sprite[],
+  timeSec: number,
+  phaseOffset = 0,
+  flueX = 0.76,
+  flueY = 6.08,
+  flueZ = -1.35,
+): void {
+  const n = smoke.length;
+  for (let idx = 0; idx < n; idx++) {
+    const puff = smoke[idx];
+    puff.visible = true;
+    const cycle = (timeSec * 0.24 + phaseOffset + idx / n) % 1;
+    const st = computeSmokePuffState(cycle, idx, timeSec, 0.85);
+    puff.position.set(
+      flueX + st.x * 0.62,
+      flueY + (st.y - 5.45) * 0.68,
+      flueZ + st.z * 0.62,
+    );
+    puff.scale.setScalar(st.scale * 0.68);
+    (puff.material as THREE.SpriteMaterial).opacity = st.opacity * 0.82;
+  }
+}
+
+/**
  * Animates the little otter family happily eating dinner inside their cottage,
  * flickering the table candle & hearth fire, drifting soft smoke above the chimney
  * and warm steam off the Garnished Silver Salmon Platter, and triggering an excited
@@ -992,19 +1042,8 @@ export function animateOtterFamilyCottage(
   rig.hearthFlame.scale.set(1 + flicker * 0.25, 1 + flicker * 0.75, 1 + flicker * 0.25);
   rig.interiorLight.intensity = (rig.feastServed ? 4.95 : 4.45) + flicker * 0.55;
 
-  // Drift cozy chimney smoke puffs gently skyward
-  rig.chimneySmoke.forEach((puff, idx) => {
-    const cycle = (timeSec * 0.34 + idx * 0.25) % 1;
-    puff.position.set(
-      0.76 + Math.sin(timeSec * 0.9 + idx * 1.4) * (0.14 + cycle * 0.36),
-      6.12 + cycle * 2.5,
-      -1.35 + Math.cos(timeSec * 0.7 + idx) * (0.08 + cycle * 0.22),
-    );
-    const s = 0.65 + cycle * 1.45;
-    puff.scale.setScalar(s);
-    const mat = puff.material as THREE.MeshBasicMaterial;
-    mat.opacity = Math.sin(cycle * Math.PI) * 0.36;
-  });
+  // Drift soft wispy chimney smoke gently skyward (matching Sanctuary Campfire)
+  animateCottageChimneySmoke(rig.chimneySmoke, timeSec, 0.0);
 
   // Gentle rising warm steam wisps drifting off the Garnished Silver Salmon Platter!
   if (rig.feastServed) {

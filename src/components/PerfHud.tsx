@@ -69,28 +69,32 @@ export const PerfHud = memo(function PerfHud({ engineRef }: PerfHudProps) {
     <aside
       data-testid="perf-hud"
       aria-label="Performance Monitor"
-      className="fixed top-2.5 left-1/2 -translate-x-1/2 z-50 pointer-events-none select-none flex items-center gap-2.5 px-3 py-1 rounded-full bg-[#0b1318]/85 border border-[#e6c57a]/30 backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.45)] font-mono text-[11px] leading-none text-[#e7dec8] whitespace-nowrap"
+      className="fixed top-1 left-1/2 -translate-x-1/2 lg:top-auto lg:bottom-2.5 lg:left-3 lg:translate-x-0 z-50 pointer-events-none select-none flex flex-row lg:flex-col lg:items-start items-center gap-x-2 gap-y-0.5 px-2.5 py-1 lg:px-3 lg:py-1.5 rounded-full lg:rounded-xl bg-[#0b1318]/86 border border-[#e6c57a]/30 backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.45)] font-mono text-[10px] leading-tight text-[#e7dec8] whitespace-nowrap"
     >
-      <span className="uppercase tracking-wider text-[10px] text-[#e6c57a]/80 font-semibold">
-        PERF
-      </span>
-      <span ref={fpsRef} className="font-semibold text-[#6ee7b7]">
-        -- fps
-      </span>
-      <span className="text-[#e6c57a]/35">·</span>
-      <span ref={msRef}>-- ms</span>
-      <span className="text-[#e6c57a]/35">·</span>
-      <span ref={callsRef}>-- calls</span>
-      <span className="text-[#e6c57a]/35">·</span>
-      <span ref={trisRef}>-- tris</span>
-      <span className="text-[#e6c57a]/35">·</span>
-      <span ref={dprRef} className="text-[#93c5fd]">
-        --x
-      </span>
-      <span className="text-[#e6c57a]/35 hidden sm:inline">·</span>
-      <span ref={memRef} className="text-[#c7bfa9] hidden sm:inline">
-        -- static · -- geo · -- tex
-      </span>
+      <div className="flex items-center gap-1.5">
+        <span className="uppercase tracking-wider text-[9px] text-[#e6c57a]/80 font-semibold">
+          PERF
+        </span>
+        <span ref={fpsRef} className="font-semibold text-[#6ee7b7]">
+          -- fps
+        </span>
+        <span className="text-[#e6c57a]/35">·</span>
+        <span ref={msRef}>-- ms</span>
+        <span className="text-[#e6c57a]/35">·</span>
+        <span ref={callsRef}>-- calls</span>
+        <span className="text-[#e6c57a]/35">·</span>
+        <span ref={trisRef}>-- tris</span>
+      </div>
+      <div className="hidden sm:flex items-center gap-1.5">
+        <span className="text-[#e6c57a]/35 lg:hidden">·</span>
+        <span ref={dprRef} className="text-[#93c5fd]">
+          --x
+        </span>
+        <span className="text-[#e6c57a]/35">·</span>
+        <span ref={memRef} className="text-[#c7bfa9]">
+          -- static · -- geo · -- tex
+        </span>
+      </div>
     </aside>
   );
 });

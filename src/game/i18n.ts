@@ -1,4 +1,5 @@
 import type { GuardianEmoteId } from './cosmetics';
+import type { DailyBountyKind } from './dailyBounties';
 import type { TrophyBadgeId } from './trophyAlmanac';
 import type {
   ArtDecoRewardId,
@@ -974,6 +975,47 @@ export interface UiStrings {
   creditsTitle: string;
   creditsSubtitle: string;
   creditsBack: string;
+  // V.2.7 Daily Bounties, Sanctuary Boutique (QQ Dress-Up & Themes) & Dev GLB Exporter
+  hudBountiesTitle: string;
+  bountiesEyebrow: string;
+  bountiesTitle: string;
+  bountiesSubtitle: string;
+  bountiesStreak: (days: number) => string;
+  bountiesAllBonusLabel: (claimed: number, total: number, bonusPearls: number) => string;
+  bountiesAllBonusDone: string;
+  bountiesClaim: string;
+  bountiesClaimed: string;
+  bountiesInProgress: string;
+  bountiesVisitBoutique: string;
+  bannerBountyReady: string;
+  bannerBountyClaimed: (pearls: number, tokens: number) => string;
+  bannerBountyAllClaimed: (pearls: number, tokens: number, streak: number) => string;
+  wardrobeTabGuardian: string;
+  wardrobeTabQQDressUp: string;
+  wardrobeTabCampThemes: string;
+  wardrobePickQQ: string;
+  wardrobeNoQQsYet: string;
+  wardrobeAccessoriesSection: string;
+  wardrobeNoneAccessory: string;
+  wardrobeSlotHead: string;
+  wardrobeSlotNeck: string;
+  wardrobeBuy: string;
+  wardrobeEquip: string;
+  wardrobeEquipped: string;
+  wardrobeFree: string;
+  wardrobeNeedMore: (missing: number, currency: string) => string;
+  wardrobeThemesSubtitle: string;
+  wardrobeVendorOasis: string;
+  wardrobeVendorPippin: string;
+  wardrobeVendorBoutique: string;
+  wardrobeVendorDefault: string;
+  glbExportButton: string;
+  glbExportTitle: string;
+  glbExportSubtitle: string;
+  glbExportDownload: string;
+  glbExportExporting: string;
+  glbExportSuccess: (filename: string, size: string) => string;
+  glbExportError: (reason: string) => string;
   resumeExploration: string;
   generateNewSeed: string;
   returnToTitle: string;
@@ -1206,7 +1248,10 @@ export interface UiStrings {
   bannerSunfireDateFound: (collected: number, target: number) => string;
   bannerOasisQuestAccepted: string;
   bannerOasisQuestCompleted: (tokens: number, pearls: number) => string;
-  bannerShopBought: (name: string, vendor?: 'oasis_bazaar' | 'pippin_frost_scoops') => string;
+  bannerShopBought: (
+    name: string,
+    vendor?: 'oasis_bazaar' | 'pippin_frost_scoops' | 'sanctuary_trader',
+  ) => string;
   bannerShopNotEnough: (missing: number, currencyLabel: string) => string;
   bannerShopEquipped: (name: string) => string;
   bannerShopTreatUsed: (name: string) => string;
@@ -1441,6 +1486,49 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     creditsTitle: 'Music & Audio Credits',
     creditsSubtitle: 'Music and sound effects used in QQ Land',
     creditsBack: 'Back',
+    hudBountiesTitle: 'Daily Bounties',
+    bountiesEyebrow: 'Daily Star Board',
+    bountiesTitle: 'Daily Bounties',
+    bountiesSubtitle: 'Finish today’s 3 fun goals to earn Star Pearls for QQ hats and Deluxe Camp Themes!',
+    bountiesStreak: (days) => (days === 1 ? '1-Day Streak' : `${days}-Day Streak`),
+    bountiesAllBonusLabel: (claimed, total, bonusPearls) =>
+      `Finish all 3 (${claimed}/${total}) for +${bonusPearls} bonus Star Pearls`,
+    bountiesAllBonusDone: 'All 3 Daily Bounties claimed! Bonus Star Pearls earned!',
+    bountiesClaim: 'Claim',
+    bountiesClaimed: 'Claimed',
+    bountiesInProgress: 'Keep Going',
+    bountiesVisitBoutique: 'Dress Up QQs',
+    bannerBountyReady: 'Daily Bounty complete! Open the Bounties board to claim your reward!',
+    bannerBountyClaimed: (pearls, tokens) =>
+      `Bounty claimed! +${pearls} Star Pearls · +${tokens} Sun Tokens!`,
+    bannerBountyAllClaimed: (pearls, tokens, streak) =>
+      `All 3 Bounties done! +${pearls} Star Pearls · +${tokens} Sun Tokens · ${streak}-day streak!`,
+    wardrobeTabGuardian: 'Guardian',
+    wardrobeTabQQDressUp: 'QQ Dress-Up',
+    wardrobeTabCampThemes: 'Camp Themes',
+    wardrobePickQQ: 'Choose a Befriended QQ',
+    wardrobeNoQQsYet: 'Befriend any QQ in the valley first to dress them up in cute hats and scarves!',
+    wardrobeAccessoriesSection: 'Companion Accessories',
+    wardrobeNoneAccessory: 'No Accessory',
+    wardrobeSlotHead: 'Hat',
+    wardrobeSlotNeck: 'Neck',
+    wardrobeBuy: 'Buy',
+    wardrobeEquip: 'Equip',
+    wardrobeEquipped: 'Wearing',
+    wardrobeFree: 'Free',
+    wardrobeNeedMore: (missing, currency) => `Need ${missing} more ${currency}`,
+    wardrobeThemesSubtitle: 'Transform your Sanctuary Campfire ring into a new magical look!',
+    wardrobeVendorOasis: 'Oasis Bazaar',
+    wardrobeVendorPippin: 'Frost Scoops',
+    wardrobeVendorBoutique: 'Boutique',
+    wardrobeVendorDefault: 'Starter',
+    glbExportButton: 'Roblox .glb Export',
+    glbExportTitle: 'Export 3D Assets (.glb)',
+    glbExportSubtitle: 'Download clean binary GLB meshes for Roblox Studio or Blender.',
+    glbExportDownload: 'Export .glb',
+    glbExportExporting: 'Exporting...',
+    glbExportSuccess: (filename, size) => `Saved ${filename} (${size})`,
+    glbExportError: (reason) => `Export failed: ${reason}`,
     resumeExploration: 'Keep Playing',
     generateNewSeed: 'Start a New World',
     returnToTitle: 'Back to Title',
@@ -1671,7 +1759,9 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     bannerShopBought: (name, vendor) =>
       vendor === 'pippin_frost_scoops'
         ? `Bought ${name} from Chef Pippin!`
-        : `Bought ${name} from Merchant Scorch!`,
+        : vendor === 'sanctuary_trader'
+          ? `Unlocked ${name} at the Sanctuary Boutique!`
+          : `Bought ${name} from Merchant Scorch!`,
     bannerShopNotEnough: (missing, currencyLabel) => `Need ${missing} more ${currencyLabel}!`,
     bannerShopEquipped: (name) => `Equipped ${name}!`,
     bannerShopTreatUsed: (name) => `Used ${name}! Golden boost active!`,
@@ -1944,6 +2034,49 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     creditsTitle: 'Créditos de Música y Audio',
     creditsSubtitle: 'Música y efectos de sonido usados en QQ Land',
     creditsBack: 'Volver',
+    hudBountiesTitle: 'Retos Diarios',
+    bountiesEyebrow: 'Tablón Estelar',
+    bountiesTitle: 'Retos Diarios',
+    bountiesSubtitle: '¡Completa los 3 retos de hoy para ganar Perlas Estelares, gorritos QQ y temas de campamento!',
+    bountiesStreak: (days) => (days === 1 ? 'Racha de 1 día' : `Racha de ${days} días`),
+    bountiesAllBonusLabel: (claimed, total, bonusPearls) =>
+      `Completa los 3 (${claimed}/${total}) por +${bonusPearls} Perlas extra`,
+    bountiesAllBonusDone: '¡Todos los retos reclamados! ¡Bono de Perlas ganado!',
+    bountiesClaim: 'Reclamar',
+    bountiesClaimed: 'Reclamado',
+    bountiesInProgress: 'En curso',
+    bountiesVisitBoutique: 'Vestir QQs',
+    bannerBountyReady: '¡Reto diario listo! ¡Abre el tablón para reclamar tu premio!',
+    bannerBountyClaimed: (pearls, tokens) =>
+      `¡Reto reclamado! +${pearls} Perlas Estelares · +${tokens} Monedas Solares!`,
+    bannerBountyAllClaimed: (pearls, tokens, streak) =>
+      `¡3 retos completados! +${pearls} Perlas · +${tokens} Monedas · ¡Racha de ${streak} días!`,
+    wardrobeTabGuardian: 'Guardián',
+    wardrobeTabQQDressUp: 'Vestir QQs',
+    wardrobeTabCampThemes: 'Temas',
+    wardrobePickQQ: 'Elige un QQ amigo',
+    wardrobeNoQQsYet: '¡Hazte amigo de un QQ en el valle para ponerle gorritos y bufandas!',
+    wardrobeAccessoriesSection: 'Accesorios para QQs',
+    wardrobeNoneAccessory: 'Sin accesorio',
+    wardrobeSlotHead: 'Gorro',
+    wardrobeSlotNeck: 'Cuello',
+    wardrobeBuy: 'Comprar',
+    wardrobeEquip: 'Poner',
+    wardrobeEquipped: 'Puesto',
+    wardrobeFree: 'Gratis',
+    wardrobeNeedMore: (missing, currency) => `Faltan ${missing} ${currency}`,
+    wardrobeThemesSubtitle: '¡Dale un estilo mágico nuevo a tu Campamento Santuario!',
+    wardrobeVendorOasis: 'Bazar Oasis',
+    wardrobeVendorPippin: 'Heladería',
+    wardrobeVendorBoutique: 'Boutique',
+    wardrobeVendorDefault: 'Inicial',
+    glbExportButton: 'Exportar .glb (Roblox)',
+    glbExportTitle: 'Exportar Modelos 3D (.glb)',
+    glbExportSubtitle: 'Descarga mallas GLB limpias para Roblox Studio o Blender.',
+    glbExportDownload: 'Exportar',
+    glbExportExporting: 'Exportando...',
+    glbExportSuccess: (filename, size) => `Guardado ${filename} (${size})`,
+    glbExportError: (reason) => `Error al exportar: ${reason}`,
     resumeExploration: 'Seguir Jugando',
     generateNewSeed: 'Crear Nuevo Mundo',
     returnToTitle: 'Volver al Inicio',
@@ -2174,7 +2307,9 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     bannerShopBought: (name, vendor) =>
       vendor === 'pippin_frost_scoops'
         ? `¡Compraste ${name} en la Heladería de Pippin!`
-        : `¡Compraste ${name} en el Bazar de Scorch!`,
+        : vendor === 'sanctuary_trader'
+          ? `¡Desbloqueaste ${name} en la Boutique del Santuario!`
+          : `¡Compraste ${name} en el Bazar de Scorch!`,
     bannerShopNotEnough: (missing, currencyLabel) => `¡Te faltan ${missing} ${currencyLabel}!`,
     bannerShopEquipped: (name) => `¡Te pusiste ${name}!`,
     bannerShopTreatUsed: (name) => `¡Usaste ${name}! ¡Impulso dorado activo!`,
@@ -2447,6 +2582,49 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     creditsTitle: 'Musik- & Audio-Credits',
     creditsSubtitle: 'Musik und Soundeffekte in QQ Land',
     creditsBack: 'Zurück',
+    hudBountiesTitle: 'Tagesaufgaben',
+    bountiesEyebrow: 'Sternentafel',
+    bountiesTitle: 'Tagesaufgaben',
+    bountiesSubtitle: 'Schaffe heute alle 3 Aufgaben für Sternperlen, QQ-Hüte und Lager-Stile!',
+    bountiesStreak: (days) => (days === 1 ? '1 Tag Serie' : `${days} Tage Serie`),
+    bountiesAllBonusLabel: (claimed, total, bonusPearls) =>
+      `Alle 3 schaffen (${claimed}/${total}) für +${bonusPearls} Bonus-Sternperlen`,
+    bountiesAllBonusDone: 'Alle 3 Tagesaufgaben abgeholt! Bonus-Sternperlen erhalten!',
+    bountiesClaim: 'Abholen',
+    bountiesClaimed: 'Abgeholt',
+    bountiesInProgress: 'Weiter so',
+    bountiesVisitBoutique: 'QQs anziehen',
+    bannerBountyReady: 'Tagesaufgabe fertig! Öffne die Tafel zum Abholen!',
+    bannerBountyClaimed: (pearls, tokens) =>
+      `Belohnung abgeholt! +${pearls} Sternperlen · +${tokens} Sonnenmünzen!`,
+    bannerBountyAllClaimed: (pearls, tokens, streak) =>
+      `Alle 3 geschafft! +${pearls} Sternperlen · +${tokens} Sonnenmünzen · ${streak} Tage Serie!`,
+    wardrobeTabGuardian: 'Wächter',
+    wardrobeTabQQDressUp: 'QQ-Mode',
+    wardrobeTabCampThemes: 'Lager-Stile',
+    wardrobePickQQ: 'Wähle ein befreundetes QQ',
+    wardrobeNoQQsYet: 'Freunde dich zuerst mit einem QQ an, um ihm Hüte und Schals anzuziehen!',
+    wardrobeAccessoriesSection: 'QQ-Accessoires',
+    wardrobeNoneAccessory: 'Kein Accessoire',
+    wardrobeSlotHead: 'Hut',
+    wardrobeSlotNeck: 'Hals',
+    wardrobeBuy: 'Kaufen',
+    wardrobeEquip: 'Anlegen',
+    wardrobeEquipped: 'Getragen',
+    wardrobeFree: 'Gratis',
+    wardrobeNeedMore: (missing, currency) => `Noch ${missing} ${currency} nötig`,
+    wardrobeThemesSubtitle: 'Verwandle dein Lagerfeuer in einen zauberhaften neuen Stil!',
+    wardrobeVendorOasis: 'Oasen-Basar',
+    wardrobeVendorPippin: 'Eisstand',
+    wardrobeVendorBoutique: 'Boutique',
+    wardrobeVendorDefault: 'Standard',
+    glbExportButton: 'Roblox .glb-Export',
+    glbExportTitle: '3D-Modelle exportieren (.glb)',
+    glbExportSubtitle: 'Saubere binäre GLB-Dateien für Roblox Studio oder Blender laden.',
+    glbExportDownload: 'Exportieren',
+    glbExportExporting: 'Exportiere...',
+    glbExportSuccess: (filename, size) => `${filename} gespeichert (${size})`,
+    glbExportError: (reason) => `Export fehlgeschlagen: ${reason}`,
     resumeExploration: 'Weiterspielen',
     generateNewSeed: 'Neue Welt starten',
     returnToTitle: 'Zum Hauptmenü',
@@ -2677,7 +2855,9 @@ const UI_STRINGS: Record<Language, UiStrings> = {
     bannerShopBought: (name, vendor) =>
       vendor === 'pippin_frost_scoops'
         ? `${name} bei Chef Pippin gekauft!`
-        : `${name} bei Händler Scorch gekauft!`,
+        : vendor === 'sanctuary_trader'
+          ? `${name} in der Heiligtum-Boutique freigeschaltet!`
+          : `${name} bei Händler Scorch gekauft!`,
     bannerShopNotEnough: (missing, currencyLabel) => `Noch ${missing} ${currencyLabel} nötig!`,
     bannerShopEquipped: (name) => `${name} angelegt!`,
     bannerShopTreatUsed: (name) => `${name} benutzt! Goldener Schub aktiv!`,
@@ -3035,6 +3215,34 @@ const SHOP_ITEM_TRANSLATIONS: Record<
       name: 'Cloud-Mint Bounce Cone',
       description: 'Whipped snowflake cone for 25s of super springy jumps!',
     },
+    boutique_acc_tiny_crown: {
+      name: 'Tiny Sun Crown',
+      description: 'A shiny mini golden crown with a sky-blue gem for any QQ!',
+    },
+    boutique_acc_wizard_hat: {
+      name: 'Starlight Wizard Hat',
+      description: 'A pointy starry hat with a golden sparkle band!',
+    },
+    boutique_acc_leaf_beret: {
+      name: 'Sprout Leaf Beret',
+      description: 'A cute green beret topped with a happy little sprout!',
+    },
+    boutique_acc_winter_scarf: {
+      name: 'Cozy Berry Scarf',
+      description: 'A snug red-and-cream scarf with fluttering knit tails!',
+    },
+    boutique_acc_prism_charm: {
+      name: 'Prism Star Charm',
+      description: 'A glowing crystal collar charm from the secret Prism Grotto!',
+    },
+    sanctuary_theme_observatory: {
+      name: 'Art Deco Observatory',
+      description: 'Midnight-blue star ring, brass bollards, and a spinning golden astrolabe!',
+    },
+    sanctuary_theme_prism_geode: {
+      name: 'Prism Geode Sanctuary',
+      description: 'Glowing purple-and-cyan crystal pillars and floating prism shards!',
+    },
   },
   es: {
     oasis_cloak_sunspire: {
@@ -3092,6 +3300,34 @@ const SHOP_ITEM_TRANSLATIONS: Record<
     pippin_scoop_cloud_mint: {
       name: 'Cono Salto Nube-Menta',
       description: '¡Cono de menta esponjosa para dar saltos gigantes 25s!',
+    },
+    boutique_acc_tiny_crown: {
+      name: 'Mini Corona Solar',
+      description: '¡Una coronita dorada con una gema azul para cualquier QQ!',
+    },
+    boutique_acc_wizard_hat: {
+      name: 'Sombrero Mago Estelar',
+      description: '¡Un sombrero puntiagudo con cinta dorada brillante!',
+    },
+    boutique_acc_leaf_beret: {
+      name: 'Boina de Brote Verde',
+      description: '¡Una linda boina verde con dos hojitas felices arriba!',
+    },
+    boutique_acc_winter_scarf: {
+      name: 'Bufanda de Baya',
+      description: '¡Una bufanda suave roja y crema con puntas alegres!',
+    },
+    boutique_acc_prism_charm: {
+      name: 'Collar Estrella Prisma',
+      description: '¡Un colgante brillante de cristal traído de la Gruta Prisma!',
+    },
+    sanctuary_theme_observatory: {
+      name: 'Observatorio Art Déco',
+      description: '¡Anillo azul noche, postes dorados y un astrolabio giratorio!',
+    },
+    sanctuary_theme_prism_geode: {
+      name: 'Santuario Geoda Prisma',
+      description: '¡Pilares de cristal morado y cian con fragmentos flotantes!',
     },
   },
   de: {
@@ -3151,6 +3387,34 @@ const SHOP_ITEM_TRANSLATIONS: Record<
       name: 'Wolkenminz-Sprunghörnchen',
       description: 'Luftiges Schneeflocken-Eis für 25s federleichte Riesensprünge!',
     },
+    boutique_acc_tiny_crown: {
+      name: 'Kleine Sonnenkrone',
+      description: 'Eine glänzende goldene Mini-Krone mit blauem Edelstein!',
+    },
+    boutique_acc_wizard_hat: {
+      name: 'Sternen-Zauberhut',
+      description: 'Ein spitzer Zauberhut mit funkelndem Goldband!',
+    },
+    boutique_acc_leaf_beret: {
+      name: 'Blatt-Baskenmütze',
+      description: 'Eine süße grüne Mütze mit kleinem fröhlichem Spross!',
+    },
+    boutique_acc_winter_scarf: {
+      name: 'Kuschel-Beerenschal',
+      description: 'Ein warmer rot-cremefarbener Schal mit niedlichen Enden!',
+    },
+    boutique_acc_prism_charm: {
+      name: 'Prisma-Sternanhänger',
+      description: 'Ein leuchtender Kristall-Anhänger aus der Prismengrotte!',
+    },
+    sanctuary_theme_observatory: {
+      name: 'Art-Déco-Sternwarte',
+      description: 'Nachtblauer Sternenring, Messingpfosten und drehbares Astrolabium!',
+    },
+    sanctuary_theme_prism_geode: {
+      name: 'Prisma-Geoden-Lager',
+      description: 'Leuchtende lila-türkise Kristallsäulen und schwebende Splitter!',
+    },
   },
 };
 
@@ -3185,6 +3449,12 @@ const COSMETIC_NAME_TRANSLATIONS: Record<Language, Record<string, string>> = {
     aura_starlight_cyan: 'Starlight Cyan',
     aura_aurora_mint: 'Aurora Mint',
     aura_solar_prism: 'Solar Prism',
+    acc_meadow_ribbon: 'Meadow Daisy Bow',
+    acc_tiny_crown: 'Tiny Sun Crown',
+    acc_wizard_hat: 'Starlight Wizard Hat',
+    acc_leaf_beret: 'Sprout Leaf Beret',
+    acc_winter_scarf: 'Cozy Berry Scarf',
+    acc_prism_charm: 'Prism Star Charm',
   },
   es: {
     cloak_meadow_sage: 'Verde Pradera',
@@ -3201,6 +3471,12 @@ const COSMETIC_NAME_TRANSLATIONS: Record<Language, Record<string, string>> = {
     aura_starlight_cyan: 'Cian Estelar',
     aura_aurora_mint: 'Aurora Menta',
     aura_solar_prism: 'Prisma Solar',
+    acc_meadow_ribbon: 'Lazo Margarita',
+    acc_tiny_crown: 'Mini Corona Solar',
+    acc_wizard_hat: 'Sombrero Mago Estelar',
+    acc_leaf_beret: 'Boina de Brote Verde',
+    acc_winter_scarf: 'Bufanda de Baya',
+    acc_prism_charm: 'Collar Estrella Prisma',
   },
   de: {
     cloak_meadow_sage: 'Wiesen-Salbei',
@@ -3217,6 +3493,12 @@ const COSMETIC_NAME_TRANSLATIONS: Record<Language, Record<string, string>> = {
     aura_starlight_cyan: 'Sternen-Cyan',
     aura_aurora_mint: 'Polarlicht-Minze',
     aura_solar_prism: 'Sonnenprisma',
+    acc_meadow_ribbon: 'Gänseblümchen-Schleife',
+    acc_tiny_crown: 'Kleine Sonnenkrone',
+    acc_wizard_hat: 'Sternen-Zauberhut',
+    acc_leaf_beret: 'Blatt-Baskenmütze',
+    acc_winter_scarf: 'Kuschel-Beerenschal',
+    acc_prism_charm: 'Prisma-Sternanhänger',
   },
 };
 
@@ -3230,6 +3512,258 @@ export function getLocalizedCosmeticName(
     COSMETIC_NAME_TRANSLATIONS.en[cosmeticId] ??
     fallbackName
   );
+}
+
+const SANCTUARY_THEME_TRANSLATIONS: Record<
+  Language,
+  Record<string, { name: string; description: string }>
+> = {
+  en: {
+    default: {
+      name: 'Classic Meadow Hearth',
+      description: 'Warm lantern stones surrounded by sunlit valley clover.',
+    },
+    sunspire_oasis: {
+      name: 'Sunspire Oasis Camp',
+      description: 'Golden sandstone ring and glowing turquoise oasis lanterns.',
+    },
+    frostglen_ice: {
+      name: 'Frostglen Ice-Lantern Camp',
+      description: 'Glacier-cyan mosaic ring, frost bollards, and icicle trim.',
+    },
+    art_deco_observatory: {
+      name: 'Art Deco Observatory',
+      description: 'Midnight-blue star ring, brass bollards, and a spinning golden astrolabe.',
+    },
+    prism_geode: {
+      name: 'Prism Geode Sanctuary',
+      description: 'Glowing amethyst-cyan crystal pillars and floating prism shards.',
+    },
+  },
+  es: {
+    default: {
+      name: 'Hogar de la Pradera',
+      description: 'Piedras cálidas de farol rodeadas de tréboles soleados.',
+    },
+    sunspire_oasis: {
+      name: 'Campamento Oasis Solar',
+      description: 'Anillo dorado de arenisca y faroles turquesa del oasis.',
+    },
+    frostglen_ice: {
+      name: 'Campamento Faroles de Hielo',
+      description: 'Anillo cian glaciar, postes de escarcha y carámbanos.',
+    },
+    art_deco_observatory: {
+      name: 'Observatorio Art Déco',
+      description: 'Anillo azul noche, postes dorados y un astrolabio giratorio.',
+    },
+    prism_geode: {
+      name: 'Santuario Geoda Prisma',
+      description: 'Pilares de cristal morado y cian con fragmentos flotantes.',
+    },
+  },
+  de: {
+    default: {
+      name: 'Klassische Wiesen-Glut',
+      description: 'Warme Laternensteine inmitten von sonnigem Talklee.',
+    },
+    sunspire_oasis: {
+      name: 'Sonnen-Oasen-Lager',
+      description: 'Goldener Sandsteinring und leuchtende türkise Oasen-Laternen.',
+    },
+    frostglen_ice: {
+      name: 'Eislaternen-Lager',
+      description: 'Eisblauer Mosaikring, Frostpfosten und glitzernde Eiszapfen.',
+    },
+    art_deco_observatory: {
+      name: 'Art-Déco-Sternwarte',
+      description: 'Nachtblauer Sternenring, Messingpfosten und drehbares Astrolabium.',
+    },
+    prism_geode: {
+      name: 'Prisma-Geoden-Lager',
+      description: 'Leuchtende lila-türkise Kristallsäulen und schwebende Splitter.',
+    },
+  },
+};
+
+export function getLocalizedSanctuaryThemeCopy(
+  themeId: string | null,
+  fallbackName: string,
+  fallbackDescription: string,
+  lang: Language,
+): { name: string; description: string } {
+  const key = themeId ?? 'default';
+  return (
+    SANCTUARY_THEME_TRANSLATIONS[lang][key] ??
+    SANCTUARY_THEME_TRANSLATIONS.en[key] ?? {
+      name: fallbackName,
+      description: fallbackDescription,
+    }
+  );
+}
+
+const DAILY_BOUNTY_TRANSLATIONS: Record<
+  Language,
+  Record<DailyBountyKind, { title: string; hint: (target: number) => string }>
+> = {
+  en: {
+    perform_emote: {
+      title: 'Say Hello!',
+      hint: () => 'Wave, cheer, or dance anywhere in QQ Land (Z / X / C).',
+    },
+    gather_supplies: {
+      title: 'Helpful Gatherer',
+      hint: (n) => `Pick up ${n} Wood or Stone bundles around the valley.`,
+    },
+    befriend_qqs: {
+      title: 'New Best Friends',
+      hint: (n) => `Find and befriend ${n} QQs on your adventure.`,
+    },
+    secure_qqs: {
+      title: 'Cozy Campfire',
+      hint: (n) => `Bring ${n} QQs safely home to the Sanctuary Campfire.`,
+    },
+    use_abilities: {
+      title: 'QQ Teamwork',
+      hint: (n) => `Use your QQ companion powers ${n} times (1 / 2 / 3).`,
+    },
+    bounce_mushrooms: {
+      title: 'Mushroom Hopper',
+      hint: (n) => `Bounce on giant springy mushrooms ${n} times.`,
+    },
+    visit_cavern: {
+      title: 'Secret Explorer',
+      hint: () => 'Step through the glowing waterfall portal into Prism Grotto.',
+    },
+    catch_salmon: {
+      title: 'River Fisher',
+      hint: () => 'Scoop up the Silver King Salmon swimming in Crystal Creek.',
+    },
+  },
+  es: {
+    perform_emote: {
+      title: '¡Di Hola!',
+      hint: () => 'Saluda, celebra o baila en QQ Land (Z / X / C).',
+    },
+    gather_supplies: {
+      title: 'Buen Recolector',
+      hint: (n) => `Recoge ${n} piezas de Madera o Piedra por el valle.`,
+    },
+    befriend_qqs: {
+      title: 'Nuevos Amigos',
+      hint: (n) => `Encuentra y hazte amigo de ${n} QQs en tu aventura.`,
+    },
+    secure_qqs: {
+      title: 'Fogata Segura',
+      hint: (n) => `Lleva ${n} QQs a salvo hasta la fogata del Santuario.`,
+    },
+    use_abilities: {
+      title: 'Equipo QQ',
+      hint: (n) => `Usa los poderes de tus QQs ${n} veces (1 / 2 / 3).`,
+    },
+    bounce_mushrooms: {
+      title: 'Saltarín de Hongos',
+      hint: (n) => `Rebota en hongos gigantes saltarines ${n} veces.`,
+    },
+    visit_cavern: {
+      title: 'Explorador Secreto',
+      hint: () => 'Entra por el portal brillante de la cascada a la Gruta Prisma.',
+    },
+    catch_salmon: {
+      title: 'Pescador del Río',
+      hint: () => 'Atrapa el Salmón Rey Plateado en el Arroyo Cristal.',
+    },
+  },
+  de: {
+    perform_emote: {
+      title: 'Sag Hallo!',
+      hint: () => 'Winke, juble oder tanze irgendwo in QQ Land (Z / X / C).',
+    },
+    gather_supplies: {
+      title: 'Fleißiger Sammler',
+      hint: (n) => `Sammle ${n} Holz oder Steine im ganzen Tal ein.`,
+    },
+    befriend_qqs: {
+      title: 'Neue Freunde',
+      hint: (n) => `Finde und befreunde dich mit ${n} QQs.`,
+    },
+    secure_qqs: {
+      title: 'Sicheres Lager',
+      hint: (n) => `Bringe ${n} QQs sicher zum Lagerfeuer im Heiligtum.`,
+    },
+    use_abilities: {
+      title: 'QQ-Teamwork',
+      hint: (n) => `Nutze die Kräfte deiner QQs ${n}-mal (1 / 2 / 3).`,
+    },
+    bounce_mushrooms: {
+      title: 'Pilz-Hüpfer',
+      hint: (n) => `Hüpfe ${n}-mal auf den riesigen Hüpfpilzen.`,
+    },
+    visit_cavern: {
+      title: 'Geheim-Entdecker',
+      hint: () => 'Geh durch das Wasserfall-Portal in die Prismengrotte.',
+    },
+    catch_salmon: {
+      title: 'Fluss-Angler',
+      hint: () => 'Fange den Silber-Königslachs im Kristallbach.',
+    },
+  },
+};
+
+export function getLocalizedBountyCopy(
+  kind: DailyBountyKind,
+  target: number,
+  lang: Language,
+): { title: string; hint: string } {
+  const entry = DAILY_BOUNTY_TRANSLATIONS[lang][kind] ?? DAILY_BOUNTY_TRANSLATIONS.en[kind];
+  return { title: entry.title, hint: entry.hint(target) };
+}
+
+const GLB_TARGET_LABELS: Record<Language, Record<string, string>> = {
+  en: {
+    guardian_p1: 'Guardian (Player 1)',
+    bandit_qq: 'Bandit Thief QQ',
+    sanctuary_rewards: 'Sanctuary & Themes',
+    bandit_hideout: 'Bandit Hideout & Jail',
+    prism_grotto: 'Prism Grotto Cavern',
+    secret_cavern_qqs: 'Secret Cavern QQs (3)',
+    otter_cottage: 'Otter Family Cottage',
+    waterfall_cove: 'Rainbow Waterfall Cove',
+    frostglen_biome: 'Frostglen Snowfields',
+    sunspire_biome: 'Sunspire Dunes & Oasis',
+  },
+  es: {
+    guardian_p1: 'Guardián (Jugador 1)',
+    bandit_qq: 'QQ Bandido Ladrón',
+    sanctuary_rewards: 'Santuario y Temas',
+    bandit_hideout: 'Guarida del Bandido',
+    prism_grotto: 'Cueva Gruta Prisma',
+    secret_cavern_qqs: 'QQs Secretos de Cueva (3)',
+    otter_cottage: 'Cabaña de las Nutrias',
+    waterfall_cove: 'Cascada Arcoíris',
+    frostglen_biome: 'Campos Nevados Frostglen',
+    sunspire_biome: 'Dunas Sunspire y Oasis',
+  },
+  de: {
+    guardian_p1: 'Wächter (Spieler 1)',
+    bandit_qq: 'Banditen-QQ',
+    sanctuary_rewards: 'Heiligtum & Stile',
+    bandit_hideout: 'Banditenversteck & Käfig',
+    prism_grotto: 'Prismengrotte (Höhle)',
+    secret_cavern_qqs: 'Geheime Höhlen-QQs (3)',
+    otter_cottage: 'Otter-Häuschen',
+    waterfall_cove: 'Regenbogen-Wasserfall',
+    frostglen_biome: 'Frostglen-Schneefelder',
+    sunspire_biome: 'Sunspire-Dünen & Oase',
+  },
+};
+
+export function getLocalizedGlbTargetLabel(
+  targetId: string,
+  fallback: string,
+  lang: Language,
+): string {
+  return GLB_TARGET_LABELS[lang][targetId] ?? GLB_TARGET_LABELS.en[targetId] ?? fallback;
 }
 
 export function getLocalizedEmoteLabel(emoteId: GuardianEmoteId, lang: Language): string {

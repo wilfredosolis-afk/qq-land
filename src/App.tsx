@@ -26,7 +26,9 @@ import { SatchelModal } from './components/SatchelModal';
 import { TrophyAlmanacModal } from './components/TrophyAlmanacPanel';
 import { OasisShopModal } from './components/OasisShopModal';
 import { PippinShopModal } from './components/PippinShopModal';
-import { GuardianStyleModal } from './components/GuardianStyleModal';
+import { GuardianStyleModal, type WardrobeTab } from './components/GuardianStyleModal';
+import { DailyBountiesModal } from './components/DailyBountiesModal';
+import type { GlbExportTargetId } from './engine/gltfExporterTool';
 import { NarrativeModal } from './components/NarrativeModal';
 import { StatusModal } from './components/StatusModal';
 import { CoopLobbyModal } from './components/CoopLobbyModal';
@@ -51,6 +53,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [allQQs, setAllQQs] = useState<QQCreature[]>([]);
   const [satchelOpen, setSatchelOpen] = useState(false);
+  const [styleModalTab, setStyleModalTab] = useState<WardrobeTab>('guardian');
   const [titleTrophiesOpen, setTitleTrophiesOpen] = useState(false);
   const [coopModalOpen, setCoopModalOpen] = useState(false);
   const [trophyAlmanac, setTrophyAlmanac] = useState<TrophyAlmanacData>(loadTrophyAlmanac);
@@ -113,6 +116,8 @@ export default function App() {
           perfZone === 'sunspire' ||
           perfZone === 'waterfall' ||
           perfZone === 'cavern' ||
+          perfZone === 'vault' ||
+          perfZone === 'jail' ||
           perfZone === 'bat' ||
           perfZone === 'gecko' ||
           perfZone === 'pangolin')
@@ -364,11 +369,40 @@ export default function App() {
   }, []);
 
   const handleOpenStyleModal = useCallback(() => {
+    setStyleModalTab('guardian');
     engineRef.current?.setStyleModalOpen(true);
   }, []);
 
   const handleCloseStyleModal = useCallback(() => {
     engineRef.current?.setStyleModalOpen(false);
+  }, []);
+
+  const handleOpenBounties = useCallback(() => {
+    engineRef.current?.setBountiesModalOpen(true);
+  }, []);
+
+  const handleCloseBounties = useCallback(() => {
+    engineRef.current?.setBountiesModalOpen(false);
+  }, []);
+
+  const handleClaimDailyBounty = useCallback((bountyId: string) => {
+    engineRef.current?.claimDailyBounty(bountyId);
+  }, []);
+
+  const handleVisitBoutiqueFromBounties = useCallback(() => {
+    setStyleModalTab('qq');
+    engineRef.current?.setStyleModalOpen(true);
+  }, []);
+
+  const handleEquipQQAccessory = useCallback((qqId: string, accessoryId: string | null) => {
+    engineRef.current?.equipQQAccessory(qqId, accessoryId);
+  }, []);
+
+  const handleExportGlb = useCallback(async (targetId: GlbExportTargetId) => {
+    if (!engineRef.current) {
+      return { ok: false, filename: `${targetId}.glb`, bytes: 0, error: 'Engine not ready.' };
+    }
+    return engineRef.current.exportGlbAsset(targetId);
   }, []);
 
   const handleTriggerEmote = useCallback((emoteId: 'wave' | 'cheer' | 'dance') => {
@@ -484,6 +518,7 @@ export default function App() {
           onUpgradeSanctuary={handleUpgradeSanctuary}
           onActivateSlot={handleActivateSlot}
           onOpenSatchel={handleOpenSatchel}
+          onOpenBounties={handleOpenBounties}
           onOpenStyleModal={handleOpenStyleModal}
           onTriggerEmote={handleTriggerEmote}
           onToggleMute={handleToggleMute}
@@ -501,7 +536,8 @@ export default function App() {
         !hud.activeNarrative &&
         !hud.oasisShopOpen &&
         !hud.pippinShopOpen &&
-        !hud.styleModalOpen && (
+        !hud.styleModalOpen &&
+        !hud.bountiesModalOpen && (
         <SatchelModal
           hud={hud}
           allQQs={allQQs}
@@ -548,13 +584,31 @@ export default function App() {
         />
       )}
 
-      {/* P1 / P2 Guardian Style Wardrobe Modal */}
+      {/* Daily Bounty Board Modal */}
+      {hud && hud.phase === 'playing' && hud.bountiesModalOpen && !hud.activeNarrative && (
+        <DailyBountiesModal
+          board={hud.dailyBounties}
+          sunTokens={hud.shopInventory.wallet.sun_tokens}
+          starPearls={hud.shopInventory.wallet.star_pearls}
+          language={language}
+          onClaim={handleClaimDailyBounty}
+          onVisitBoutique={handleVisitBoutiqueFromBounties}
+          onClose={handleCloseBounties}
+        />
+      )}
+
+      {/* P1 / P2 Guardian Style Wardrobe & Sanctuary Boutique Modal */}
       {hud && hud.phase === 'playing' && hud.styleModalOpen && !hud.activeNarrative && (
         <GuardianStyleModal
           hud={hud}
+          allQQs={allQQs}
           language={language}
+          initialTab={styleModalTab}
           onClose={handleCloseStyleModal}
           onEquipStyle={handleEquipGuardianStyle}
+          onPurchaseItem={handlePurchaseShopItem}
+          onEquipQQAccessory={handleEquipQQAccessory}
+          onEquipTheme={handleEquipSanctuaryTheme}
         />
       )}
 
@@ -592,6 +646,8 @@ export default function App() {
           onChangeLanguage={handleChangeLanguage}
           onToggleMusic={() => engineRef.current?.toggleMusic()}
           onToggleWeatherAccents={() => engineRef.current?.toggleWeatherAccents()}
+          showDevExport={import.meta.env.DEV || perfHudEnabled}
+          onExportGlb={handleExportGlb}
         />
       )}
 

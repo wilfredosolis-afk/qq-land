@@ -1,4 +1,5 @@
-import Peer, { type DataConnection } from 'peerjs';
+import type Peer from 'peerjs';
+import type { DataConnection } from 'peerjs';
 import {
   generateRoomCode,
   isCoopMessage,
@@ -28,6 +29,12 @@ export class CoopNetworkManager {
   private role: 'idle' | 'host' | 'guest' = 'idle';
   private connectTimeoutId: number | null = null;
   private disposed = false;
+  private sessionSeq = 0;
+
+  private async loadPeerConstructor(): Promise<typeof Peer> {
+    const mod = await import('peerjs');
+    return mod.default;
+  }
 
   setCallbacks(callbacks: CoopNetworkCallbacks): void {
     this.callbacks = callbacks;
@@ -53,60 +60,69 @@ export class CoopNetworkManager {
     const code = generateRoomCode();
     this.roomCode = code;
     const peerId = roomCodeToPeerId(code);
+    const seq = ++this.sessionSeq;
 
-    const peer = new Peer(peerId, {
-      debug: 0,
-    });
-    this.peer = peer;
+    void this.loadPeerConstructor()
+      .then((PeerCtor) => {
+        if (this.disposed || this.sessionSeq !== seq) return;
+        const peer = new PeerCtor(peerId, {
+          debug: 0,
+        });
+        this.peer = peer;
 
-    peer.on('open', () => {
-      if (this.disposed || this.peer !== peer) return;
-      this.callbacks.onRoomReady?.(code);
-    });
+        peer.on('open', () => {
+          if (this.disposed || this.peer !== peer) return;
+          this.callbacks.onRoomReady?.(code);
+        });
 
-    peer.on('connection', (incoming) => {
-      if (this.disposed || this.peer !== peer) {
-        incoming.close();
-        return;
-      }
+        peer.on('connection', (incoming) => {
+          if (this.disposed || this.peer !== peer) {
+            incoming.close();
+            return;
+          }
 
-      // Single Guest slot: replace any stale previous connection cleanly
-      if (this.conn && this.conn !== incoming) {
-        try {
-          this.conn.removeAllListeners();
-          this.conn.close();
-        } catch {
-          // ignore close errors on stale connection
-        }
-        this.conn = null;
-      }
+          // Single Guest slot: replace any stale previous connection cleanly
+          if (this.conn && this.conn !== incoming) {
+            try {
+              this.conn.removeAllListeners();
+              this.conn.close();
+            } catch {
+              // ignore close errors on stale connection
+            }
+            this.conn = null;
+          }
 
-      this.attachConnection(incoming);
-    });
+          this.attachConnection(incoming);
+        });
 
-    peer.on('error', (err) => {
-      if (this.disposed || this.peer !== peer) return;
-      const errType = (err as { type?: string } | null)?.type ?? '';
-      if (errType === 'unavailable-id' && attempt < 4) {
-        this.hostRoom(attempt + 1);
-        return;
-      }
-      this.callbacks.onError?.(
-        errType === 'network' || errType === 'server-error'
-          ? 'Could not reach the Co-op matchmaking server. Check your internet connection.'
-          : 'Unable to open Co-op room right now. Please try again.',
-      );
-    });
+        peer.on('error', (err) => {
+          if (this.disposed || this.peer !== peer) return;
+          const errType = (err as { type?: string } | null)?.type ?? '';
+          if (errType === 'unavailable-id' && attempt < 4) {
+            this.hostRoom(attempt + 1);
+            return;
+          }
+          this.callbacks.onError?.(
+            errType === 'network' || errType === 'server-error'
+              ? 'Could not reach the Co-op matchmaking server. Check your internet connection.'
+              : 'Unable to open Co-op room right now. Please try again.',
+          );
+        });
 
-    peer.on('disconnected', () => {
-      if (this.disposed || this.peer !== peer) return;
-      // Keep trying to stay reachable on signaling server for reconnects
-      try {
-        if (!peer.destroyed) peer.reconnect();
-      } catch {
-        // ignore reconnect errors
-      }
-    });
+        peer.on('disconnected', () => {
+          if (this.disposed || this.peer !== peer) return;
+          // Keep trying to stay reachable on signaling server for reconnects
+          try {
+            if (!peer.destroyed) peer.reconnect();
+          } catch {
+            // ignore reconnect errors
+          }
+        });
+      })
+      .catch(() => {
+        if (this.disposed || this.sessionSeq !== seq) return;
+        this.callbacks.onError?.('Unable to load Co-op networking right now. Please try again.');
+      });
   }
 
   /**
@@ -123,47 +139,56 @@ export class CoopNetworkManager {
     this.disposed = false;
     this.role = 'guest';
     this.roomCode = code;
+    const seq = ++this.sessionSeq;
 
-    const peer = new Peer({
-      debug: 0,
-    });
-    this.peer = peer;
+    void this.loadPeerConstructor()
+      .then((PeerCtor) => {
+        if (this.disposed || this.sessionSeq !== seq) return;
+        const peer = new PeerCtor({
+          debug: 0,
+        });
+        this.peer = peer;
 
-    this.connectTimeoutId = window.setTimeout(() => {
-      if (this.disposed || this.peer !== peer) return;
-      if (!this.isConnected()) {
-        this.callbacks.onError?.(
-          `Room ${code} did not respond. Verify the code and make sure the Host room is open.`,
-        );
-        this.close();
-      }
-    }, 10500);
+        this.connectTimeoutId = window.setTimeout(() => {
+          if (this.disposed || this.peer !== peer) return;
+          if (!this.isConnected()) {
+            this.callbacks.onError?.(
+              `Room ${code} did not respond. Verify the code and make sure the Host room is open.`,
+            );
+            this.close();
+          }
+        }, 10500);
 
-    peer.on('open', () => {
-      if (this.disposed || this.peer !== peer) return;
-      const targetPeerId = roomCodeToPeerId(code);
-      const conn = peer.connect(targetPeerId, {
-        reliable: true,
-        serialization: 'json',
+        peer.on('open', () => {
+          if (this.disposed || this.peer !== peer) return;
+          const targetPeerId = roomCodeToPeerId(code);
+          const conn = peer.connect(targetPeerId, {
+            reliable: true,
+            serialization: 'json',
+          });
+          this.attachConnection(conn);
+        });
+
+        peer.on('error', (err) => {
+          if (this.disposed || this.peer !== peer) return;
+          const errType = (err as { type?: string } | null)?.type ?? '';
+          this.clearConnectTimeout();
+          if (errType === 'peer-unavailable') {
+            this.callbacks.onError?.(
+              `Room ${code} was not found. Double-check the 4-letter code with the Host.`,
+            );
+          } else {
+            this.callbacks.onError?.(
+              'Could not connect to the Host room. Please check your connection and try again.',
+            );
+          }
+          this.close();
+        });
+      })
+      .catch(() => {
+        if (this.disposed || this.sessionSeq !== seq) return;
+        this.callbacks.onError?.('Unable to load Co-op networking right now. Please try again.');
       });
-      this.attachConnection(conn);
-    });
-
-    peer.on('error', (err) => {
-      if (this.disposed || this.peer !== peer) return;
-      const errType = (err as { type?: string } | null)?.type ?? '';
-      this.clearConnectTimeout();
-      if (errType === 'peer-unavailable') {
-        this.callbacks.onError?.(
-          `Room ${code} was not found. Double-check the 4-letter code with the Host.`,
-        );
-      } else {
-        this.callbacks.onError?.(
-          'Could not connect to the Host room. Please check your connection and try again.',
-        );
-      }
-      this.close();
-    });
   }
 
   private attachConnection(conn: DataConnection): void {
@@ -214,6 +239,7 @@ export class CoopNetworkManager {
 
   close(): void {
     this.disposed = true;
+    this.sessionSeq++;
     this.clearConnectTimeout();
     if (this.conn) {
       try {

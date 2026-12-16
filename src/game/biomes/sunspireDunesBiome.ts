@@ -906,7 +906,6 @@ export function buildSunspireDunesBiome(
     rock.scale.set(rng.range(0.75, 1.35), rng.range(0.45, 0.78), rng.range(0.75, 1.25));
     rock.position.set(rx, ry + 0.16, rz);
     rock.rotation.set(rng.range(-0.2, 0.2), rng.range(0, Math.PI * 2), rng.range(-0.2, 0.2));
-    rock.castShadow = true;
     rock.receiveShadow = true;
     oasisGroup.add(rock);
   }
@@ -965,7 +964,6 @@ export function buildSunspireDunesBiome(
       frondHolder.rotation.y = fa;
       const frond = new THREE.Mesh(frondGeo, palmFrondMat);
       frond.rotation.x = 1.18 + (f % 2) * 0.16;
-      frond.castShadow = true;
       frondHolder.add(frond);
       crown.add(frondHolder);
     }
@@ -1278,13 +1276,25 @@ export function animateSunspireDunesRig(
   timeSec: number,
   dt: number,
   playerDistToBazaar: number,
+  playerDistToCenter?: number,
+  maxCullRadius = 112,
 ): void {
-  // Distance cull fine animations when far from the eastern biome
+  // Distance-cull the entire Sunspire Dunes landmark outside fog horizon (0 draw calls across the rest of QQ Land!)
+  const centerDist = playerDistToCenter ?? playerDistToBazaar;
+  const landmarkVisible = centerDist < maxCullRadius;
+  rig.root.visible = landmarkVisible;
+  if (!landmarkVisible) return;
+
+  // Distance cull fine details & animations when far from the eastern bazaar
+  const merchantNear = playerDistToBazaar <= 76;
+  rig.merchant.root.visible = merchantNear;
   if (playerDistToBazaar > 82) {
     rig.dustPoints.visible = false;
+    rig.oasisRippleRing.visible = false;
     return;
   }
   rig.dustPoints.visible = true;
+  rig.oasisRippleRing.visible = true;
 
   // 1. Animate Merchant Scorch (cheerful bounce, waving pincer, swaying lantern tail)
   const m = rig.merchant;

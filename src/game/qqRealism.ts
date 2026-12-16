@@ -297,14 +297,20 @@ export function getQQMaterialRealismProfile(
 
 /**
  * Computes the final 3D visual scale for a QQ creature rig from its DNA scale,
- * archetype, and rarity. Octopus and Divine QQs are scaled down by 20% so they
- * read in natural proportion alongside the Keeper and neighboring Sanctuary QQs.
+ * archetype, and rarity. Octopus and Divine QQs are scaled down by 20% and the
+ * 3 secret Prism Grotto cave QQs by 10% so they read in natural proportion
+ * alongside the Keeper and neighboring Sanctuary QQs.
  */
 export function computeQQVisualScale(
   archetype: QQArchetype,
   rarity: Rarity,
   dnaScale: number,
 ): number {
-  const speciesMultiplier = archetype === 'qq_octopus' || rarity === 'divine' ? 0.8 : 1.0;
+  const isCavernSecret =
+    archetype === 'qq_crystal_bat' ||
+    archetype === 'qq_glow_gecko' ||
+    archetype === 'qq_amethyst_pangolin';
+  const speciesMultiplier =
+    archetype === 'qq_octopus' || rarity === 'divine' ? 0.8 : isCavernSecret ? 0.9 : 1.0;
   return dnaScale * 1.18 * speciesMultiplier;
 }

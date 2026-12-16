@@ -3,13 +3,15 @@ import type { WorldMaterials } from './textures';
 import { createTaperedTubeGeometry } from './qqModels';
 import { applyQQRealismShader } from './qqShaders';
 import type { CottageId, WildflowerKind } from '../game/cottageQuests';
+import { animateCottageChimneySmoke, createCottageChimneySmoke } from './otterCottage';
+import { batchStaticMeshesByMaterial } from './scenePerfUtils';
 
 export interface VisibleInteriorCottageRig {
   id: Exclude<CottageId, 'otter_family'>;
   root: THREE.Group;
   interiorGroup: THREE.Group;
   interiorLight: THREE.PointLight;
-  chimneySmoke: THREE.Mesh[];
+  chimneySmoke: THREE.Sprite[];
   animate: (dt: number, timeSec: number, celebrateAlpha: number) => void;
 }
 
@@ -32,7 +34,7 @@ interface CottageShellParts {
   root: THREE.Group;
   interiorGroup: THREE.Group;
   interiorLight: THREE.PointLight;
-  chimneySmoke: THREE.Mesh[];
+  chimneySmoke: THREE.Sprite[];
 }
 
 /**
@@ -316,19 +318,9 @@ function buildHollowCottageShell(theme: CottageShellTheme, mats: WorldMaterials)
   chimneyCap.position.set(0.76, 5.9, -1.35);
   root.add(chimney, chimneyCap);
 
-  const smokeMat = new THREE.MeshBasicMaterial({
-    color: '#f8fafc',
-    transparent: true,
-    opacity: 0.34,
-    depthWrite: false,
-  });
-  const chimneySmoke: THREE.Mesh[] = [];
-  for (let i = 0; i < 3; i++) {
-    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.22, 7, 6), smokeMat.clone());
-    puff.position.set(0.76, 6.2 + i * 0.75, -1.35);
-    root.add(puff);
-    chimneySmoke.push(puff);
-  }
+  // Soft radial-faded translucent chimney smoke wisps matching the Sanctuary Campfire
+  const chimneySmoke = createCottageChimneySmoke(mats, mats.lightweightPbr ? 3 : 4, 0.76, 6.06, -1.35);
+  chimneySmoke.forEach((puff) => root.add(puff));
 
   // Hanging brass pendant lamp inside
   const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 6), mats.brassMetal);
@@ -348,19 +340,8 @@ function buildHollowCottageShell(theme: CottageShellTheme, mats: WorldMaterials)
   return { root, interiorGroup, interiorLight, chimneySmoke };
 }
 
-function animateChimneySmoke(smoke: THREE.Mesh[], timeSec: number, phaseOffset: number): void {
-  for (let idx = 0; idx < smoke.length; idx++) {
-    const puff = smoke[idx];
-    const cycle = (timeSec * 0.32 + phaseOffset + idx / smoke.length) % 1;
-    puff.position.set(
-      0.76 + Math.sin(timeSec * 0.85 + idx * 1.5 + phaseOffset) * (0.12 + cycle * 0.34),
-      6.12 + cycle * 2.4,
-      -1.35 + Math.cos(timeSec * 0.65 + idx) * (0.08 + cycle * 0.2),
-    );
-    puff.scale.setScalar(0.6 + cycle * 1.35);
-    const mat = puff.material as THREE.MeshBasicMaterial;
-    mat.opacity = Math.sin(cycle * Math.PI) * 0.34;
-  }
+function animateChimneySmoke(smoke: THREE.Sprite[], timeSec: number, phaseOffset: number): void {
+  animateCottageChimneySmoke(smoke, timeSec, phaseOffset, 0.76, 6.06, -1.35);
 }
 
 /**
@@ -606,6 +587,12 @@ export function buildPufferApothecaryCottageRig(mats: WorldMaterials): VisibleIn
   capCone.position.set(0, 0.46, -0.02);
   capCone.rotation.x = -0.15;
   pufferRoot.add(capBrim, capCone);
+
+  batchStaticMeshesByMaterial(interiorGroup, {
+    excludeRoots: new Set<THREE.Object3D>([pufferRoot, finL, finR, ladlePivot, ...bubbles, interiorLight]),
+    includeHiddenRoot: true,
+    namePrefix: 'PufferCottageInt',
+  });
 
   return {
     id: 'puffer_apothecary',
@@ -1021,6 +1008,12 @@ export function buildCrocWorkshopCottageRig(mats: WorldMaterials): VisibleInteri
   }
   crocRoot.add(crocTail);
 
+  batchStaticMeshesByMaterial(interiorGroup, {
+    excludeRoots: new Set<THREE.Object3D>([malletArm, headGroup, sculptureGroup, crocTail, interiorLight]),
+    includeHiddenRoot: true,
+    namePrefix: 'CrocCottageInt',
+  });
+
   return {
     id: 'croc_workshop',
     root,
@@ -1424,6 +1417,21 @@ export function buildCatConservatoryCottageRig(mats: WorldMaterials): VisibleInt
   catTailTip.position.set(0.31, 0.67, -0.08);
   catTail.add(catTailMesh, catTailTip);
   catBodyPivot.add(catTail);
+
+  batchStaticMeshesByMaterial(interiorGroup, {
+    excludeRoots: new Set<THREE.Object3D>([
+      ...starLanterns,
+      catBodyPivot,
+      catHead,
+      pawL,
+      pawR,
+      catTail,
+      ...steamWisps,
+      interiorLight,
+    ]),
+    includeHiddenRoot: true,
+    namePrefix: 'CatCottageInt',
+  });
 
   return {
     id: 'cat_conservatory',

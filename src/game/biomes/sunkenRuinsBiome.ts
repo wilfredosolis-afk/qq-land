@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import type { WorldMaterials } from '../../engine/textures';
 import {
+  animateBanditHideoutRig,
   buildBanditJailRig,
   buildFieldShrineRig,
   type BanditJailRig,
   type FieldShrineRig,
 } from '../builders/shrineAndRuinBuilders';
+import { computeBanditHideoutColliders } from '../banditAI';
+
+export { animateBanditHideoutRig, type BanditJailRig };
 import { buildWaystoneRig } from '../builders/worldPropBuilders';
 import type { FieldShrineKind, WaystoneDef } from '../types';
 import type { SeededRNG } from '../rng';
@@ -142,7 +146,7 @@ export function buildSunkenRuinsLandmarks(params: {
       radiusSq: jailCull * jailCull,
     },
   ];
-  colliders.push({ x: banditJail.x, z: banditJail.z, r: 2.75 });
+  colliders.push(...computeBanditHideoutColliders(banditJail.x, banditJail.z));
 
   return {
     group,

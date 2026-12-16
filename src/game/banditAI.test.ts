@@ -4,17 +4,22 @@ import {
   BANDIT_JAIL_DEPOSIT_RADIUS,
   DIVINE_DETECT_RADIUS,
   canBanditDetectDivine,
+  computeBanditHideoutColliders,
   computeCreatureForwardYaw,
   computeFlankingEscapeTarget,
   computeInterceptTarget,
   findNearestCoverSpot,
   findResourceForDivine,
   findResourceToBury,
+  getBanditHideoutExitTarget,
+  getBanditJailApproachTarget,
+  isInsideBanditHideout,
   isLineOccludedByObstacle,
   lerpAngle,
   resolveDivineBanditAttack,
   steerBanditAroundObstacles,
 } from './banditAI';
+import { BANDIT_JAIL_COORDS, PLAYABLE_RADIUS, banditHideoutDirtWeightAt } from './terrain';
 
 test('Bandit predictive intercept cuts off players running back to Campfire Sanctuary', () => {
   const bandit = { x: 24, z: 24 };
@@ -202,4 +207,217 @@ test('Bandit Jail deposit radius clears the Jail wall collider and tangential st
   }
 
   assert.equal(reachedJail, true, `Bandit must smoothly navigate around Campfire & boulders and reach Jail gate (ended at ${bx.toFixed(1)}, ${bz.toFixed(1)})`);
+});
+
+test('Bandit Hideout colliders stay inside playable bounds, keep South gateway wide open, and Bandit enters from all 4 quadrants', () => {
+  const jail = BANDIT_JAIL_COORDS;
+  const rawColliders = computeBanditHideoutColliders(jail.x, jail.z);
+  assert.ok(rawColliders.length >= 20, 'Expected full palisade, arch, watchtower, stash & cage colliders');
+
+  for (const col of rawColliders) {
+    assert.ok(
+      Math.hypot(col.x, col.z) + col.r < PLAYABLE_RADIUS - 4,
+      `Hideout collider (${col.x.toFixed(1)}, ${col.z.toFixed(1)}) must stay inside playable bounds`,
+    );
+  }
+  // Wide South front gateway driveway must remain completely clear (radius >= 2.8m around center)
+  for (const col of rawColliders) {
+    const dGate = Math.hypot(col.x - jail.x, col.z - (jail.z + 6.6));
+    assert.ok(dGate - col.r > 2.8, `South gateway arch driveway blocked by collider at (${col.x}, ${col.z})`);
+  }
+  // Dirt clearing covers courtyard & feathers to 0 far away
+  assert.ok(banditHideoutDirtWeightAt(jail.x, jail.z) > 0.9);
+  assert.ok(banditHideoutDirtWeightAt(jail.x, jail.z + 10) > 0.5);
+  assert.equal(banditHideoutDirtWeightAt(0, 0), 0);
+
+  // Verify fleeing Bandit enters through the open South gateway from SW, SE, NW, and directly North behind palisade!
+  const obstacles = rawColliders.map((c) => ({ x: c.x, z: c.z, radius: c.r }));
+  const starts = [
+    { label: 'SW', x: jail.x - 18, z: jail.z + 18 },
+    { label: 'SE', x: jail.x + 14, z: jail.z + 18 },
+    { label: 'NW', x: jail.x - 18, z: jail.z - 12 },
+    { label: 'North-Behind-Palisade', x: jail.x - 6, z: jail.z - 12 },
+  ];
+
+  for (const start of starts) {
+    let bx = start.x;
+    let bz = start.z;
+    let reached = false;
+    for (let step = 0; step < 360; step++) {
+      if (Math.hypot(jail.x - bx, jail.z - bz) < BANDIT_JAIL_DEPOSIT_RADIUS) {
+        reached = true;
+        break;
+      }
+      const goal = getBanditJailApproachTarget({ x: bx, z: bz }, jail);
+      const dx = goal.x - bx;
+      const dz = goal.z - bz;
+      const dist = Math.hypot(dx, dz) || 1;
+      const steered = steerBanditAroundObstacles(
+        { x: bx, z: bz },
+        { x: dx / dist, z: dz / dist },
+        obstacles,
+        {
+          banditRadius: 0.48,
+          lookAhead: 4.0,
+          ignoreGoalCenter: jail,
+          ignoreGoalRadius: 2.2,
+          preferredSide: 1,
+        },
+      );
+      bx += steered.x * 8.5 * 0.05;
+      bz += steered.z * 8.5 * 0.05;
+      for (const obs of obstacles) {
+        const cdx = bx - obs.x;
+        const cdz = bz - obs.z;
+        const minD = obs.radius + 0.48;
+        const d = Math.hypot(cdx, cdz);
+        if (d < minD && d > 0.001) {
+          bx += (cdx / d) * (minD - d);
+          bz += (cdz / d) * (minD - d);
+        }
+      }
+    }
+    assert.equal(
+      reached,
+      true,
+      `Bandit starting from ${start.label} must reach Jail gate cleanly (ended at ${bx.toFixed(1)}, ${bz.toFixed(1)})`,
+    );
+  }
+});
+
+test('Bandit cleanly exits the Hideout courtyard after jailing a QQ from every interior spot without snagging on braziers or gate', () => {
+  const jail = BANDIT_JAIL_COORDS;
+  const rawColliders = computeBanditHideoutColliders(jail.x, jail.z);
+  const obstacles = rawColliders.map((c) => ({ x: c.x, z: c.z, radius: c.r }));
+
+  // Inside/outside classification sanity checks
+  assert.equal(isInsideBanditHideout({ x: jail.x, z: jail.z + 4.1 }, jail), true);
+  assert.equal(isInsideBanditHideout({ x: jail.x - 3.6, z: jail.z + 1.8 }, jail), true);
+  assert.equal(isInsideBanditHideout({ x: jail.x, z: jail.z + 9.2 }, jail), false);
+  assert.equal(isInsideBanditHideout({ x: jail.x - 5.2, z: jail.z + 7.2 }, jail), false);
+
+  // Representative & adversarial interior positions (including exact post-deposit & behind-West-brazier pockets)
+  const interiorSpots = [
+    { label: 'FrontCenter', dx: 0, dz: 4.1 },
+    { label: 'FrontLeft', dx: -1.6, dz: 3.8 },
+    { label: 'FrontRight', dx: 1.6, dz: 3.8 },
+    { label: 'BehindWestBrazier', dx: -3.6, dz: 1.8 },
+    { label: 'DeepWestPocket', dx: -4.4, dz: 2.6 },
+    { label: 'WestSignpostCorner', dx: -5.2, dz: 4.1 },
+    { label: 'BehindEastBrazier', dx: 3.6, dz: 1.8 },
+    { label: 'DeepEastPocket', dx: 4.6, dz: 2.9 },
+    { label: 'EastCorner', dx: 5.0, dz: 4.3 },
+    { label: 'WestAlleyMid', dx: -4.8, dz: -0.6 },
+    { label: 'WestBehindWatchtowerGap', dx: -3.4, dz: -2.2 },
+    { label: 'BehindCageNorth', dx: 0.0, dz: -4.5 },
+    { label: 'BehindCageNE', dx: 2.2, dz: -4.0 },
+    { label: 'EastAlleyMid', dx: 3.8, dz: 0.0 },
+  ];
+
+  // Every compass patrol/chase direction (SW toward Sanctuary, W, NW, N, SE, S)
+  const patrolTargets = [
+    { label: 'SW-Sanctuary', x: 0, z: 0 },
+    { label: 'WNW-Patrol', x: jail.x - 110, z: jail.z - 12 },
+    { label: 'W-Patrol', x: jail.x - 95, z: jail.z + 18 },
+    { label: 'NW-Node', x: jail.x - 45, z: jail.z - 25 },
+    { label: 'N-BehindJail', x: jail.x - 4, z: jail.z - 18 },
+    { label: 'NE-Flank', x: jail.x + 18, z: jail.z - 12 },
+    { label: 'W-CloseOutside', x: jail.x - 13, z: jail.z + 2 },
+    { label: 'S-Creek', x: jail.x, z: jail.z + 60 },
+    { label: 'SE-Flank', x: jail.x + 28, z: jail.z + 36 },
+  ];
+
+  for (const spot of interiorSpots) {
+    for (const target of patrolTargets) {
+      let bx = jail.x + spot.dx;
+      let bz = jail.z + spot.dz;
+      let escaped = false;
+      for (let step = 0; step < 260; step++) {
+        const distFromJail = Math.hypot(bx - jail.x, bz - jail.z);
+        if (distFromJail >= 12.0 && !isInsideBanditHideout({ x: bx, z: bz }, jail, 1.0)) {
+          escaped = true;
+          break;
+        }
+        const exitGoal = getBanditHideoutExitTarget({ x: bx, z: bz }, jail, target);
+        const goal = exitGoal ?? target;
+        const dx = goal.x - bx;
+        const dz = goal.z - bz;
+        const dist = Math.hypot(dx, dz) || 1;
+        const steered = steerBanditAroundObstacles(
+          { x: bx, z: bz },
+          { x: dx / dist, z: dz / dist },
+          obstacles,
+          {
+            banditRadius: 0.48,
+            lookAhead: exitGoal ? 2.2 : 3.4,
+            clearance: exitGoal ? 0.2 : 0.55,
+            preferredSide: 1,
+          },
+        );
+        bx += steered.x * 6.5 * 0.05;
+        bz += steered.z * 6.5 * 0.05;
+        for (const obs of obstacles) {
+          const cdx = bx - obs.x;
+          const cdz = bz - obs.z;
+          const minD = obs.radius + 0.48;
+          const d = Math.hypot(cdx, cdz);
+          if (d < minD && d > 0.001) {
+            bx += (cdx / d) * (minD - d);
+            bz += (cdz / d) * (minD - d);
+          }
+        }
+      }
+      assert.equal(
+        escaped,
+        true,
+        `Bandit starting at ${spot.label} heading to ${target.label} must exit Hideout cleanly (ended at rel ${(bx - jail.x).toFixed(1)}, ${(bz - jail.z).toFixed(1)})`,
+      );
+    }
+  }
+
+  // Also verify direct pursuit inside the unobstructed front-gate pocket is preserved
+  assert.equal(
+    getBanditHideoutExitTarget({ x: jail.x - 1.0, z: jail.z + 4.4 }, jail, { x: jail.x + 1.0, z: jail.z + 5.2 }),
+    null,
+  );
+  // And a Bandit carrying a QQ from side pockets behind the West brazier / alley still reaches deposit range
+  for (const [startDx, startDz] of [
+    [-5.2, 1.8],
+    [-4.5, -1.8],
+    [-4.5, -0.9],
+    [4.6, 1.8],
+  ]) {
+    let fx = jail.x + startDx;
+    let fz = jail.z + startDz;
+    let deposited = false;
+    for (let step = 0; step < 240; step++) {
+      if (Math.hypot(jail.x - fx, jail.z - fz) < BANDIT_JAIL_DEPOSIT_RADIUS) {
+        deposited = true;
+        break;
+      }
+      const goal = getBanditJailApproachTarget({ x: fx, z: fz }, jail);
+      const dx = goal.x - fx;
+      const dz = goal.z - fz;
+      const dist = Math.hypot(dx, dz) || 1;
+      const steered = steerBanditAroundObstacles(
+        { x: fx, z: fz },
+        { x: dx / dist, z: dz / dist },
+        obstacles,
+        { banditRadius: 0.48, lookAhead: 2.2, clearance: 0.2, ignoreGoalCenter: jail, ignoreGoalRadius: 2.2, preferredSide: 1 },
+      );
+      fx += steered.x * 8.5 * 0.05;
+      fz += steered.z * 8.5 * 0.05;
+      for (const obs of obstacles) {
+        const cdx = fx - obs.x;
+        const cdz = fz - obs.z;
+        const minD = obs.radius + 0.48;
+        const d = Math.hypot(cdx, cdz);
+        if (d < minD && d > 0.001) {
+          fx += (cdx / d) * (minD - d);
+          fz += (cdz / d) * (minD - d);
+        }
+      }
+    }
+    assert.equal(deposited, true, `Carrying Bandit starting at rel (${startDx}, ${startDz}) must still deposit (ended at rel ${(fx - jail.x).toFixed(1)}, ${(fz - jail.z).toFixed(1)})`);
+  }
 });

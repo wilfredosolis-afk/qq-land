@@ -129,6 +129,9 @@ export type CoopIntent =
   | { kind: 'useShopTreat'; itemId: string }
   | { kind: 'equipGuardianStyle'; partial: Partial<GuardianStyleSelection>; slot?: GuardianPlayerSlot }
   | { kind: 'equipSanctuaryTheme'; themeId: string | null }
+  | { kind: 'equipQQAccessory'; qqId: string; accessoryId: string | null }
+  | { kind: 'claimDailyBounty'; bountyId: string }
+  | { kind: 'visitCavern' }
   | { kind: 'acceptPippinQuest' }
   | { kind: 'craftPolarBearScoop' }
   | { kind: 'deliverPolarBearScoop' }

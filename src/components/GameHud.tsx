@@ -7,10 +7,12 @@ import {
   Flame,
   Flower2,
   Gamepad2,
+  Gem,
   Hammer,
   Mountain,
   Music,
   Pause,
+  ScrollText,
   Shirt,
   Smile,
   Sparkles,
@@ -23,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import type { GuardianEmoteId } from '../game/cosmetics';
+import { countClaimableBounties } from '../game/dailyBounties';
 import {
   RARITY_META,
   type HudSnapshot,
@@ -65,6 +68,7 @@ interface GameHudProps {
   onUpgradeSanctuary: () => void;
   onActivateSlot: (slot: 0 | 1 | 2) => void;
   onOpenSatchel: () => void;
+  onOpenBounties: () => void;
   onOpenStyleModal: () => void;
   onTriggerEmote: (emoteId: GuardianEmoteId) => void;
   onToggleMute: () => void;
@@ -93,6 +97,7 @@ export const GameHud = memo(function GameHud({
   onUpgradeSanctuary,
   onActivateSlot,
   onOpenSatchel,
+  onOpenBounties,
   onOpenStyleModal,
   onTriggerEmote,
   onToggleMute,
@@ -113,6 +118,7 @@ export const GameHud = memo(function GameHud({
   }, [allQQs]);
   const totalQQs = hud.totalQQs || allQQs.filter((q) => !q.isCavernSecret).length;
   const surfaceFoundCount = hud.collectedIds.length - (hud.secretFoundCount ?? 0);
+  const claimableBounties = countClaimableBounties(hud.dailyBounties);
   const carryingCount = hud.carryingIds.length;
   const securedSurfaceCount = hud.securedIds.filter(
     (id) => !qqById.get(id)?.isCavernSecret,
@@ -738,6 +744,10 @@ export const GameHud = memo(function GameHud({
                     <Sun className="w-3.5 h-3.5 text-[#fbbf24]" aria-hidden="true" />
                     <span data-testid="hud-sun-tokens">{hud.shopInventory.wallet.sun_tokens}</span>
                   </span>
+                  <span className="inline-flex items-center gap-1 text-[#67e8f9]" title={ui.starPearlsLabel}>
+                    <Gem className="w-3.5 h-3.5 text-[#38bdf8]" aria-hidden="true" />
+                    <span data-testid="hud-star-pearls">{hud.shopInventory.wallet.star_pearls}</span>
+                  </span>
                 </div>
               </div>
 
@@ -799,6 +809,10 @@ export const GameHud = memo(function GameHud({
               <span className="inline-flex items-center gap-1 text-[#fde047]">
                 <Sun className="w-3 h-3 text-[#fbbf24]" aria-hidden="true" />
                 <span>{hud.shopInventory.wallet.sun_tokens}</span>
+              </span>
+              <span className="inline-flex items-center gap-1 text-[#67e8f9]">
+                <Gem className="w-3 h-3 text-[#38bdf8]" aria-hidden="true" />
+                <span>{hud.shopInventory.wallet.star_pearls}</span>
               </span>
             </div>
           </div>
@@ -1090,6 +1104,34 @@ export const GameHud = memo(function GameHud({
                 className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#131e22]/88 hover:bg-[#1f3137] border border-[#e3c37d]/40 text-[#f6ebd0] flex items-center justify-center shadow-[0_6px_16px_rgba(8,12,15,0.45)] cursor-pointer transition-colors active:scale-95"
               >
                 <Backpack className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-bounties-btn"
+                aria-label={ui.hudBountiesTitle}
+                title={ui.hudBountiesTitle}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setEmoteWheelOpen(false);
+                  onOpenBounties();
+                }}
+                className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center shadow-[0_6px_16px_rgba(8,12,15,0.45)] cursor-pointer transition-colors active:scale-95 ${
+                  claimableBounties > 0
+                    ? 'bg-[#2b2916]/94 border-[#facc15]/80 text-[#fef08a]'
+                    : 'bg-[#131e22]/88 hover:bg-[#1f3137] border-[#e3c37d]/40 text-[#f6ebd0]'
+                }`}
+              >
+                <ScrollText className="w-4 h-4" aria-hidden="true" />
+                {claimableBounties > 0 && (
+                  <span
+                    data-testid="hud-bounties-badge"
+                    className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#facc15] text-[#141f23] text-[10px] font-extrabold font-mono-num flex items-center justify-center border border-[#131e22] shadow"
+                  >
+                    {claimableBounties}
+                  </span>
+                )}
               </button>
               <button
                 type="button"

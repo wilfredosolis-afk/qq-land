@@ -1,4 +1,8 @@
-import { PLAYABLE_RADIUS, SAFE_HAVEN_RADIUS } from './terrain';
+import {
+  BANDIT_HIDEOUT_PALISADE_RADIUS,
+  PLAYABLE_RADIUS,
+  SAFE_HAVEN_RADIUS,
+} from './terrain';
 import type { DivineForagerState, DivinePassiveKind, ResourceKind } from './types';
 
 export interface Vec2 {
@@ -317,6 +321,7 @@ export function steerBanditAroundObstacles(
   opts?: {
     banditRadius?: number;
     lookAhead?: number;
+    clearance?: number;
     ignoreGoalCenter?: Vec2 | null;
     ignoreGoalRadius?: number;
     avoidCircle?: ObstacleCircle | null;
@@ -330,6 +335,7 @@ export function steerBanditAroundObstacles(
 
   const banditRadius = opts?.banditRadius ?? 0.48;
   const lookAhead = opts?.lookAhead ?? 3.6;
+  const clearance = opts?.clearance ?? 0.55;
   const ignoreGoalCenter = opts?.ignoreGoalCenter ?? null;
   const ignoreGoalRadius = opts?.ignoreGoalRadius ?? 2.2;
   const preferredSide = opts?.preferredSide ?? 1;
@@ -347,7 +353,7 @@ export function steerBanditAroundObstacles(
     const toX = obs.x - banditPos.x;
     const toZ = obs.z - banditPos.z;
     const along = toX * dirX + toZ * dirZ;
-    const safeR = obs.radius + banditRadius + 0.55;
+    const safeR = obs.radius + banditRadius + clearance;
     if (along < -safeR * 0.35 || along > lookAhead + safeR) return;
 
     const lateral = toX * -dirZ + toZ * dirX;
@@ -382,13 +388,18 @@ export function steerBanditAroundObstacles(
   const radX = outX / outLen;
   const radZ = outZ / outLen;
 
-  // Tangent perpendicular to the radial outward normal, oriented toward the chosen escape side
-  // Right-hand tangent around obstacle: (-radZ, radX) vs (radZ, -radX)
+  // Tangent perpendicular to the radial outward normal. Pick the forward-progress tangent (matching
+  // `dir`) whenever the obstacle sits off-center so passing obstacles beside the Bandit never reverses
+  // direction backward; fall back to `perp` (using `preferredSide`) when approaching dead-center head-on.
   const tangAX = -radZ;
   const tangAZ = radX;
   const perpX = -dirZ * side;
   const perpZ = dirX * side;
-  const alignA = tangAX * perpX + tangAZ * perpZ;
+  const alignDir = tangAX * dirX + tangAZ * dirZ;
+  const alignA =
+    Math.abs(blockingLateral) > 0.22 && Math.abs(alignDir) > 0.08
+      ? alignDir
+      : tangAX * perpX + tangAZ * perpZ;
   const tangX = alignA >= 0 ? tangAX : -tangAX;
   const tangZ = alignA >= 0 ? tangAZ : -tangAZ;
 
@@ -399,6 +410,200 @@ export function steerBanditAroundObstacles(
   const bLen = Math.hypot(blendX, blendZ) || 1;
 
   return { x: blendX / bLen, z: blendZ / bLen, avoiding: true };
+}
+
+/** Half-angle (radians) of the wide open South (+Z) Bandit Hideout gateway driveway. */
+export const BANDIT_HIDEOUT_GATE_HALF_ANGLE = 0.86;
+
+/**
+ * Pure collider layout for the Bandit Hideout & Dungeon Jail compound centered at `(cx, cz)`.
+ * Leaves a wide ~6.5m unobstructed South (+Z) gateway corridor so both players and the fleeing
+ * Bandit enter cleanly between the twin spiked archway pillars.
+ */
+export function computeBanditHideoutColliders(
+  cx: number,
+  cz: number,
+): Array<{ x: number; z: number; r: number }> {
+  const colliders: Array<{ x: number; z: number; r: number }> = [
+    // Central iron dungeon cage (strictly below BANDIT_JAIL_DEPOSIT_RADIUS - 0.48 = 3.72m)
+    { x: cx, z: cz, r: 2.75 },
+    // Twin spiked entrance gateway arch pillars (wide 7.8m center-to-center opening facing +Z)
+    { x: cx - 3.9, z: cz + 6.6, r: 0.65 },
+    { x: cx + 3.9, z: cz + 6.6, r: 0.65 },
+    // Crooked lookout watchtower (NW flank) & contraband lean-to stash (East flank)
+    { x: cx - 5.3, z: cz - 4.0, r: 1.5 },
+    { x: cx + 5.1, z: cz - 2.3, r: 1.55 },
+    // Inner flanking smoldering tripod braziers (matches actual tripod footprint for clean courtyard clearance)
+    { x: cx - 3.5, z: cz + 2.7, r: 0.42 },
+    { x: cx + 3.5, z: cz + 2.7, r: 0.42 },
+  ];
+
+  // Weathered timber palisade semicircle enclosing West, North, and East flanks (open around +PI/2 south)
+  const gateCenter = Math.PI / 2;
+  const startAngle = gateCenter + BANDIT_HIDEOUT_GATE_HALF_ANGLE;
+  const endAngle = gateCenter + Math.PI * 2 - BANDIT_HIDEOUT_GATE_HALF_ANGLE;
+  const postCount = 15;
+  for (let i = 0; i < postCount; i++) {
+    const t = i / (postCount - 1);
+    const a = startAngle + t * (endAngle - startAngle);
+    colliders.push({
+      x: cx + Math.cos(a) * BANDIT_HIDEOUT_PALISADE_RADIUS,
+      z: cz + Math.sin(a) * BANDIT_HIDEOUT_PALISADE_RADIUS,
+      r: 0.72,
+    });
+  }
+
+  // Short angled wing-wall colliders tying the gateway arch pillars into the palisade lips
+  colliders.push(
+    { x: cx - 5.15, z: cz + 6.05, r: 0.65 },
+    { x: cx + 5.15, z: cz + 6.05, r: 0.65 },
+  );
+
+  return colliders;
+}
+
+/**
+ * Returns true when `pos` lies inside the walled Bandit Hideout timber palisade courtyard
+ * (including the open South gateway arch threshold up to `z = +8.4` so an exiting Bandit clears
+ * both twin gateposts before turning sharply West or East).
+ */
+export function isInsideBanditHideout(pos: Vec2, jailPos: Vec2, margin = 0): boolean {
+  const dx = pos.x - jailPos.x;
+  const dz = pos.z - jailPos.z;
+  const maxR = BANDIT_HIDEOUT_PALISADE_RADIUS + margin;
+  if (dx * dx + dz * dz > maxR * maxR) return false;
+  // Twin gateposts sit at (±3.9, +6.6) and wing walls taper back to (±6.36, +5.49)
+  const gateLineZ = 6.6 - Math.max(0, Math.abs(dx) - 3.9) * 0.45;
+  // Hold the doorway corridor slightly past the pillars (z = +8.4) when exiting center-aligned
+  const doorwayPad = Math.abs(dx) <= 3.4 ? 1.8 : 0.45;
+  return dz <= gateLineZ + doorwayPad + margin;
+}
+
+/**
+ * Computes a clean multi-waypoint exit target guiding the Bandit out of its walled Hideout
+ * courtyard through the open South (+Z) gateway arch — bypassing the central iron cage,
+ * flanking smoldering braziers `(±3.5, +2.7)`, watchtower, stash, and palisade wing walls.
+ * Returns `null` when the Bandit is already outside the compound or both Bandit and target
+ * sit together inside the unobstructed front-gate pocket.
+ */
+export function getBanditHideoutExitTarget(
+  banditPos: Vec2,
+  jailPos: Vec2,
+  desiredGoal?: Vec2 | null,
+): Vec2 | null {
+  const dx = banditPos.x - jailPos.x;
+  const dz = banditPos.z - jailPos.z;
+  // Fast reject when well clear of the hideout compound
+  if (dx * dx + dz * dz > 16 * 16) return null;
+
+  if (!isInsideBanditHideout(banditPos, jailPos)) {
+    // Hysteresis apron just south of the open gateway arch: if the Bandit just stepped out and its
+    // exterior target lies north of the gate (e.g. a NW/W/NE resource node or patrol point), sweep
+    // laterally around the outside of the gateposts instead of cutting back north into the doorway.
+    if (
+      desiredGoal &&
+      !isInsideBanditHideout(desiredGoal, jailPos) &&
+      Math.abs(dx) < 10.6 &&
+      dz >= 6.8 &&
+      dz <= 11.4 &&
+      desiredGoal.z - jailPos.z < 6.2
+    ) {
+      const gdx = desiredGoal.x - jailPos.x;
+      const eastX = jailPos.x + 11.8;
+      const eastZ = jailPos.z + 10.4;
+      const preferEast = gdx > 1.5 && Math.hypot(eastX, eastZ) <= PLAYABLE_RADIUS - 8;
+      return clampToPlayable(jailPos.x + (preferEast ? 11.8 : -11.8), jailPos.z + 10.4, 6.0);
+    }
+    return null;
+  }
+
+  // Allow direct pursuit when both Bandit and target share the wide-open front doorway pocket
+  if (desiredGoal && Math.abs(dx) <= 2.9 && dz >= 2.8 && dz <= 8.2) {
+    const gdx = desiredGoal.x - jailPos.x;
+    const gdz = desiredGoal.z - jailPos.z;
+    if (Math.abs(gdx) <= 2.9 && gdz >= 2.8 && gdz <= 8.2) {
+      return null;
+    }
+  }
+
+  // 1. Directly in front of the iron gate steps or aligned down the center doorway -> march straight South outside!
+  if (Math.abs(dx) <= 2.5 && dz >= 2.6) {
+    return clampToPlayable(jailPos.x, jailPos.z + 10.6, 6.0);
+  }
+
+  // 2. Front courtyard apron south of the flanking braziers -> converge to center gateway before turning
+  if (dz >= 3.9) {
+    return { x: jailPos.x, z: jailPos.z + 5.5 };
+  }
+
+  // 3. Alongside the cage / behind a flanking brazier (e.g. near (-3.6, +1.8) or (+3.6, +1.8)) ->
+  //    step laterally out past the brazier first (strictly monotonic in dz once past z = +2.1 so it
+  //    can never ping-pong), then cruise straight south down the wide outer alley to the front apron.
+  if (dz >= -1.2) {
+    const side = dx >= 0 ? 1 : -1;
+    if (dz < 2.2 && Math.abs(dx) < 5.0) {
+      return { x: jailPos.x + side * 5.8, z: jailPos.z + 1.6 };
+    }
+    return { x: jailPos.x + side * 5.4, z: jailPos.z + 4.3 };
+  }
+
+  // 4. Deep behind the cage -> route via the wider West alley between cage and watchtower
+  //    (unless already well on the East flank in front of the contraband stash)
+  if (dx > 2.8 && dz > -2.5) {
+    return { x: jailPos.x + 5.8, z: jailPos.z + 1.6 };
+  }
+  if (dx > -3.0 && dz < -2.4) {
+    return { x: jailPos.x - 3.3, z: jailPos.z - 2.3 };
+  }
+  return { x: jailPos.x - 5.8, z: jailPos.z + 1.6 };
+}
+
+/**
+ * Computes a smart front-gateway approach waypoint when the Bandit flees back to its Hideout.
+ * Keeps the Bandit from pressing against its own rear timber palisade when arriving from the
+ * North, West, or East — routing it cleanly around the wall and straight through the South arch.
+ */
+export function getBanditJailApproachTarget(banditPos: Vec2, jailPos: Vec2): Vec2 {
+  const dx = banditPos.x - jailPos.x;
+  const dz = banditPos.z - jailPos.z;
+  const distJail = Math.hypot(dx, dz);
+
+  // Aligned cleanly down the unobstructed center of the open South archway -> charge straight to the cage gate
+  if (dz >= 3.2 && Math.abs(dx) <= 2.5) {
+    return jailPos;
+  }
+
+  // If already inside the walled courtyard but off to the side/behind a brazier, curve around into the front apron
+  if (isInsideBanditHideout(banditPos, jailPos)) {
+    const exitStep = getBanditHideoutExitTarget(banditPos, jailPos);
+    if (exitStep && exitStep.z <= jailPos.z + 6.0) {
+      return exitStep;
+    }
+    return { x: jailPos.x, z: jailPos.z + 4.8 };
+  }
+
+  // Within outer approach range of the walled compound: funnel cleanly around the wall & through the South arch
+  if (distJail <= 36.0) {
+    // Directly behind/beside the rear palisade: swing around the flank with better playable-map clearance
+    if (dz < 2.0 && Math.abs(dx) < 10.6) {
+      const westPt = { x: jailPos.x - 11.4, z: jailPos.z + 5.2 };
+      const eastPt = { x: jailPos.x + 11.4, z: jailPos.z + 5.2 };
+      const westR = Math.hypot(westPt.x, westPt.z);
+      const eastR = Math.hypot(eastPt.x, eastPt.z);
+      if (eastR > PLAYABLE_RADIUS - 8 || (dx <= 2.5 && westR < eastR)) {
+        return clampToPlayable(westPt.x, westPt.z, 6.0);
+      }
+      return clampToPlayable(eastPt.x, eastPt.z, 6.0);
+    }
+    // Still north/beside the twin wing walls (dz < 8.4): step south into the open staging apron first
+    if (dz < 8.4) {
+      return clampToPlayable(jailPos.x, jailPos.z + 10.4, 6.0);
+    }
+    // South of the gateway arch: center right onto the wide open doorway before charging in
+    return clampToPlayable(jailPos.x, jailPos.z + 7.2, 6.0);
+  }
+
+  return jailPos;
 }
 
 /**

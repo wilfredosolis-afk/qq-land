@@ -310,9 +310,9 @@ export function buildRainbowWaterfallCoveRig(
       }
     `,
   });
-  const poolDisc = new THREE.Mesh(new THREE.CircleGeometry(9.6, 48), poolMat);
+  const poolDisc = new THREE.Mesh(new THREE.CircleGeometry(10.8, 48), poolMat);
   poolDisc.rotation.x = -Math.PI / 2;
-  poolDisc.position.set(0, 0.02, -0.35);
+  poolDisc.position.set(0, 0.02, -1.25);
   coveGroup.add(poolDisc);
 
   // 2. Sculpted Stratified Craggy Cliff Amphitheater (ZERO brick grids, ZERO waterfall clipping!)
@@ -333,17 +333,17 @@ export function buildRainbowWaterfallCoveRig(
     [0.0, 5.2, -13.6, 4.4, 3.0, 3.5, 0.1],
     [-2.8, 5.6, -13.2, 3.2, 2.7, 3.0, 0.8],
     [2.8, 5.5, -13.2, 3.2, 2.6, 3.0, -0.7],
-    // Dark recessed grotto wall strictly behind the falling water (z <= -11.2)
-    [0.0, 2.1, -13.4, 4.2, 2.8, 2.4, 0.4],
-    [-2.4, 1.6, -12.6, 2.8, 2.4, 2.1, 1.2],
-    [2.4, 1.5, -12.6, 2.8, 2.3, 2.1, -1.1],
-    [-3.2, 2.9, -11.4, 2.1, 2.4, 1.7, 0.65],
-    [3.2, 2.8, -11.4, 2.1, 2.3, 1.7, -0.6],
+    // Dark recessed grotto wall strictly behind the falling water (z <= -11.2), seated deep into carved alcove bed
+    [0.0, 1.75, -13.4, 4.4, 3.3, 2.5, 0.4],
+    [-2.5, 1.25, -12.6, 3.0, 2.9, 2.2, 1.2],
+    [2.5, 1.15, -12.6, 3.0, 2.8, 2.2, -1.1],
+    [-3.2, 2.55, -11.4, 2.2, 2.9, 1.8, 0.65],
+    [3.2, 2.45, -11.4, 2.2, 2.8, 1.8, -0.6],
     // Left & Right towering flanking waterfall canyon walls
-    [-5.8, 4.4, -10.4, 3.4, 4.8, 3.2, 0.5],
-    [5.8, 4.3, -10.4, 3.4, 4.6, 3.2, -0.4],
-    [-4.8, 1.9, -9.2, 2.4, 2.5, 2.4, 1.1],
-    [4.8, 1.8, -9.2, 2.4, 2.4, 2.4, -0.9],
+    [-5.8, 4.2, -10.4, 3.5, 5.2, 3.3, 0.5],
+    [5.8, 4.1, -10.4, 3.5, 5.0, 3.3, -0.4],
+    [-4.8, 1.55, -9.2, 2.5, 3.0, 2.5, 1.1],
+    [4.8, 1.45, -9.2, 2.5, 2.9, 2.5, -0.9],
     // Tiered rocky shoulders curving gracefully down into the cove banks
     [-8.6, 2.4, -7.2, 3.2, 2.7, 3.0, 0.3],
     [8.6, 2.2, -7.2, 3.1, 2.6, 3.0, -0.6],
@@ -612,6 +612,32 @@ export function buildRainbowWaterfallCoveRig(
   rainbowMesh.rotation.y = 0.24;
   rainbowMesh.renderOrder = 5;
   coveGroup.add(rainbowMesh);
+
+  // Dark wet stone threshold plinth & recessed grotto bed grounding the secret portal cleanly in the carved cove
+  const portalPlinthMat = new THREE.MeshStandardMaterial({
+    color: '#1f293b',
+    map: mats.caveRockMap,
+    normalMap: mats.cliffRockNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.58,
+    metalness: 0.14,
+  });
+  const portalPlinth = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.55, 3.15, 0.78, 12),
+    portalPlinthMat,
+  );
+  portalPlinth.name = 'RainbowWaterfall_PortalPlinth';
+  portalPlinth.position.set(0, -0.37, WATERFALL_PORTAL_LOCAL_Z);
+  portalPlinth.receiveShadow = true;
+  coveGroup.add(portalPlinth);
+
+  const grottoBed = new THREE.Mesh(
+    new THREE.CircleGeometry(6.8, 24),
+    portalPlinthMat,
+  );
+  grottoBed.rotation.x = -Math.PI / 2;
+  grottoBed.position.set(0, -0.26, WATERFALL_PORTAL_LOCAL_Z - 1.1);
+  coveGroup.add(grottoBed);
 
   // 5b. Secret Amethyst-Aqua Waterfall Portal tucked directly behind the falling water curtain!
   //     Its swirling additive vortex peeks enticingly through the waterfall shimmer, inviting explorers inside.

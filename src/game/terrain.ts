@@ -6,8 +6,10 @@ export const WORLD_RADIUS = 242;
 export const SAFE_HAVEN_RADIUS = 10.5;
 export const WATER_LEVEL = -0.38;
 
-// Distant dark northeast frontier clearing for the spooky Bandit Jail (~141m from Campfire)
+// Distant dark northeast frontier clearing for the spooky Bandit Hideout & Jail (~141m from Campfire)
 export const BANDIT_JAIL_COORDS = { x: 102, z: -98 };
+export const BANDIT_HIDEOUT_RADIUS = 13.5;
+export const BANDIT_HIDEOUT_PALISADE_RADIUS = 8.4;
 
 // Expanded southern Moonlit Shrine highland dais
 export const MOONLIT_SHRINE_COORDS = { x: 0, z: 126 };
@@ -220,6 +222,28 @@ export function sunspireSandWeightAt(x: number, z: number): number {
 }
 
 /**
+ * Smooth organic packed-dirt & soot clearing weight [0..1] for the Bandit Hideout compound
+ * in the NE frontier, including a subtle worn entrance trail extending south out of the archway.
+ */
+export function banditHideoutDirtWeightAt(x: number, z: number): number {
+  const dx = x - BANDIT_JAIL_COORDS.x;
+  const dz = z - BANDIT_JAIL_COORDS.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist >= BANDIT_HIDEOUT_RADIUS + 8) return 0;
+  const angle = Math.atan2(dz, dx);
+  const scalloped = Math.sin(angle * 5 - 0.5) * 1.35 + Math.cos(angle * 3 + 0.8) * 1.05;
+  let w = 1 - smoothstep(BANDIT_HIDEOUT_RADIUS - 3.6, BANDIT_HIDEOUT_RADIUS + 2.4, dist + scalloped);
+  // Subtle trodden approach trail stub leading south (+Z) through the front spiked gateway arch
+  if (dz > 5.0 && dz < 19.5) {
+    const trailW =
+      (1 - smoothstep(2.1, 4.4, Math.abs(dx))) *
+      (1 - smoothstep(13.0, 19.5, dz));
+    if (trailW > w) w = trailW;
+  }
+  return w;
+}
+
+/**
  * Classifies world coordinates into one of QQ Land's 6 interconnected biomes.
  * Central Sanctuary Meadow surrounds the Campfire Safe Haven (r <= 24m).
  * Outside the sanctuary, sweeping radial regions form Whispering Mushroom Grove (W),
@@ -352,6 +376,32 @@ export function groundHeightAt(x: number, z: number, seedNum: number): number {
     h = bankFloor * (1 - coveCarve) + poolTarget * coveCarve;
     creekMask = Math.max(creekMask, coveCarve);
   }
+  // Carve a recessed grotto alcove directly behind the waterfall curtain & beneath the secret Prism
+  // Grotto portal (localZ = -8.2) so grassy cliff terrain never clips across the portal entrance,
+  // even across coarser 80-segment iPad terrain triangles.
+  if (covePoolDist < 18.0) {
+    const toCoveX = RAINBOW_WATERFALL_COVE_COORDS.x - RAINBOW_WATERFALL_CLIFF_COORDS.x;
+    const toCoveZ = RAINBOW_WATERFALL_COVE_COORDS.z - RAINBOW_WATERFALL_CLIFF_COORDS.z;
+    const span = Math.hypot(toCoveX, toCoveZ) || 1;
+    const fwdX = toCoveX / span;
+    const fwdZ = toCoveZ / span;
+    const ox = x - RAINBOW_WATERFALL_COVE_COORDS.x;
+    const oz = z - RAINBOW_WATERFALL_COVE_COORDS.z;
+    // Matches coveGroup rotation.y = atan2(fwdX, fwdZ): local +Z = (fwdX, fwdZ), local +X = (fwdZ, -fwdX)
+    const localZ = ox * fwdX + oz * fwdZ;
+    const localX = Math.abs(ox * fwdZ - oz * fwdX);
+    if (localX < 10.8 && localZ > -15.8 && localZ < 1.0) {
+      const xMask = 1 - smoothstep(5.6, 10.8, localX);
+      const zBackMask = smoothstep(-15.8, -12.0, localZ);
+      const zFrontMask = smoothstep(1.0, -3.2, localZ);
+      const alcoveCarve = xMask * zBackMask * zFrontMask;
+      const alcoveTarget = WATER_LEVEL - 0.68;
+      if (alcoveCarve > 0 && h > alcoveTarget) {
+        h = h * (1 - alcoveCarve) + alcoveTarget * alcoveCarve;
+        creekMask = Math.max(creekMask, alcoveCarve);
+      }
+    }
+  }
 
   // Giant Mushroom Grove elevated western ridge terrace
   const groveRidgeDist = Math.hypot(
@@ -454,10 +504,10 @@ export function groundHeightAt(x: number, z: number, seedNum: number): number {
     h = h * (1 - approachBlend) + targetApproachY * approachBlend;
   }
 
-  // Level eerie clearing pad around the distant Spooky Bandit Jail so the dungeon slab sits flush
+  // Level eerie clearing pad around the Bandit Hideout & Jail so palisade, watchtower & dungeon slab sit flush
   const jailDist = Math.hypot(x - BANDIT_JAIL_COORDS.x, z - BANDIT_JAIL_COORDS.z);
-  if (jailDist < 14.5) {
-    const jailBlend = 1 - smoothstep(5.8, 14.5, jailDist);
+  if (jailDist < 17.5) {
+    const jailBlend = 1 - smoothstep(9.8, 17.5, jailDist);
     const jailBaseH = 1.85;
     h = h * (1 - jailBlend) + jailBaseH * jailBlend;
   }
